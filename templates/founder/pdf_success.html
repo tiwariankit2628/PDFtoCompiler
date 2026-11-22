@@ -1,0 +1,39 @@
+{% extends 'founder/base.html' %}
+{% block title %}Test published{% endblock %}
+{% block breadcrumb %}Published{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:overview' %}">← Founder dashboard</a>
+<div class="page-intro"><div><p class="eyebrow">TEST PUBLISHED</p><h1>{{ exam.title }}<span class="heading-period">.</span></h1><p>Your PDF test is now live for {{ track_label }} students.</p></div></div>
+<div class="surface-card p-4">
+  <div class="founder-form-grid">
+    <div class="field">
+      <label>Test name</label>
+      <p class="form-control-static">{{ exam.title }}</p>
+    </div>
+    <div class="field">
+      <label>Track</label>
+      <p class="form-control-static">{{ track_label }}</p>
+    </div>
+    <div class="field">
+      <label>Duration</label>
+      <p class="form-control-static">{{ exam.duration_minutes }} minutes</p>
+    </div>
+    <div class="field">
+      <label>Total marks</label>
+      <p class="form-control-static">{{ exam.total_marks }}</p>
+    </div>
+    <div class="field">
+      <label>Questions</label>
+      <p class="form-control-static">{{ exam.total_questions_count }}</p>
+    </div>
+    <div class="field">
+      <label>Status</label>
+      <p class="form-control-static"><span class="badge-soft badge-good">Published</span></p>
+    </div>
+  </div>
+</div>
+<div class="form-actions mt-4">
+  <a href="{% url 'founder:overview' %}" class="button button-coral">Back to dashboard</a>
+  <a href="{% url 'founder:pdf_upload' %}" class="button button-light">Create another test</a>
+</div>
+{% endblock %}

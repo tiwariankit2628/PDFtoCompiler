@@ -17,7 +17,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views import View
 
-from apps.core.exam_targets import ExamTrack, track_for_target
+from apps.core.exam_targets import ExamTarget, ExamTrack, track_for_target
 from apps.exams.models import Category, Exam, ExamAttempt, SeriesSlot, TestSeries
 from apps.exams.series import (series_content_complete, series_keys_confirmed,
                                series_on_sale, slot_content_ready, slot_is_free)
@@ -25,7 +25,7 @@ from apps.payments.models import PackCheckout, PackPayment
 from apps.questions.classroom_forms import ClassroomPaperUploadForm, SeriesCreateForm
 from apps.questions import classroom_views
 from apps.questions.extractor import PDFQuestionExtractor
-from apps.questions.models import (ExtractedFigure, ExtractedQuestion, Question,
+from apps.questions.models import (AnswerStatus, ExtractedFigure, ExtractedQuestion, Question,
                                    QuestionOption, QuestionPaperUpload)
 from apps.questions.private_storage import private_practice_storage
 from .founder_metrics import CAPTURED
@@ -475,6 +475,151 @@ class FounderFigureManageView(FounderRequiredMixin, FounderPaperGuardMixin, clas
 class FounderFigurePoolView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomFigurePoolView):
     template_name = "founder/figure_pool.html"
     pool_url_name = "founder:figure_pool"
+
+
+# ============================================================================
+# PDF-Based Test Creation Flow (Founder → Student)
+# ============================================================================
+
+class FounderPDFUploadForm(forms.Form):
+    """Upload a PDF for test creation."""
+    title = forms.CharField(label="Test name", max_length=200)
+    subject = forms.CharField(label="Subject", max_length=150, required=False)
+    target_type = forms.ChoiceField(
+        label="Exam track",
+        choices=[("jee_main", "JEE Main"), ("jee_advanced", "JEE Advanced"), ("neet", "NEET")],
+        help_text="Students on this track will see the test.",
+    )
+    pdf_file = forms.FileField(label="PDF file")
+
+
+class FounderPDFUploadView(FounderRequiredMixin, View):
+    """Upload a PDF and extract questions locally."""
+    def get(self, request):
+        form = FounderPDFUploadForm()
+        return render(request, "founder/pdf_upload.html", context(form=form))
+
+    def post(self, request):
+        form = FounderPDFUploadForm(request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    upload = data["pdf_file"]
+                    paper = QuestionPaperUpload(
+                        title=data["title"],
+                        category=Category.objects.first() or Category.objects.create(name="General", slug="general"),
+                        subject=data.get("subject", ""),
+                        target_type=data["target_type"],
+                        uploaded_by=user,
+                        is_classroom_private=True,
+                        private_pdf_file=upload,
+                        file_size_bytes=upload.size,
+                        total_pages=0,
+                        image_first=False,
+                        extraction_mode=QuestionPaperUpload.ExtractionMode.LOCAL,
+                        status=QuestionPaperUpload.ProcessingStatus.PENDING,
+                    )
+                    paper.save()
+            except Exception:
+                field = paper.private_pdf_file if paper is not None else None
+                if field and getattr(field, "_committed", False):
+                    try:
+                        field.storage.delete(field.name)
+                    except OSError:
+                        pass
+                raise
+            count = PDFQuestionExtractor(paper).extract()
+            if count:
+                messages.success(request, f"Extracted {count} question(s). Review them before publishing.")
+            else:
+                messages.warning(request, "No structured questions found. PDF saved; add questions manually.")
+            founder_audit(user, "FOUNDER_PDF_UPLOADED", f"Uploaded PDF test #{paper.pk}.")
+            return redirect("founder:pdf_review", paper_id=paper.pk)
+        return render(request, "founder/pdf_upload.html", context(form=form))
+
+
+class FounderPDFReviewView(FounderRequiredMixin, View):
+    """Review extracted questions and set answer keys."""
+    def get(self, request, paper_id):
+        paper = get_object_or_404(QuestionPaperUpload, pk=paper_id, uploaded_by=request.user,
+                                  is_classroom_private=True, is_student_private=False)
+        questions = list(paper.extracted_questions.prefetch_related("figures").order_by("question_number", "id"))
+        for q in questions:
+            q.practice_error = classroom_views.practice_question_error(q, allow_confirmed_crop_choices=True)
+            q.preview_confirmed_key = classroom_views.confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)
+        return render(request, "founder/pdf_review.html",
+                      context(paper=paper, questions=questions,
+                              total=len(questions),
+                              keyed=sum(bool(classroom_views.confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)) for q in questions)))
+
+    def post(self, request, paper_id):
+        paper = get_object_or_404(QuestionPaperUpload, pk=paper_id, uploaded_by=request.user,
+                                  is_classroom_private=True, is_student_private=False)
+        created_files = []
+        try:
+            with transaction.atomic():
+                user = lock_founder_for_write(request)
+                paper = classroom_views._locked_paper(user, paper_id)
+                classroom_views._editable(paper)
+                included = list(paper.extracted_questions.filter(include_in_practice=True)
+                                .prefetch_related("figures").order_by("question_number", "id"))
+                # Save answer keys from POST
+                for q in included:
+                    key_key = f"key_{q.pk}"
+                    include_key = f"include_{q.pk}"
+                    q.include_in_practice = include_key in request.POST
+                    if key_key in request.POST:
+                        q.correct_option = request.POST[key_key].strip().upper()
+                        q.answer_status = "manually_verified"
+                        q.save(update_fields=["correct_option", "answer_status"])
+                # Create the exam
+                exam = Exam.objects.create(
+                    slug=f"pdf-{user.pk}-{paper.pk}-{timezone.now().timestamp()}",
+                    title=paper.title,
+                    category=paper.category,
+                    creator=user,
+                    status=Exam.ExamStatus.PUBLISHED,
+                    subject=paper.subject,
+                    target_exam=paper.target_exam,
+                    target_type=paper.target_type,
+                    is_free=True,
+                    duration_minutes=int(request.POST.get("duration_minutes", 60)),
+                    total_marks=Decimal(request.POST.get("total_marks", "100")),
+                    passing_percentage=Decimal(request.POST.get("passing_percentage", "40")),
+                    shuffle_questions=True,
+                    shuffle_options=True,
+                    image_first_mode=paper.image_first,
+                    strict_exam_mode=False,
+                    show_result_immediately=True,
+                    allow_review_answers=True,
+                    description=f"PDF test created from {paper.title}",
+                )
+                classroom_views._copy_reviewed_questions(exam, paper, included,
+                                                        {q.question_number: q.correct_option for q in included},
+                                                        created_files, user)
+                exam.recalculate_marks()
+                founder_audit(user, "FOUNDER_PDF_PUBLISHED", f"Published PDF test #{exam.pk} from paper #{paper.pk}.")
+        except ValueError as exc:
+            for name in created_files:
+                private_practice_storage.delete(name)
+            messages.error(request, str(exc))
+            return redirect("founder:pdf_review", paper_id=paper_id)
+        except Exception:
+            for name in created_files:
+                private_practice_storage.delete(name)
+            raise
+        messages.success(request, "Test published. Students on the matching track can now attempt it.")
+        return redirect("founder:pdf_success", exam_id=exam.pk)
+
+
+class FounderPDFSuccessView(FounderRequiredMixin, View):
+    """Confirmation after PDF test publish."""
+    def get(self, request, exam_id):
+        exam = get_object_or_404(Exam, pk=exam_id, creator=request.user)
+        return render(request, "founder/pdf_success.html",
+                      context(exam=exam, track_label=dict(ExamTarget.choices).get(exam.target_type, exam.target_type)))
 
 
 # ============================================================================

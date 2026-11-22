@@ -39,4 +39,9 @@ urlpatterns = [
          founder_series.FounderQuickQuestionAddView.as_view(), name="quick_questions"),
     path("quick/series/<int:pk>/publish/",
          founder_series.FounderQuickPublishView.as_view(), name="quick_publish"),
+
+    # PDF-based test creation flow (founder → student)
+    path("pdf/upload/", founder_series.FounderPDFUploadView.as_view(), name="pdf_upload"),
+    path("pdf/review/<int:paper_id>/", founder_series.FounderPDFReviewView.as_view(), name="pdf_review"),
+    path("pdf/success/<int:exam_id>/", founder_series.FounderPDFSuccessView.as_view(), name="pdf_success"),
 ]
