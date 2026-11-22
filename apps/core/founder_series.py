@@ -1,0 +1,757 @@
+"""Founder-only series authoring, using private reviewed PDF snapshots.
+
+The founder may manage their own uploaded source papers, never students' private
+practice papers. Existing attempts, grants and published question snapshots are
+not overwritten by these operations.
+"""
+import uuid
+from decimal import Decimal
+
+from django import forms
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Q
+from django.http import Http404
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views import View
+
+from apps.core.exam_targets import ExamTrack, track_for_target
+from apps.exams.models import Category, Exam, ExamAttempt, SeriesSlot, TestSeries
+from apps.exams.series import (series_content_complete, series_keys_confirmed,
+                               series_on_sale, slot_content_ready, slot_is_free)
+from apps.payments.models import PackCheckout, PackPayment
+from apps.questions.classroom_forms import ClassroomPaperUploadForm, SeriesCreateForm
+from apps.questions import classroom_views
+from apps.questions.extractor import PDFQuestionExtractor
+from apps.questions.models import (ExtractedFigure, ExtractedQuestion, Question,
+                                   QuestionOption, QuestionPaperUpload)
+from apps.questions.private_storage import private_practice_storage
+from .founder_metrics import CAPTURED
+from .founder_security import FounderRequiredMixin, founder_audit, lock_founder_for_write
+
+
+def context(**values):
+    return {"section": "series", "now": timezone.now(), **values}
+
+
+class SeriesForm(forms.Form):
+    title = forms.CharField(label="Series name", max_length=120)
+    track = forms.ChoiceField(label="Exam track", choices=ExamTrack.choices)
+    subject = forms.CharField(label="Subject or chapter", max_length=150, required=False)
+    description = forms.CharField(label="Description", required=False, max_length=2000,
+                                  widget=forms.Textarea(attrs={"rows": 3}))
+    expected_tests = forms.IntegerField(label="Number of tests", min_value=1, max_value=500, initial=16,
+                                        help_text="You can create up to 500 slots per series. Empty slots are not tests.")
+    price = forms.DecimalField(label="One-time price in rupees", min_value=0, max_value=1000000,
+                               decimal_places=2, max_digits=9, initial=0,
+                               help_text="Enter 0 for a completely free series. Payments remain test-mode only.")
+    free_test_count = forms.IntegerField(label="Number of free tests", min_value=0, max_value=500, initial=1,
+                                          help_text="The first N tests are free. A zero-price series is entirely free.")
+    release_mode = forms.ChoiceField(label="Publishing policy", choices=[
+        (TestSeries.ReleaseMode.INCREMENTAL, "Publish ready tests individually"),
+        (TestSeries.ReleaseMode.TOGETHER, "Publish only when all tests are ready"),
+    ])
+
+    def __init__(self, *args, series=None, **kwargs):
+        self.series = series
+        super().__init__(*args, **kwargs)
+        if series:
+            self.fields["track"].disabled = True
+            self.initial["track"] = series.track
+            if series.release_mode == TestSeries.ReleaseMode.LEGACY:
+                self.fields["release_mode"].choices = [(TestSeries.ReleaseMode.LEGACY, "Keep existing free-first / complete-pack policy"),
+                                                        *self.fields["release_mode"].choices]
+            if not self.is_bound:
+                self.initial.update(title=series.title, track=series.track, subject=series.subject,
+                    description=series.description, expected_tests=series.expected_tests,
+                    price=Decimal(series.price_paise) / 100, free_test_count=series.free_test_count,
+                    release_mode=series.release_mode)
+
+    def clean(self):
+        data = super().clean()
+        if data.get("free_test_count") is not None and data.get("expected_tests") is not None:
+            if data["free_test_count"] > data["expected_tests"]:
+                self.add_error("free_test_count", "Free tests cannot exceed the number of tests.")
+        return data
+
+
+def _series_has_records(series):
+    checkouts = PackCheckout.objects.filter(Q(series=series) | Q(series__isnull=True, product=series.legacy_product)) if series.legacy_product else PackCheckout.objects.filter(series=series)
+    return checkouts.exists() or ExamAttempt.objects.filter(exam__series_slot__series=series).exists()
+
+
+def _save_series(user, form, series=None):
+    data = form.cleaned_data
+    creating = series is None
+    if creating:
+        series = TestSeries(track=data["track"], is_active=False)
+    else:
+        series = TestSeries.objects.select_for_update().get(pk=series.pk)
+        if series.track != data["track"]:
+            raise ValidationError("The track of an existing series cannot be changed.")
+        if data["expected_tests"] < series.expected_tests and _series_has_records(series):
+            raise ValidationError("Cannot reduce promised test slots after an attempt or checkout; existing records are protected.")
+        if (series.is_active and series.release_mode == TestSeries.ReleaseMode.TOGETHER
+                and data["expected_tests"] > series.expected_tests
+                and data["release_mode"] == TestSeries.ReleaseMode.TOGETHER):
+            raise ValidationError("For a published all-at-once series, switch to individual release before adding slots. Existing tests remain available.")
+        if data["expected_tests"] < series.expected_tests:
+            trailing = series.slots.select_for_update().filter(position__gt=data["expected_tests"])
+            if trailing.filter(Q(exam__isnull=False) | Q(source_paper__isnull=False)).exists():
+                raise ValidationError("Cannot remove slots containing a PDF or test. Their review work is protected.")
+            trailing.delete()
+        if series.is_active and data["release_mode"] == TestSeries.ReleaseMode.TOGETHER:
+            if data["expected_tests"] != series.expected_tests or not series_content_complete(series):
+                raise ValidationError("All tests must be ready before switching a published series to all-at-once release.")
+    series.title = data["title"]
+    series.subject = data["subject"]
+    series.description = data["description"]
+    series.expected_tests = data["expected_tests"]
+    series.free_test_count = data["free_test_count"]
+    series.price_paise = int(data["price"] * 100)
+    series.release_mode = data["release_mode"]
+    series.full_clean()
+    series.save()
+    existing = set(series.slots.values_list("position", flat=True))
+    SeriesSlot.objects.bulk_create([SeriesSlot(series=series, position=i)
+                                   for i in range(1, series.expected_tests + 1) if i not in existing])
+    founder_audit(user, "FOUNDER_SERIES_CREATED" if creating else "FOUNDER_SERIES_UPDATED",
+                  f"{'Created' if creating else 'Updated'} series #{series.pk}.")
+    return series
+
+
+class FounderSeriesCreateView(FounderRequiredMixin, View):
+    def get(self, request):
+        return render(request, "founder/series_form.html", context(form=SeriesForm(), creating=True))
+
+    def post(self, request):
+        form = SeriesForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    series = _save_series(user, form)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, "Draft series created. Upload one PDF for each test.")
+                return redirect("founder:series_detail", pk=series.pk)
+        return render(request, "founder/series_form.html", context(form=form, creating=True))
+
+
+class FounderSeriesEditView(FounderRequiredMixin, View):
+    def get(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        return render(request, "founder/series_form.html", context(form=SeriesForm(series=series), series=series))
+
+    def post(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        form = SeriesForm(request.POST, series=series)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    series = _save_series(user, form, series)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, "Series settings saved. Existing checkouts retain their recorded price.")
+                return redirect("founder:series_detail", pk=series.pk)
+        return render(request, "founder/series_form.html", context(form=form, series=series))
+
+
+class FounderSeriesDetailView(FounderRequiredMixin, View):
+    def get(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        rows = []
+        for slot in series.slots.select_related("series", "exam", "source_paper", "source_paper__uploaded_by"):
+            content = slot_content_ready(slot) if slot.exam_id else False
+            ready = bool(content and series_keys_confirmed(slot.exam))
+            rows.append({"slot": slot, "ready": ready, "own_source": bool(slot.source_paper_id and slot.source_paper.uploaded_by_id == request.user.pk)})
+        purchases = PackPayment.objects.filter(status__in=CAPTURED, checkout__series=series)
+        if series.legacy_product:
+            purchases = PackPayment.objects.filter(Q(checkout__series=series) | Q(checkout__series__isnull=True, checkout__product=series.legacy_product), status__in=CAPTURED)
+        return render(request, "founder/series_detail.html", context(series=series, rows=rows,
+            assigned=sum(bool(r["slot"].exam_id) for r in rows), ready_count=sum(r["ready"] for r in rows),
+            complete=series_content_complete(series), on_sale=series_on_sale(series),
+            attempts=ExamAttempt.objects.filter(exam__series_slot__series=series).count(),
+            buyers=purchases.values("checkout__user_id").distinct().count()))
+
+
+class FounderSeriesVisibilityView(FounderRequiredMixin, View):
+    def post(self, request, pk):
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            series = get_object_or_404(TestSeries.objects.select_for_update(), pk=pk)
+            action = request.POST.get("action")
+            if action == "publish":
+                slots = list(series.slots.select_related("series", "exam"))
+                any_ready = any(slot_content_ready(s) and series_keys_confirmed(s.exam) for s in slots if s.exam_id)
+                if not any_ready:
+                    messages.error(request, "Publish at least one reviewed test with confirmed keys first.")
+                elif series.release_mode == TestSeries.ReleaseMode.TOGETHER and not series_content_complete(series):
+                    messages.error(request, "All tests and confirmed keys must be ready for this publishing policy.")
+                else:
+                    series.is_active = True
+                    series.save(update_fields=["is_active"])
+                    founder_audit(user, "FOUNDER_SERIES_PUBLISHED", f"Published series #{series.pk}.")
+                    messages.success(request, "Series is now visible to students on the matching track.")
+            elif action == "archive":
+                if _series_has_records(series):
+                    messages.error(request, "This series has attempts or checkouts and cannot be hidden here; their access is protected.")
+                else:
+                    series.is_active = False
+                    series.save(update_fields=["is_active"])
+                    founder_audit(user, "FOUNDER_SERIES_ARCHIVED", f"Archived series #{series.pk}.")
+                    messages.success(request, "Series moved to draft. Its PDFs and tests were retained.")
+            else:
+                raise Http404()
+        return redirect("founder:series_detail", pk=pk)
+
+
+class FounderSeriesReorderView(FounderRequiredMixin, View):
+    """Move or swap unpublished sources without changing existing tests."""
+    def post(self, request, series_pk, pk):
+        raw = request.POST.get("position", "")
+        if not raw.isascii() or not raw.isdecimal() or len(raw) > 3:
+            messages.error(request, "Choose a valid destination test number.")
+            return redirect("founder:series_detail", pk=series_pk)
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            series = get_object_or_404(TestSeries.objects.select_for_update(), pk=series_pk)
+            slot = get_object_or_404(SeriesSlot.objects.select_for_update(), pk=pk, series=series,
+                                     source_paper__uploaded_by=user)
+            destination = SeriesSlot.objects.select_for_update().filter(
+                series=series, position=int(raw)).first()
+            if not destination:
+                messages.error(request, "Choose a test number in this series.")
+            elif destination.pk == slot.pk:
+                messages.info(request, "The paper is already at that test number.")
+            elif slot.exam_id or destination.exam_id:
+                messages.error(request, "Published tests cannot be reordered; their access and results are protected.")
+            elif destination.source_paper_id and destination.source_paper.uploaded_by_id != user.pk:
+                messages.error(request, "A paper owned by another author cannot be moved here.")
+            else:
+                source_id, destination_id = slot.source_paper_id, destination.source_paper_id
+                # Both OneToOne constraints are immediate; clear before swapping
+                # and restore within one transaction so review work is never lost.
+                slot.source_paper_id = None
+                slot.save(update_fields=["source_paper"])
+                if destination_id:
+                    destination.source_paper_id = None
+                    destination.save(update_fields=["source_paper"])
+                    slot.source_paper_id = destination_id
+                    slot.save(update_fields=["source_paper"])
+                destination.source_paper_id = source_id
+                destination.save(update_fields=["source_paper"])
+                founder_audit(user, "FOUNDER_SERIES_PAPERS_REORDERED", f"Reordered draft papers in series #{series.pk}.")
+                messages.success(request, "Draft paper order saved. Published tests were not changed.")
+        return redirect("founder:series_detail", pk=series_pk)
+
+
+class FounderSeriesReleaseKeysView(FounderRequiredMixin, View):
+    def post(self, request, pk):
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            slot = get_object_or_404(SeriesSlot.objects.select_for_update(), pk=pk, exam__isnull=False)
+            exam = Exam.objects.select_for_update().get(pk=slot.exam_id)
+            if not exam.allow_review_answers:
+                exam.allow_review_answers = True
+                exam.save(update_fields=["allow_review_answers"])
+                founder_audit(user, "FOUNDER_SERIES_KEYS_RELEASED", f"Released keys for series test #{slot.pk}.")
+        messages.success(request, "Keys released. Existing scores were not changed.")
+        return redirect("founder:series_detail", pk=slot.series_id)
+
+
+class FounderSeriesUploadView(FounderRequiredMixin, View):
+    def get_slot(self, series_pk, pk):
+        return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"), pk=pk, series_id=series_pk)
+
+    def get(self, request, series_pk, pk):
+        slot = self.get_slot(series_pk, pk)
+        if slot.exam_id or slot.source_paper_id:
+            messages.info(request, "This slot already has a source or published test.")
+            return redirect("founder:series_detail", pk=series_pk)
+        form = ClassroomPaperUploadForm(user=request.user, initial={
+            "title": f"{slot.series.title} - Test {slot.position}", "subject": slot.series.subject,
+            "target_type": "neet" if slot.series.track == "neet" else "jee_main", "image_first": True})
+        return render(request, "founder/paper_upload.html", context(slot=slot, form=form))
+
+    def post(self, request, series_pk, pk):
+        slot = self.get_slot(series_pk, pk)
+        form = ClassroomPaperUploadForm(request.POST, request.FILES, user=request.user)
+        if form.is_valid() and track_for_target(form.cleaned_data["target_type"]) != slot.series.track:
+            form.add_error("target_type", "The paper target must match this series track.")
+        if not form.is_valid():
+            return render(request, "founder/paper_upload.html", context(slot=slot, form=form))
+        data = form.cleaned_data
+        paper = None
+        try:
+            with transaction.atomic():
+                user = lock_founder_for_write(request)
+                series = get_object_or_404(TestSeries.objects.select_for_update(), pk=series_pk)
+                slot = get_object_or_404(SeriesSlot.objects.select_for_update(), pk=pk, series=series)
+                if slot.exam_id or slot.source_paper_id:
+                    messages.error(request, "This slot already has a paper or test; nothing was replaced.")
+                    return redirect("founder:series_detail", pk=series.pk)
+                if track_for_target(data["target_type"]) != series.track:
+                    raise PermissionDenied()
+                upload = data["pdf_file"]
+                paper = QuestionPaperUpload(title=data["title"], category=data["category"] or classroom_views._classroom_category(),
+                    subject=data["subject"], target_type=data["target_type"], uploaded_by=user,
+                    is_classroom_private=True, private_pdf_file=upload, file_size_bytes=upload.size,
+                    total_pages=form.pdf_page_count, image_first=data["image_first"],
+                    extraction_mode=QuestionPaperUpload.ExtractionMode.LOCAL)
+                paper.save()
+                slot.source_paper = paper
+                slot.save(update_fields=["source_paper"])
+                founder_audit(user, "FOUNDER_SERIES_PDF_UPLOADED", f"Uploaded a source for series test #{slot.pk}.")
+        except Exception:
+            field = paper.private_pdf_file if paper is not None else None
+            if field and getattr(field, "_committed", False):
+                try:
+                    field.storage.delete(field.name)
+                except OSError:
+                    pass
+            raise
+        # Extraction can be slow: source and its slot are already safely saved,
+        # and the account lock is not held during the work.
+        count = PDFQuestionExtractor(paper).extract()
+        if count:
+            messages.success(request, f"Extracted {count} questions. Check each against the original PDF.")
+        else:
+            messages.warning(request, "No structured questions found. The PDF is saved; inspect it or add questions manually.")
+        return redirect("founder:paper_review", pk=paper.pk)
+
+
+def owner_slot_for_paper(user, paper_id):
+    return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"),
+        source_paper_id=paper_id, source_paper__uploaded_by=user,
+        source_paper__is_classroom_private=True, source_paper__is_student_private=False)
+
+
+def owner_slot_for_question(user, question_id):
+    return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"),
+        source_paper__extracted_questions__pk=question_id, source_paper__uploaded_by=user,
+        source_paper__is_classroom_private=True, source_paper__is_student_private=False)
+
+
+def owner_slot_for_figure(user, figure_id):
+    return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"),
+        source_paper__figures__pk=figure_id, source_paper__uploaded_by=user,
+        source_paper__is_classroom_private=True, source_paper__is_student_private=False)
+
+
+class FounderPublishForm(SeriesCreateForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields.pop("position")  # position is selected by the protected slot URL
+
+
+class FounderPaperReviewView(FounderRequiredMixin, View):
+    def get_context(self, paper, slot, form=None):
+        data = classroom_views._review_context(paper, form=form)
+        if form is None:
+            included = list(paper.extracted_questions.filter(include_in_practice=True).prefetch_related("figures").order_by("question_number", "id"))
+            data["form"] = FounderPublishForm(questions=included, unassigned_count=paper.figures.filter(question__isnull=True).count())
+        return context(slot=slot, **data)
+
+    def get(self, request, pk):
+        slot = owner_slot_for_paper(request.user, pk)
+        return render(request, "founder/paper_review.html", self.get_context(slot.source_paper, slot))
+
+    def post(self, request, pk):
+        slot = owner_slot_for_paper(request.user, pk)
+        created_files = []
+        form = None
+        try:
+            with transaction.atomic():
+                user = lock_founder_for_write(request)
+                user._founder_series_authoring = True
+                series = TestSeries.objects.select_for_update().get(pk=slot.series_id)
+                # The draft paper may have moved while this request was waiting
+                # for locks. Publish the slot that still owns this exact source.
+                slot = get_object_or_404(SeriesSlot.objects.select_for_update(), series=series,
+                                         source_paper_id=pk, source_paper__uploaded_by=user)
+                paper = classroom_views._locked_paper(user, pk)
+                classroom_views._editable(paper)
+                if slot.exam_id:
+                    messages.error(request, "This test is already published; no existing snapshot was replaced.")
+                    return redirect("founder:series_detail", pk=series.pk)
+                if track_for_target(paper.target_type) != series.track:
+                    raise ValidationError("The paper target does not match this series.")
+                included = list(paper.extracted_questions.filter(include_in_practice=True).prefetch_related("figures").order_by("question_number", "id"))
+                form = FounderPublishForm(request.POST, questions=included, unassigned_count=paper.figures.filter(question__isnull=True).count())
+                if not form.is_valid():
+                    return render(request, "founder/paper_review.html", self.get_context(paper, slot, form))
+                exam = Exam.objects.create(slug=f"series-{series.track}-{uuid.uuid4().hex}", title=paper.title,
+                    category=paper.category, creator=user, status=Exam.ExamStatus.PUBLISHED,
+                    subject=paper.subject, target_exam=paper.target_exam, target_type=paper.target_type,
+                    is_free=slot_is_free(slot), duration_minutes=form.cleaned_data["duration_minutes"],
+                    total_marks=Decimal("0.00"), passing_percentage=Decimal("0.00"), shuffle_questions=False,
+                    shuffle_options=False, image_first_mode=paper.image_first,
+                    strict_exam_mode=form.cleaned_data["strict_exam_mode"], show_result_immediately=True,
+                    allow_review_answers=form.cleaned_data["show_results"],
+                    description="Curated test series. Scores use human-confirmed answer keys.")
+                classroom_views._copy_reviewed_questions(exam, paper, included, form.answer_keys, created_files, user)
+                exam.recalculate_marks()
+                slot.exam = exam
+                slot.full_clean()
+                slot.save(update_fields=["exam"])
+                founder_audit(user, "FOUNDER_SERIES_TEST_PUBLISHED", f"Published series test #{slot.pk}.")
+        except (ValueError, ValidationError) as exc:
+            for name in created_files:
+                private_practice_storage.delete(name)
+            if form is None:
+                messages.error(request, "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc))
+                return redirect("founder:paper_review", pk=pk)
+            form.add_error(None, "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc))
+            return render(request, "founder/paper_review.html", self.get_context(slot.source_paper, slot, form))
+        except Exception:
+            for name in created_files:
+                private_practice_storage.delete(name)
+            raise
+        messages.success(request, "Reviewed test saved as a private snapshot. Existing tests and source review remain unchanged.")
+        return redirect("founder:series_detail", pk=slot.series_id)
+
+
+class FounderPaperGuardMixin:
+    """Reuse existing owner-scoped editing, additionally requiring step-up."""
+    lookup = "paper"
+
+    def dispatch(self, request, *args, **kwargs):
+        pk = kwargs["pk"]
+        lookup = {"paper": owner_slot_for_paper, "question": owner_slot_for_question,
+                  "figure": owner_slot_for_figure}[self.lookup]
+        request.founder_slot = lookup(request.user, pk)
+        if request.method == "POST":
+            with transaction.atomic():
+                user = lock_founder_for_write(request)
+                user._founder_series_authoring = True
+                return super().dispatch(request, *args, **kwargs)
+        request.user._founder_series_authoring = True
+        return super().dispatch(request, *args, **kwargs)
+
+
+class FounderQuestionEditView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomQuestionEditView):
+    lookup = "question"
+    template_name = "founder/question_edit.html"
+    review_url_name = "founder:paper_review"
+
+
+class FounderQuestionIncludeView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomQuestionIncludeView):
+    lookup = "question"
+    review_url_name = "founder:paper_review"
+
+
+class FounderQuestionAddView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomQuestionAddView):
+    edit_url_name = "founder:question_edit"
+
+
+class FounderPdfView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomPdfView):
+    pass
+
+
+class FounderSourcePageView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomSourcePageView):
+    lookup = "question"
+
+
+class FounderExtractedImageView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomExtractedImageView):
+    lookup = "question"
+
+
+class FounderFigureFileView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomFigureFileView):
+    lookup = "figure"
+
+
+class FounderFigureManageView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomFigureManageView):
+    lookup = "question"
+    template_name = "founder/figure_manage.html"
+    figures_url_name = "founder:figures"
+
+
+class FounderFigurePoolView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomFigurePoolView):
+    template_name = "founder/figure_pool.html"
+    pool_url_name = "founder:figure_pool"
+
+
+# ============================================================================
+# Simplified Founder → Student Test Creation (No PDF workflow required)
+# ============================================================================
+
+class QuickSeriesForm(forms.ModelForm):
+    """Minimal form to draft a test series from the founder dashboard."""
+    price = forms.DecimalField(label="Price (₹)", min_value=0, max_value=1000000,
+                               decimal_places=2, max_digits=9, initial=0,
+                               help_text="Enter 0 for a completely free series.")
+    class Meta:
+        model = TestSeries
+        fields = ["title", "track", "subject", "description", "expected_tests",
+                  "price", "free_test_count", "release_mode"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+        }
+
+    def clean_price(self):
+        value = self.cleaned_data.get("price")
+        if value is None:
+            return 0
+        return int(value * 100)
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.price_paise = self.cleaned_data["price"]
+        if commit:
+            instance.save()
+        return instance
+
+
+class QuickTestForm(forms.ModelForm):
+    """Edit the exam details for a single series slot."""
+    class Meta:
+        model = Exam
+        fields = ["title", "subject", "duration_minutes", "total_marks",
+                  "passing_percentage", "is_free"]
+        widgets = {
+            "duration_minutes": forms.NumberInput(attrs={"min": "1", "max": "1440"}),
+            "total_marks": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+            "passing_percentage": forms.NumberInput(attrs={"step": "0.01", "min": "0", "max": "100"}),
+        }
+
+    def __init__(self, *args, slot=None, **kwargs):
+        self.slot = slot
+        super().__init__(*args, **kwargs)
+        if slot and slot.exam_id:
+            self.fields["is_free"].initial = slot.exam.is_free
+
+
+class QuickQuestionForm(forms.Form):
+    """Add a single MCQ question to a test."""
+    question_text = forms.CharField(label="Question", widget=forms.Textarea(attrs={"rows": 3}))
+    option_a = forms.CharField(label="Option A")
+    option_b = forms.CharField(label="Option B")
+    option_c = forms.CharField(label="Option C")
+    option_d = forms.CharField(label="Option D")
+    correct_option = forms.ChoiceField(label="Correct Answer", choices=[("A", "A"), ("B", "B"), ("C", "C"), ("D", "D")])
+    positive_marks = forms.DecimalField(label="Positive Marks", initial=4, min_value=0, max_digits=5, decimal_places=2)
+    negative_marks = forms.DecimalField(label="Negative Marks", initial=1, min_value=0, max_digits=5, decimal_places=2)
+    explanation = forms.CharField(label="Explanation", required=False, widget=forms.Textarea(attrs={"rows": 2}))
+
+
+class FounderQuickSeriesCreateView(FounderRequiredMixin, View):
+    """Draft a new test series with empty slots — no PDF required."""
+    def get(self, request):
+        form = QuickSeriesForm()
+        return render(request, "founder/quick_series_form.html",
+                      context(form=form, creating=True))
+
+    def post(self, request):
+        form = QuickSeriesForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    data = form.cleaned_data
+                    series = TestSeries.objects.create(
+                        title=data["title"], track=data["track"],
+                        subject=data.get("subject", ""),
+                        description=data.get("description", ""),
+                        expected_tests=data["expected_tests"],
+                        price_paise=data["price"],
+                        free_test_count=data.get("free_test_count", 0),
+                        release_mode=data.get("release_mode", TestSeries.ReleaseMode.INCREMENTAL),
+                        is_active=False,
+                    )
+                    SeriesSlot.objects.bulk_create([
+                        SeriesSlot(series=series, position=i)
+                        for i in range(1, data["expected_tests"] + 1)
+                    ])
+                    founder_audit(user, "FOUNDER_SERIES_CREATED",
+                                  f"Created quick series #{series.pk}.")
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request,
+                    f"Draft series created with {data['expected_tests']} empty test slots.")
+                return redirect("founder:quick_series_detail", pk=series.pk)
+        return render(request, "founder/quick_series_form.html",
+                      context(form=form, creating=True))
+
+
+class FounderQuickSeriesDetailView(FounderRequiredMixin, View):
+    """View series slots and manage quick tests."""
+    def get(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        rows = []
+        for slot in series.slots.select_related("series", "exam").order_by("position"):
+            rows.append({
+                "slot": slot,
+                "has_exam": bool(slot.exam_id),
+                "question_count": slot.exam.exam_questions.count() if slot.exam_id else 0,
+            })
+        return render(request, "founder/quick_series_detail.html",
+                      context(series=series, rows=rows,
+                              assigned=sum(bool(r["slot"].exam_id) for r in rows)))
+
+
+class FounderQuickTestSetupView(FounderRequiredMixin, View):
+    """Create/update the exam for a series slot."""
+    def get(self, request, series_pk, slot_pk):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        if slot.exam_id:
+            form = QuickTestForm(instance=slot.exam)
+        else:
+            form = QuickTestForm(initial={
+                "title": f"{series.title} - Test {slot.position}",
+                "subject": series.subject,
+                "duration_minutes": 60,
+                "total_marks": 100,
+                "passing_percentage": 40,
+                "is_free": slot.position <= series.free_test_count,
+            })
+        return render(request, "founder/quick_test_setup.html",
+                      context(series=series, slot=slot, form=form))
+
+    def post(self, request, series_pk, slot_pk):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        if slot.exam_id:
+            form = QuickTestForm(request.POST, instance=slot.exam)
+        else:
+            form = QuickTestForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    data = form.cleaned_data
+                    if slot.exam_id:
+                        exam = slot.exam
+                        exam.title = data["title"]
+                        exam.subject = data["subject"]
+                        exam.duration_minutes = data["duration_minutes"]
+                        exam.total_marks = data["total_marks"]
+                        exam.passing_percentage = data["passing_percentage"]
+                        exam.is_free = data["is_free"]
+                        exam.save()
+                    else:
+                        exam = Exam.objects.create(
+                            slug=f"quick-{series.track}-{slot.pk}-{timezone.now().timestamp()}",
+                            title=data["title"], category=Category.objects.first()
+                                or Category.objects.create(name="General", slug="general"),
+                            creator=user, status=Exam.ExamStatus.PUBLISHED,
+                            subject=data["subject"],
+                            target_exam=series.track.upper(),
+                            target_type="jee_main" if series.track == "jee" else "neet",
+                            is_free=data["is_free"],
+                            duration_minutes=data["duration_minutes"],
+                            total_marks=data["total_marks"],
+                            passing_percentage=data["passing_percentage"],
+                            shuffle_questions=True,
+                            shuffle_options=True,
+                            image_first_mode=False,
+                            strict_exam_mode=False,
+                            show_result_immediately=True,
+                            allow_review_answers=True,
+                            description=f"Quick test from founder dashboard · Series #{series.pk}",
+                        )
+                        slot.exam = exam
+                        slot.save(update_fields=["exam"])
+                    founder_audit(user, "FOUNDER_SERIES_TEST_PUBLISHED",
+                                  f"Set up quick test for series #{series.pk} slot {slot.position}.")
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, f"Test #{slot.position} configured.")
+                return redirect("founder:quick_questions", series_pk=series.pk, slot_pk=slot.pk)
+        return render(request, "founder/quick_test_setup.html",
+                      context(series=series, slot=slot, form=form))
+
+
+class FounderQuickQuestionAddView(FounderRequiredMixin, View):
+    """Add MCQ questions to a quick test."""
+    def get(self, request, series_pk, slot_pk):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        if not slot.exam_id:
+            messages.error(request, "Configure the test first before adding questions.")
+            return redirect("founder:quick_test_setup", series_pk=series_pk, slot_pk=slot_pk)
+        form = QuickQuestionForm()
+        existing = slot.exam.exam_questions.select_related("question").order_by("order")
+        return render(request, "founder/quick_question_add.html",
+                      context(series=series, slot=slot, form=form,
+                              questions=existing))
+
+    def post(self, request, series_pk, slot_pk):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        if not slot.exam_id:
+            messages.error(request, "Configure the test first before adding questions.")
+            return redirect("founder:quick_test_setup", series_pk=series_pk, slot_pk=slot_pk)
+        form = QuickQuestionForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    data = form.cleaned_data
+                    question = Question.objects.create(
+                        category=Category.objects.first()
+                            or Category.objects.create(name="General", slug="general"),
+                        target_type="jee_main" if series.track == "jee" else "neet",
+                        subject=series.subject or "General",
+                        question_text=data["question_text"],
+                        question_type=Question.QuestionType.MCQ_SINGLE,
+                        answer_status="manually_verified",
+                        key_verified=True,
+                        positive_marks=data["positive_marks"],
+                        negative_marks=data["negative_marks"],
+                        explanation=data.get("explanation", ""),
+                        creator=user,
+                    )
+                    option_map = {"A": data["option_a"], "B": data["option_b"],
+                                  "C": data["option_c"], "D": data["option_d"]}
+                    for key, text in option_map.items():
+                        QuestionOption.objects.create(
+                            question=question, option_key=key,
+                            option_text=text, is_correct=(key == data["correct_option"]),
+                        )
+                    order = slot.exam.exam_questions.count() + 1
+                    ExamQuestion.objects.create(
+                        exam=slot.exam, question=question, order=order,
+                        positive_marks=data["positive_marks"],
+                        negative_marks=data["negative_marks"],
+                    )
+                    slot.exam.recalculate_marks()
+                    founder_audit(user, "FOUNDER_SERIES_TEST_PUBLISHED",
+                                  f"Added question to quick test series #{series.pk} slot {slot.position}.")
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request, "Question added.")
+                return redirect("founder:quick_questions", series_pk=series.pk, slot_pk=slot_pk)
+        existing = slot.exam.exam_questions.select_related("question").order_by("order")
+        return render(request, "founder/quick_question_add.html",
+                      context(series=series, slot=slot, form=form,
+                              questions=existing))
+
+
+class FounderQuickPublishView(FounderRequiredMixin, View):
+    """Publish the series so students can see it."""
+    def post(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            series = get_object_or_404(TestSeries.objects.select_for_update(), pk=pk)
+            ready_slots = series.slots.filter(exam__isnull=False).count()
+            if ready_slots == 0:
+                messages.error(request, "Add at least one test with questions before publishing.")
+            else:
+                series.is_active = True
+                series.save(update_fields=["is_active"])
+                founder_audit(user, "FOUNDER_SERIES_PUBLISHED",
+                              f"Published quick series #{series.pk} with {ready_slots} test(s).")
+                messages.success(request,
+                    f"Series is now live! {ready_slots} test(s) visible to students on the {series.track.upper()} track.")
+        return redirect("founder:quick_series_detail", pk=pk)
