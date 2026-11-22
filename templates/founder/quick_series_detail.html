@@ -74,6 +74,7 @@
 {% elif series.is_active %}
 <div class="notice notice-info">
   <strong>Live.</strong> Students on the {{ series.track|upper }} track can see this series in their dashboard.
+  <a href="{% url 'exams:series_detail' series.pk %}" class="button button-coral button-small ms-2">View as student →</a>
 </div>
 {% endif %}
 {% endblock %}
