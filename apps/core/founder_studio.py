@@ -149,15 +149,20 @@ class SeriesStudioForm(forms.Form):
             # A disabled field takes its value from the form's initial data,
             # so an existing series always keeps its original track.
             self.initial["track"] = series.track
+            if series.release_mode == TestSeries.ReleaseMode.LEGACY:
+                # Never silently convert an original JEE/NEET product to the
+                # newer per-test sale policy just because settings were saved.
+                self.fields["release_mode"].choices = [
+                    (TestSeries.ReleaseMode.LEGACY, "Keep the original JEE/NEET policy"),
+                    *self.RELEASE_CHOICES,
+                ]
             if not self.is_bound:
                 self.initial.update(
                     title=series.title, track=series.track, subject=series.subject,
                     description=series.description, expected_tests=series.expected_tests,
                     free_test_count=series.free_test_count,
                     price=(Decimal(series.price_paise) / 100).quantize(Decimal("0.01")),
-                    release_mode=(series.release_mode
-                                  if series.release_mode != TestSeries.ReleaseMode.LEGACY
-                                  else TestSeries.ReleaseMode.INCREMENTAL),
+                    release_mode=series.release_mode,
                 )
 
     def clean(self):
