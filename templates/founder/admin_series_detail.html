@@ -1,0 +1,86 @@
+{% extends 'founder/base.html' %}
+{% block title %}{{ series.title }}{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:admin_series' %}">← Back to series</a>
+<div class="page-intro"><div><p class="eyebrow">{{ series.track|upper }} · SERIES SLOTS</p><h1>{{ series.title }}</h1><p>{{ series.description|default:'No description' }} · {{ series.assigned_count }}/{{ series.expected_tests }} tests published · {% if series.is_active %}Live to students{% else %}Draft{% endif %}</p></div></div>
+
+{% if not series.is_active %}
+<div class="notice notice-info">
+  This series is a draft. Configure all slots and publish to make it visible to students.
+  <strong>Slot 1 is FREE</strong>; slots {{ series.free_test_count|add:1 }} through {{ series.expected_tests }} are PAID (₹{{ series.price_rupees }} series access).
+</div>
+{% endif %}
+
+<div class="form-actions mb-4">
+  {% if not series.is_active %}
+  <form method="post" action="{% url 'founder:admin_series_publish' series.pk %}" style="display:inline">
+    {% csrf_token %}
+    <button class="button button-coral" type="submit" onclick="return confirm('Publish this series to students?')">
+      Publish Series to Students
+    </button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="surface table-surface">
+  <div class="table-heading">
+    <div><h2>Test Slots ({{ series.expected_tests }})</h2><p>Each slot = one test card in student dashboard. Upload PDF per slot to create the test.</p></div>
+  </div>
+  <div class="table-scroll">
+    <table class="wide-table">
+      <thead>
+        <tr>
+          <th>Slot</th>
+          <th>Type</th>
+          <th>PDF Uploaded</th>
+          <th>Exam Created</th>
+          <th>Questions</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><strong>{{ row.slot.position }}</strong>
+            {% if row.is_free_slot %}<br><span class="badge-soft badge-good">FREE</span>{% else %}<br><span class="badge-soft">PAID</span>{% endif %}
+          </td>
+          <td>
+            {% if row.has_exam %}Configured{% else %}Empty{% endif %}
+          </td>
+          <td>
+            {% if row.has_paper %}Yes{% else %}No{% endif %}
+          </td>
+          <td>
+            {% if row.has_exam %}Yes{% else %}No{% endif %}
+          </td>
+          <td>{{ row.question_count }}</td>
+          <td>
+            {% if not series.is_active %}
+              {% if not row.has_paper %}
+              <a href="{% url 'founder:admin_slot_pdf_upload' series.pk row.slot.pk %}" class="button button-coral button-small">Upload PDF</a>
+              {% elif row.has_paper and not row.has_exam %}
+              <a href="{% url 'founder:admin_series_detail' series.pk %}#slot{{ row.slot.pk }}" class="button button-light button-small">Review & Publish</a>
+              {% else %}
+              <span class="badge-soft">Done</span>
+              {% endif %}
+            {% else %}
+              <span class="badge-soft">Published</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="empty-table">No slots yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if series.is_active %}
+<div class="notice notice-info">
+  <strong>Live.</strong> Students on the {{ series.track|upper }} track can see this series. Slot 1 is free; slots {{ series.free_test_count|add:1 }}+ require series access (₹{{ series.price_rupees }}).
+  <a href="{% url 'exams:series_detail' series.pk %}" class="button button-coral button-small ms-2">View as Student →</a>
+</div>
+{% endif %}
+{% endblock %}

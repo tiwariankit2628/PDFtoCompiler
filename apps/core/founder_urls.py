@@ -44,4 +44,14 @@ urlpatterns = [
     path("pdf/upload/", founder_series.FounderPDFUploadView.as_view(), name="pdf_upload"),
     path("pdf/review/<int:paper_id>/", founder_series.FounderPDFReviewView.as_view(), name="pdf_review"),
     path("pdf/success/<int:exam_id>/", founder_series.FounderPDFSuccessView.as_view(), name="pdf_success"),
+
+    # Admin-controlled test series (first free, rest paid)
+    path("admin/series/", founder_series.AdminSeriesManagementView.as_view(), name="admin_series"),
+    path("admin/series/create/", founder_series.AdminSeriesCreateView.as_view(), name="admin_series_create"),
+    path("admin/series/<int:pk>/", founder_series.AdminSeriesDetailView.as_view(), name="admin_series_detail"),
+    path("admin/series/<int:pk>/publish/", founder_series.AdminSeriesPublishView.as_view(), name="admin_series_publish"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/upload/",
+         founder_series.AdminSlotPDFUploadView.as_view(), name="admin_slot_pdf_upload"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/review/<int:paper_id>/",
+         founder_series.AdminSlotReviewView.as_view(), name="admin_slot_review"),
 ]

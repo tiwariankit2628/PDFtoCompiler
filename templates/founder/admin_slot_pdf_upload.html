@@ -1,0 +1,32 @@
+{% extends 'founder/base.html' %}
+{% block title %}Upload PDF for Slot {{ slot.position }}{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:admin_series_detail' series.pk %}">← Back to {{ series.title }}</a>
+<div class="page-intro"><div><p class="eyebrow">{{ series.track|upper }} · SLOT {{ slot.position|stringformat:'02d' }}</p><h1>Upload PDF<span class="heading-period">.</span></h1><p>Upload question paper for this slot. Slot {{ slot.position }} is {% if slot.position <= series.free_test_count %}<strong>FREE</strong>{% else %}<strong>PAID (₹{{ series.price_rupees }} series access)</strong>{% endif %} for students.</p></div></div>
+<div class="notice notice-info">
+  Your PDF is kept in private storage and processed locally. Review extracted questions, set answer keys, then publish.
+</div>
+<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
+  <div class="founder-form-grid">
+    {% for field in form %}
+    <div class="field{% if field.name == 'pdf_file' %} field-wide{% endif %}">
+      {% if field.field.widget.input_type == 'checkbox' %}
+      <label class="founder-check">{{ field }} {{ field.label }}</label>
+      {% else %}
+      <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+      {{ field }}
+      {% endif %}
+      {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+      {% for error in field.errors %}<span class="form-error" role="alert">{{ error }}</span>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="button button-coral" type="submit">Upload &amp; Extract Questions</button>
+    <a class="button button-light" href="{% url 'founder:admin_series_detail' series.pk %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}

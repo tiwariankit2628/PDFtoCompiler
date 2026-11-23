@@ -478,6 +478,296 @@ class FounderFigurePoolView(FounderRequiredMixin, FounderPaperGuardMixin, classr
 
 
 # ============================================================================
+# Admin-Controlled Test Series System (First Free, Rest Paid)
+# ============================================================================
+
+class AdminSeriesCreateForm(forms.ModelForm):
+    """Admin creates a test series with N slots — first free, rest paid."""
+    class Meta:
+        model = TestSeries
+        fields = ["title", "track", "subject", "description", "expected_tests",
+                  "price", "free_test_count", "release_mode"]
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "price": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
+        }
+
+    price = forms.DecimalField(label="Series Price (₹)", min_value=0, max_value=1000000,
+                               decimal_places=2, max_digits=9, initial=299.00,
+                               help_text="Price for full series access. Tests beyond free count require this.")
+
+    def clean_price(self):
+        value = self.cleaned_data.get("price")
+        return int(value * 100) if value else 0
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        instance.price_paise = self.cleaned_data["price"]
+        if commit:
+            instance.save()
+        return instance
+
+
+class AdminSeriesSlotForm(forms.Form):
+    """Configure a single slot — assign an existing exam or create from PDF."""
+    action = forms.ChoiceField(choices=[("upload", "Upload PDF & Create Test"),
+                                         ("link", "Link Existing Exam")],
+                               initial="upload", widget=forms.HiddenInput())
+    title = forms.CharField(label="Test Name", max_length=200, required=False)
+    subject = forms.CharField(label="Subject", max_length=150, required=False)
+    duration_minutes = forms.IntegerField(label="Duration (min)", min_value=1, max_value=1440, initial=60)
+    total_marks = forms.DecimalField(label="Total Marks", max_digits=6, decimal_places=2, initial=100)
+    passing_percentage = forms.DecimalField(label="Passing %", max_digits=5, decimal_places=2, initial=40)
+
+
+class AdminSeriesManagementView(FounderRequiredMixin, View):
+    """Dashboard: list all founder's series with quick actions."""
+    def get(self, request):
+        series_list = TestSeries.objects.all().order_by("-created_at")
+        return render(request, "founder/series_management.html",
+                      context(series_list=series_list))
+
+
+class AdminSeriesCreateView(FounderRequiredMixin, View):
+    """Create a new test series with empty slots."""
+    def get(self, request):
+        form = AdminSeriesCreateForm()
+        return render(request, "founder/admin_series_create.html",
+                      context(form=form, creating=True))
+
+    def post(self, request):
+        form = AdminSeriesCreateForm(request.POST)
+        if form.is_valid():
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    data = form.cleaned_data
+                    series = TestSeries.objects.create(
+                        title=data["title"], track=data["track"],
+                        subject=data.get("subject", ""),
+                        description=data.get("description", ""),
+                        expected_tests=data["expected_tests"],
+                        price_paise=data["price"],
+                        free_test_count=data.get("free_test_count", 1),
+                        release_mode=data.get("release_mode", TestSeries.ReleaseMode.INCREMENTAL),
+                        is_active=False,
+                    )
+                    # Create empty slots
+                    SeriesSlot.objects.bulk_create([
+                        SeriesSlot(series=series, position=i)
+                        for i in range(1, data["expected_tests"] + 1)
+                    ])
+                    founder_audit(user, "FOUNDER_SERIES_CREATED",
+                                  f"Created admin series #{series.pk} with {data['expected_tests']} slots.")
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                messages.success(request,
+                    f"Series created with {data['expected_tests']} test slots. Slot 1 is free, rest are paid.")
+                return redirect("founder:admin_series_detail", pk=series.pk)
+        return render(request, "founder/admin_series_create.html",
+                      context(form=form, creating=True))
+
+
+class AdminSeriesDetailView(FounderRequiredMixin, View):
+    """Manage slots of a series — upload PDF per slot, configure exams."""
+    def get(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        rows = []
+        for slot in series.slots.select_related("series", "exam", "source_paper").order_by("position"):
+            rows.append({
+                "slot": slot,
+                "has_exam": bool(slot.exam_id),
+                "has_paper": bool(slot.source_paper_id),
+                "is_free_slot": slot.position <= series.free_test_count,
+                "question_count": slot.exam.exam_questions.count() if slot.exam_id else 0,
+            })
+        return render(request, "founder/admin_series_detail.html",
+                      context(series=series, rows=rows,
+                              assigned=sum(bool(r["slot"].exam_id) for r in rows)))
+
+    def post(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        slot_position = int(request.POST.get("slot_position", 0))
+        action = request.POST.get("slot_action")
+
+        slot = get_object_or_404(SeriesSlot, series=series, position=slot_position)
+
+        if action == "configure":
+            form = AdminSeriesSlotForm(request.POST)
+            if form.is_valid() and slot.exam_id:
+                data = form.cleaned_data
+                exam = slot.exam
+                exam.title = data["title"] or exam.title
+                exam.subject = data["subject"] or exam.subject
+                exam.duration_minutes = data["duration_minutes"]
+                exam.total_marks = data["total_marks"]
+                exam.passing_percentage = data["passing_percentage"]
+                exam.save()
+                messages.success(request, f"Slot {slot_position} test settings updated.")
+        return redirect("founder:admin_series_detail", pk=pk)
+
+
+class AdminSlotPDFUploadView(FounderRequiredMixin, View):
+    """Upload PDF for a specific slot and extract questions."""
+    def get(self, request, series_pk, slot_pk):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        form = FounderPDFUploadForm()
+        return render(request, "founder/admin_slot_pdf_upload.html",
+                      context(series=series, slot=slot, form=form))
+
+    def post(self, request, series_pk, slot_pk):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        form = FounderPDFUploadForm(request.POST, request.FILES)
+        if form.is_valid():
+            data = form.cleaned_data
+            try:
+                with transaction.atomic():
+                    user = lock_founder_for_write(request)
+                    upload = data["pdf_file"]
+                    paper = QuestionPaperUpload(
+                        title=data["title"] or f"{series.title} - Test {slot.position}",
+                        category=Category.objects.first() or Category.objects.create(name="General", slug="general"),
+                        subject=data.get("subject", "") or series.subject,
+                        target_type=data["target_type"],
+                        uploaded_by=user,
+                        is_classroom_private=True,
+                        private_pdf_file=upload,
+                        file_size_bytes=upload.size,
+                        total_pages=0,
+                        image_first=False,
+                        extraction_mode=QuestionPaperUpload.ExtractionMode.LOCAL,
+                        status=QuestionPaperUpload.ProcessingStatus.PENDING,
+                    )
+                    paper.save()
+                    slot.source_paper = paper
+                    slot.save(update_fields=["source_paper"])
+            except Exception:
+                field = paper.private_pdf_file if paper is not None else None
+                if field and getattr(field, "_committed", False):
+                    try:
+                        field.storage.delete(field.name)
+                    except OSError:
+                        pass
+                raise
+            count = PDFQuestionExtractor(paper).extract()
+            if count:
+                messages.success(request, f"Extracted {count} question(s) for slot {slot.position}. Review before publishing.")
+            else:
+                messages.warning(request, "No structured questions found. PDF saved; add questions manually.")
+            founder_audit(user, "FOUNDER_SERIES_PDF_UPLOADED",
+                          f"Uploaded PDF for series #{series.pk} slot {slot.position}.")
+            return redirect("founder:admin_slot_review", series_pk=series.pk, slot_pk=slot.pk, paper_id=paper.pk)
+        return render(request, "founder/admin_slot_pdf_upload.html",
+                      context(series=series, slot=slot, form=form))
+
+
+class AdminSlotReviewView(FounderRequiredMixin, View):
+    """Review extracted questions for a slot and publish the exam."""
+    def get(self, request, series_pk, slot_pk, paper_id):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        paper = get_object_or_404(QuestionPaperUpload, pk=paper_id, uploaded_by=request.user,
+                                  is_classroom_private=True, is_student_private=False)
+        questions = list(paper.extracted_questions.prefetch_related("figures").order_by("question_number", "id"))
+        for q in questions:
+            q.practice_error = classroom_views.practice_question_error(q, allow_confirmed_crop_choices=True)
+            q.preview_confirmed_key = classroom_views.confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)
+        return render(request, "founder/admin_slot_review.html",
+                      context(series=series, slot=slot, paper=paper, questions=questions,
+                              total=len(questions),
+                              keyed=sum(bool(classroom_views.confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)) for q in questions)))
+
+    def post(self, request, series_pk, slot_pk, paper_id):
+        series = get_object_or_404(TestSeries, pk=series_pk)
+        slot = get_object_or_404(SeriesSlot, pk=slot_pk, series=series)
+        paper = get_object_or_404(QuestionPaperUpload, pk=paper_id, uploaded_by=request.user,
+                                  is_classroom_private=True, is_student_private=False)
+        created_files = []
+        try:
+            with transaction.atomic():
+                user = lock_founder_for_write(request)
+                paper = classroom_views._locked_paper(user, paper_id)
+                classroom_views._editable(paper)
+                included = list(paper.extracted_questions.filter(include_in_practice=True)
+                                .prefetch_related("figures").order_by("question_number", "id"))
+                # Save answer keys
+                for q in included:
+                    key_key = f"key_{q.pk}"
+                    include_key = f"include_{q.pk}"
+                    q.include_in_practice = include_key in request.POST
+                    if key_key in request.POST:
+                        q.correct_option = request.POST[key_key].strip().upper()
+                        q.answer_status = "manually_verified"
+                        q.save(update_fields=["correct_option", "answer_status"])
+                # Create exam for this slot
+                exam = Exam.objects.create(
+                    slug=f"series-{series.track}-{slot.pk}-{timezone.now().timestamp()}",
+                    title=paper.title,
+                    category=paper.category,
+                    creator=user,
+                    status=Exam.ExamStatus.PUBLISHED,
+                    subject=paper.subject,
+                    target_exam=paper.target_exam,
+                    target_type=paper.target_type,
+                    is_free=(slot.position <= series.free_test_count),
+                    duration_minutes=int(request.POST.get("duration_minutes", 60)),
+                    total_marks=Decimal(request.POST.get("total_marks", "100")),
+                    passing_percentage=Decimal(request.POST.get("passing_percentage", "40")),
+                    shuffle_questions=True,
+                    shuffle_options=True,
+                    image_first_mode=paper.image_first,
+                    strict_exam_mode=False,
+                    show_result_immediately=True,
+                    allow_review_answers=True,
+                    description=f"Series #{series.pk} Test {slot.position} from PDF.",
+                )
+                classroom_views._copy_reviewed_questions(exam, paper, included,
+                                                        {q.question_number: q.correct_option for q in included},
+                                                        created_files, user)
+                exam.recalculate_marks()
+                slot.exam = exam
+                slot.save(update_fields=["exam"])
+                founder_audit(user, "FOUNDER_SERIES_TEST_PUBLISHED",
+                              f"Published series #{series.pk} slot {slot.position} (free={slot.position <= series.free_test_count}).")
+        except ValueError as exc:
+            for name in created_files:
+                private_practice_storage.delete(name)
+            messages.error(request, str(exc))
+            return redirect("founder:admin_slot_review", series_pk=series_pk, slot_pk=slot_pk, paper_id=paper_id)
+        except Exception:
+            for name in created_files:
+                private_practice_storage.delete(name)
+            raise
+        messages.success(request, f"Slot {slot.position} test published. "
+                         f"{'FREE for all students' if slot.position <= series.free_test_count else 'Paid - requires series access.'}")
+        return redirect("founder:admin_series_detail", pk=series.pk)
+
+
+class AdminSeriesPublishView(FounderRequiredMixin, View):
+    """Publish the whole series so students can see it."""
+    def post(self, request, pk):
+        series = get_object_or_404(TestSeries, pk=pk)
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            series = get_object_or_404(TestSeries.objects.select_for_update(), pk=pk)
+            ready_slots = series.slots.filter(exam__isnull=False).count()
+            if ready_slots == 0:
+                messages.error(request, "Add at least one test before publishing.")
+            else:
+                series.is_active = True
+                series.save(update_fields=["is_active"])
+                founder_audit(user, "FOUNDER_SERIES_PUBLISHED",
+                              f"Published admin series #{series.pk} with {ready_slots} test(s).")
+                messages.success(request,
+                    f"Series is now live! {ready_slots} test(s) visible. "
+                    f"First {series.free_test_count} test(s) FREE, rest require series access.")
+        return redirect("founder:admin_series_detail", pk=pk)
+
+
+# ============================================================================
 # PDF-Based Test Creation Flow (Founder → Student)
 # ============================================================================
 

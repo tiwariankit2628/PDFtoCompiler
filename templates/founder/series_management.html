@@ -1,0 +1,55 @@
+{% extends 'founder/base.html' %}
+{% block title %}Admin Test Series{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:overview' %}">← Founder dashboard</a>
+<div class="page-intro"><div><p class="eyebrow">ADMIN TEST SERIES</p><h1>Manage Test Series<span class="heading-period">.</span></h1><p>Create series, upload PDFs per slot, and control student access. First test free, rest paid.</p></div></div>
+<div class="form-actions mb-4">
+  <a href="{% url 'founder:admin_series_create' %}" class="button button-coral">+ Create New Series</a>
+</div>
+{% if series_list %}
+<div class="surface table-surface">
+  <div class="table-scroll">
+    <table class="wide-table">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Series Title</th>
+          <th>Track</th>
+          <th>Slots</th>
+          <th>Published</th>
+          <th>Price</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in series_list %}
+        <tr>
+          <td><strong>{{ forloop.counter }}</strong></td>
+          <td>{{ s.title }}</td>
+          <td>{{ s.track|upper }}</td>
+          <td>{{ s.expected_tests }} tests · {{ s.assigned_count }} published</td>
+          <td>
+            {% if s.is_active %}<span class="badge-soft badge-good">Live</span>
+            {% else %}<span class="badge-soft badge-warn">Draft</span>{% endif %}
+          </td>
+          <td>₹{{ s.price_rupees }}</td>
+          <td>
+            <a href="{% url 'founder:admin_series_detail' s.pk %}" class="button button-light button-small">Manage</a>
+            {% if not s.is_active %}
+            <form method="post" action="{% url 'founder:admin_series_publish' s.pk %}" style="display:inline">
+              {% csrf_token %}
+              <button class="button button-coral button-small" type="submit" onclick="return confirm('Publish this series?')">Publish</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="surface-card p-4"><h3 class="h5">No series yet</h3><p class="text-muted mb-0">Create your first test series to get started.</p></div>
+{% endif %}
+{% endblock %}
