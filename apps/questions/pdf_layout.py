@@ -444,6 +444,7 @@ class DigitalQuestionLayout:
         self.parallel_pages = set()
         self.parallel_primary = 0
         self._selected_anchors = []
+        self.ignored_question_labels = False
         self._index_document()
 
     def _index_document(self):
@@ -1207,8 +1208,10 @@ class DigitalQuestionLayout:
                     else:
                         ignored += 1
                 if ignored:
-                    self.log("Warning: Some isolated Q labels were treated as references rather than "
-                             "questions; review the question count and the original paper.")
+                    # Reported after counting: a cover page that repeats
+                    # "Q.1 - Q.45" is not a missing-question warning when the
+                    # paper's own declared total is met exactly.
+                    self.ignored_question_labels = True
                 return sorted(combined, key=reading_order)
 
         aligned = []
@@ -1340,7 +1343,56 @@ class DigitalQuestionLayout:
                 and max((span["size"] for span in spans), default=0) < typical_size * 0.85
             ):
                 top = max(top, rect.y1 + 1)
+        if anchors:
+            # A detected question always wins over furniture detection. Table
+            # captions such as "List-I" repeat at the same height on many pages
+            # and can sit above the first question of a column; treating that
+            # caption as a running header used to crop the region past the
+            # question label, silently dropping every question printed at the
+            # top of a column. Clamp instead of guessing which line was which.
+            top = min(top, min(anchor.rect.y0 for anchor in anchors))
+            bottom = max(bottom, max(anchor.rect.y1 for anchor in anchors))
         return top, bottom
+
+    ROUGH_WORK = re.compile(
+        r"(?i)\b(?:rough\s+work|space\s+for\s+rough|blank\s+page|"
+        r"this\s+page\s+(?:is|left)\s+intentionally)\b")
+
+    def _page_is_noncontent(self, page_index):
+        """True for a trailing page that only carries furniture or rough work.
+
+        Such a page has no continuation to attach, so warning about it would
+        train reviewers to ignore real misses on other papers. Text, pictures
+        and drawn objects are only counted inside the band a question can
+        occupy; headers, footers, publisher logos and rough-work pages are not
+        content.
+        """
+        threshold = max(2, int(len(self.doc) * 0.15))
+        page = self.doc[page_index]
+        top, bottom = page.rect.height * 0.06, page.rect.height * 0.85
+
+        def in_band(box):
+            return box.y0 >= top and box.y1 <= bottom
+
+        for text, rect, _ in self.lines[page_index]:
+            if not in_band(rect) or self.ROUGH_WORK.search(text):
+                continue
+            if self.edge_counts[self._edge_key(page, text, rect)] < threshold:
+                return False
+        for image in self.images[page_index]:
+            box = fitz.Rect(image["bbox"]) & page.rect
+            if not box.is_empty and in_band(box) and box.get_area() >= page.rect.get_area() * 0.005:
+                return False
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0))) & page.rect
+            if box.is_empty or not in_band(box):
+                continue
+            if min(box.width, box.height) < 2:
+                continue  # a hairline rule, not a picture
+            if _is_long_rule(drawing, page.rect) or _is_large_thin_outline(drawing, page.rect):
+                continue
+            return False
+        return True
 
     def _decorative_image(self, page_index, image):
         page = self.doc[page_index]
@@ -1631,7 +1683,8 @@ class DigitalQuestionLayout:
                     # It could be a cover/answer key, or a late illustration
                     # belonging to the previous item. Never attach it by guess,
                     # but do not silently imply that nothing was missed.
-                    if self.lines[page_index] or self.images[page_index] or self._content_drawings(page_index):
+                    if ((self.lines[page_index] or self.images[page_index] or self._content_drawings(page_index))
+                            and not self._page_is_noncontent(page_index)):
                         message = (f"Unnumbered page {page_index + 1} was not assigned after this apparently complete question; "
                                    "check it for a continuation, figure or separate material.")
                         current.issues.append(message)
@@ -1720,6 +1773,10 @@ class DigitalQuestionLayout:
                 if any(key not in expected and key > max(expected) for key in possible):
                     question.issues.append("Additional option labels may be embedded in an extracted choice; verify the choice boundaries.")
         declared = self._declared_question_counts()
+        if getattr(self, "ignored_question_labels", False) and not (
+                len(declared) == 1 and next(iter(declared)) == len(questions)):
+            self.log("Warning: Some isolated Q labels were treated as references rather than "
+                     "questions; review the question count and the original paper.")
         if len(declared) == 1:
             expected = next(iter(declared))
             if expected != len(questions):

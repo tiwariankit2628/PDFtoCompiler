@@ -714,6 +714,8 @@ class AdminSlotPreviewView(FounderRequiredMixin, View):
                      .order_by("order", "id")):
             question = item.question
             options = list(question.options.all())
+            figures = list(question.figures.all())
+            crops = [figure for figure in figures if figure.source == "question_crop"]
             items.append({
                 "order": item.order,
                 "question": question,
@@ -722,7 +724,11 @@ class AdminSlotPreviewView(FounderRequiredMixin, View):
                 "typed_key": (str(question.numeric_key)
                               if question.question_type == Question.QuestionType.NUMERICAL
                               and question.numeric_key is not None else ""),
-                "figures": list(question.figures.all()),
+                # One original image per question: the full-question crop
+                # already contains the statement, table, diagram and choices,
+                # so the supplementary snapshots are not repeated here.
+                "figures": crops or figures,
+                "show_question_image": not crops,
                 "positive_marks": item.positive_marks,
                 "negative_marks": item.negative_marks,
                 "question_type": question.get_question_type_display(),

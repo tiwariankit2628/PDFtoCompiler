@@ -47,6 +47,52 @@ def primary_question_crops(question, *, image_first, private):
     return sorted(crops, key=lambda figure: (figure.page_number, figure.order, figure.pk))
 
 
+# Warnings that only say "the transcription of maths or the saved fallback
+# pixels may be imperfect". They are true of almost every page of a printed
+# paper and, with one original crop per question always on screen, they are not
+# an action item. Keeping them out of the review badge makes the real problems
+# (missing choices, unknown figure ownership, printed answers, tables) visible.
+ADVISORY_ISSUE_PREFIXES = (
+    "Mathematical formatting may be inaccurate",
+    "Original answer choices saved as a source image",
+    "Original question region saved as a source image",
+    "Original table or statement region saved as a source image",
+)
+
+
+def is_advisory_issue(issue):
+    return isinstance(issue, str) and issue.startswith(ADVISORY_ISSUE_PREFIXES)
+
+
+def split_review_issues(question):
+    """(blocking, advisory) extraction notes for the reviewer."""
+    # Bank questions (snapshots of a staged question) carry no extraction log.
+    issues = [issue for issue in (getattr(question, "extraction_issues", None) or [])
+              if isinstance(issue, str)]
+    advisory = [issue for issue in issues if is_advisory_issue(issue)]
+    blocking = [issue for issue in issues if not is_advisory_issue(issue)]
+    return blocking, advisory
+
+
+def supporting_source_crops(question, primary, *, private):
+    """Source images other than the full-question crop, for a collapsed list.
+
+    The review page shows one original crop per question. Anything saved next
+    to it (a diagram, a supplementary statement strip, a scanned-page part) is
+    still available, but only inside an expandable section, so the same
+    statement and choices are never displayed twice by default.
+    """
+    primary_ids = {figure.pk for figure in primary}
+    supporting = []
+    for figure in question.figures.all():
+        if figure.pk in primary_ids:
+            continue
+        field = figure.private_image if private else figure.image
+        if field:
+            supporting.append(figure)
+    return supporting
+
+
 def unavailable_crop_pages(crops, *, private):
     """Identify saved image references whose files can no longer be opened."""
     unavailable = set()
@@ -96,6 +142,9 @@ def answer_key_preview_questions(questions, *, student=False, exclude_approved=F
 def decorate_staged_question(question, *, image_first, private):
     """Attach presentation-only fields without modifying stored paper content."""
     question.primary_crops = primary_question_crops(question, image_first=image_first, private=private)
+    question.supporting_crops = supporting_source_crops(
+        question, question.primary_crops, private=private)
+    question.blocking_issues, question.advisory_issues = split_review_issues(question)
     question.image_notice = ""
     if image_first and question.is_image_first:
         if not question.primary_crops:

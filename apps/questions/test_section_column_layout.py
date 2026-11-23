@@ -491,6 +491,31 @@ class ColumnSectionOwnershipTests(SimpleTestCase):
         with Image.open(io.BytesIO(crops[1][2])) as image:
             self.assertIn((255, 0, 0), set(image.convert("RGB").getdata()))
 
+    def test_repeated_table_caption_never_hides_the_first_question_of_a_column(self):
+        """A "List-I / List-II" caption repeats at the same height on every page.
+
+        It used to be mistaken for a running header, which pushed the cropped
+        content below the first question of each column and silently dropped
+        every question printed at the top of a column (149 -> 151 -> ...).
+        """
+        doc = fitz.open(); self.addCleanup(doc.close)
+        numbers = []
+        for _page_index in range(2):
+            page = doc.new_page(width=600, height=800)
+            page.insert_text((30, 20), "MOCK TEST - CODE H1", fontsize=7)
+            for x in (30, 310):
+                y = 30  # inside the top 9% band, like the real paper
+                for step in range(3):
+                    numbers.append(len(numbers) + 1)
+                    add_item(page, numbers[-1], x, y)
+                    if step == 0:
+                        # Printed just under the first question of the column.
+                        page.insert_text((x + 5, 62), "List-I            List-II", fontsize=9)
+                    y += 250
+        questions = DigitalQuestionLayout(doc, lambda _: None).extract()
+        self.assertEqual([q.number for q in questions], sorted(numbers))
+        self.assertEqual(len({q.number for q in questions}), len(numbers))
+
     def test_unassigned_page_after_complete_question_is_warned_not_guessed(self):
         doc = fitz.open(); self.addCleanup(doc.close)
         page = doc.new_page(width=600, height=800)

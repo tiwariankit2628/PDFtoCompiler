@@ -25,6 +25,7 @@ from .models import (
     AnswerStatus, ExtractedFigure, ExtractedQuestion, Question, QuestionFigure,
     QuestionOption, QuestionPaperUpload,
 )
+from .presentation import decorate_staged_question
 from .test_pdf_layout import make_two_column_pdf
 
 
@@ -137,6 +138,56 @@ class ImageFirstExtractionTests(TestCase):
             for crop in crops:
                 self.assertEqual(crop.option_key, "")
                 self.assertTrue(crop.image)  # public paper -> public storage
+
+    def test_review_keeps_exactly_one_main_crop_per_question(self):
+        """The review page shows one original image per question.
+
+        Statement, table and choice snapshots stay stored as a fallback, but
+        they must never be presented as additional copies of the same question.
+        """
+        paper = QuestionPaperUpload.objects.create(
+            title="Single crop", category=self.category, subject="Science", uploaded_by=self.teacher,
+            image_first=True, pdf_file=SimpleUploadedFile("single.pdf", make_two_column_pdf(), content_type="application/pdf"),
+            target_type="jee",
+        )
+        self.assertGreaterEqual(PDFQuestionExtractor(paper).extract(), 1)
+        for question in paper.extracted_questions.prefetch_related("figures"):
+            figures = list(question.figures.all())
+            self.assertTrue(any(figure.source == "question_crop" for figure in figures))
+            for figure in figures:
+                if figure.source == "question_crop":
+                    continue
+                # Every fallback crop is the same page area the main crop shows.
+                self.assertIsNotNone(figure.bounding_box)
+            decorate_staged_question(question, image_first=True, private=False)
+            # One image per source page: a question continued on a second page
+            # keeps its continuation, a single-page question has exactly one.
+            pages = {region.get("page") for region in (question.source_regions or [])
+                     if isinstance(region, dict)}
+            self.assertEqual(len(question.primary_crops), len(pages) or 1, question.question_number)
+            primary_ids = {figure.pk for figure in question.primary_crops}
+            self.assertFalse(primary_ids & {figure.pk for figure in question.supporting_crops})
+            self.assertEqual({figure.pk for figure in figures},
+                             primary_ids | {figure.pk for figure in question.supporting_crops})
+            self.assertTrue(question.blocking_issues is not None)
+
+    def test_advisory_notes_do_not_mark_a_question_for_review(self):
+        paper = QuestionPaperUpload.objects.create(
+            title="Advisory", category=self.category, subject="Science", uploaded_by=self.teacher,
+            image_first=False, pdf_file=SimpleUploadedFile("adv.pdf", make_two_column_pdf()), target_type="jee",
+        )
+        self.assertGreaterEqual(PDFQuestionExtractor(paper).extract(), 1)
+        question = paper.extracted_questions.first()
+        question.extraction_issues = [
+            "Mathematical formatting may be inaccurate; compare with the source.",
+            "Only 1 option(s) detected. Minimum 2 required for MCQ.",
+        ]
+        question.is_flagged = True
+        decorate_staged_question(question, image_first=True, private=False)
+        self.assertEqual(question.advisory_issues,
+                         ["Mathematical formatting may be inaccurate; compare with the source."])
+        self.assertEqual(question.blocking_issues,
+                         ["Only 1 option(s) detected. Minimum 2 required for MCQ."])
 
     def test_image_first_off_generates_no_crops(self):
         paper = QuestionPaperUpload.objects.create(

@@ -67,17 +67,18 @@
     </div>
   </div>
   <div class="founder-question-text">{{ item.question|render_question }}</div>
-  {% if item.question.private_image %}
+  {% if item.show_question_image and item.question.private_image %}
   <img class="founder-source-image" loading="lazy"
        src="{% url 'founder:admin_question_image' item.question.pk %}" alt="Question image">
   {% endif %}
   {% for figure in item.figures %}
     {% if figure.private_image %}
-    <figure>
+    <figure{% if figure.source == 'question_crop' %} class="founder-main-crop"{% endif %}>
       <img class="founder-source-image" loading="lazy"
            src="{% url 'founder:admin_question_figure' figure.pk %}"
            alt="Question image{% if figure.option %} for option {{ figure.option.option_key }}{% endif %}">
-      {% if figure.option %}<figcaption class="small-note">Option {{ figure.option.option_key }} image</figcaption>{% endif %}
+      {% if figure.source == 'question_crop' %}<figcaption class="small-note">Original PDF crop · the complete question, diagram and choices as printed</figcaption>
+      {% elif figure.option %}<figcaption class="small-note">Option {{ figure.option.option_key }} image</figcaption>{% endif %}
     </figure>
     {% endif %}
   {% endfor %}

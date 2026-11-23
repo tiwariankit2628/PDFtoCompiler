@@ -447,6 +447,13 @@ class StudioUploadFlowTests(StudioTestCase):
         review = client.get(review_url)
         self.assertEqual(review.status_code, 200)
         self.assertContains(review, "Create the reviewed test")
+        # One original image per question: the full-question crop is the only
+        # image shown, and every supplementary crop is folded away.
+        html = review.content.decode()
+        included = paper.extracted_questions.filter(include_in_practice=True).count()
+        self.assertEqual(html.count('class="founder-main-crop"'), included)
+        self.assertEqual(html.count("Original PDF crop"), included)
+        self.assertNotIn("Original question region saved as a source image", html.split("<details")[0])
 
         publish = client.post(review_url, {
             "duration_minutes": 25, "answer_key_text": "1:A, 2:876.25, 3:-2.5, 4:0, 5:B",

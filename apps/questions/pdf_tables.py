@@ -14,6 +14,25 @@ from .pdf_math import is_type3_font, latex_chars
 
 _SUPER = str.maketrans({"0":"⁰", "1":"¹", "2":"²", "3":"³", "4":"⁴", "5":"⁵", "6":"⁶", "7":"⁷", "8":"⁸", "9":"⁹", "-":"⁻", "−":"⁻", "–":"⁻", "+":"⁺", "t":"ᵗ", "h":"ʰ"})
 _SUPER_CHARS = set("0123456789-−–+th")
+# Exponents that are ordinary letters (ρ^a, r^b, S^c) have no reliable Unicode
+# superscript for every letter and font. They are written in caret form, which
+# always renders and keeps the expression searchable.
+_RAISED_CHARS = _SUPER_CHARS | set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_BASE_CHARS = _RAISED_CHARS | set("ρστφχψωΩΔΣΠΛΘαβγδεζηθικλμνξοπ")
+
+
+def _font_family(name):
+    """Family root of a PDF font name: DejaVu-Serif-Oblique -> dejavuserif."""
+    return (name or "").lower().split("-")[0].split(",")[0].strip()
+
+
+def _super_text(value):
+    """Superscript form for a raised span, or None when it cannot be shown safely."""
+    if value and all(char in _SUPER_CHARS for char in value):
+        return value.translate(_SUPER)
+    if len(value) == 1 and value.isascii() and value.isalpha():
+        return "^" + value
+    return None
 
 
 def repair_simple_superscripts(page, clip, text):
@@ -43,10 +62,15 @@ def repair_simple_superscripts(page, clip, text):
     pairs = Counter()
     for span in spans:
         value = span["text"]
-        if not value or any(c not in _SUPER_CHARS for c in value) or is_type3_font(span["font"]):
+        if not value or any(c not in _RAISED_CHARS for c in value) or is_type3_font(span["font"]):
             continue
-        candidates = [g for g in glyphs if g["font"] == span["font"]
-                      and 0.60 <= span["size"] / g["size"] <= 0.82
+        # Bold/italic/oblique variants of one family share metrics; comparing
+        # the whole font name missed an italic exponent raised above a roman
+        # variable, which is how physics and chemistry papers set them.
+        family = _font_family(span["font"])
+        candidates = [g for g in glyphs if _font_family(g["font"]) == family
+                      and g["char"] in _BASE_CHARS
+                      and 0.55 <= span["size"] / g["size"] <= 0.85
                       and 0.18 * g["size"] <= g["y"] - span["y"] <= 0.65 * g["size"]
                       and -3.0 <= span["x0"] - g["x1"] <= 2.5]
         if not candidates:
@@ -54,11 +78,14 @@ def repair_simple_superscripts(page, clip, text):
         base = min(candidates, key=lambda g: abs(span["x0"] - g["x1"]))
         pairs[(base["char"], value)] += 1
     for (base, raised), count in pairs.items():
+        replacement = _super_text(raised)
+        if replacement is None:
+            continue
         suffix = r"(?![A-Za-z])" if raised[-1].isalpha() else r"(?![0-9])"
         pattern = re.compile(re.escape(base) + r"\s*" + re.escape(raised) + suffix)
         matches = list(pattern.finditer(text))
         if len(matches) == count:
-            text = pattern.sub(lambda _: base + raised.translate(_SUPER), text)
+            text = pattern.sub(lambda _: base + replacement, text)
     return text
 
 

@@ -168,7 +168,12 @@ def _review_context(paper, form=None):
         "answer_key_preview_questions": answer_key_preview_questions(included),
         "total_marks": sum((q.positive_marks for q in included), Decimal("0.00")),
         "keyed_count": sum(bool(confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)) for q in included),
-        "flagged_count": sum(q.is_flagged for q in included), "unassigned_figure_count": unassigned,
+        # Count only questions with an issue a reviewer can still fix. Advisory
+        # notes ("maths text may be imperfect") accompany the original crop and
+        # would otherwise mark almost every question as needing review.
+        "flagged_count": sum(bool(q.blocking_issues or q.practice_error) for q in included),
+        "advisory_count": sum(bool(q.advisory_issues) for q in included),
+        "unassigned_figure_count": unassigned,
         "extraction_warnings": [user_diagnostic(line.removeprefix("Warning: ")) for line in paper.extraction_log.splitlines() if line.startswith("Warning: ")],
         "extraction_log_display": user_diagnostic(paper.extraction_log),
         "form": form if form is not None else ClassroomCreateForm(questions=included, unassigned_count=unassigned),
