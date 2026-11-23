@@ -31,6 +31,7 @@ class CoreViewTests(TestCase):
             email="stu@test.com",
             password="Password123!",
             role=User.Roles.STUDENT,
+            exam_track="jee",
         )
         self.category = Category.objects.create(
             name="General Science",
@@ -44,7 +45,16 @@ class CoreViewTests(TestCase):
         for route_name in ["core:home", "core:about", "core:contact"]:
             resp = self.client.get(reverse(route_name))
             self.assertEqual(resp.status_code, 200)
-            self.assertContains(resp, "CBT Engine")
+            self.assertContains(resp, "TestForge CBT")
+
+    def test_about_discloses_test_only_payments_and_extraction_limits(self):
+        response = self.client.get(reverse("core:about"))
+        self.assertContains(response, "Razorpay · test mode only")
+        self.assertContains(response, "real payments are not yet available")
+        self.assertContains(response, "unsent changes can be lost")
+        self.assertContains(response, "extraction can miss or misread content")
+        self.assertContains(response, "can themselves contain printed answers")
+        self.assertNotContains(response, "recurring plans, coupons")
 
     def test_dashboard_router_redirects_by_role(self):
         # Student redirect
@@ -76,7 +86,10 @@ class CoreViewTests(TestCase):
         self.client.login(username="super_user", password="Password123!")
         resp = self.client.get(reverse("core:super_admin_dashboard"))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Platform Governance & Analytics")
+        # An ordinary super-administrator retains the operations dashboard;
+        # founder access is a separate explicit enrollment and step-up.
+        self.assertContains(resp, "Administrator Operations Portal")
+        self.assertNotContains(resp, "FOUNDER SPACE")
         self.client.logout()
 
         # Standard admin is denied (403 PermissionDenied)
@@ -122,6 +135,7 @@ class CoreViewTests(TestCase):
             category=self.category,
             creator=self.teacher,
             status=Exam.ExamStatus.PUBLISHED,
+            target_type="jee",
         )
         ExamAttempt.objects.create(
             exam=exam,
@@ -138,6 +152,25 @@ class CoreViewTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Science Assessment 1")
         self.assertContains(resp, "85.0%")
+
+    def test_student_dashboard_metrics_do_not_leak_unreleased_or_in_progress_scores(self):
+        released = Exam.objects.create(title="Released", slug="released", category=self.category,
+            creator=self.teacher, status=Exam.ExamStatus.PUBLISHED, show_result_immediately=True, target_type="jee")
+        hidden = Exam.objects.create(title="Unreleased", slug="unreleased", category=self.category,
+            creator=self.teacher, status=Exam.ExamStatus.PUBLISHED, show_result_immediately=False, target_type="jee")
+        ExamAttempt.objects.create(exam=released, student=self.student, status=ExamAttempt.AttemptStatus.SUBMITTED,
+            percentage=80, is_passed=True)
+        ExamAttempt.objects.create(exam=hidden, student=self.student, status=ExamAttempt.AttemptStatus.SUBMITTED,
+            percentage=99, is_passed=True)
+        ExamAttempt.objects.create(exam=released, student=self.student, status=ExamAttempt.AttemptStatus.IN_PROGRESS,
+            percentage=70, is_passed=True)
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("core:student_dashboard"))
+        self.assertEqual(response.context["total_attempts"], 3)
+        self.assertEqual(response.context["passed_attempts"], 1)
+        self.assertEqual(response.context["avg_percentage"], 80)
+        self.assertNotContains(response, "99%")
+        self.assertNotContains(response, "70%")
 
     def test_audit_log_view_restricted_to_super_admin(self):
         # Super admin can view
