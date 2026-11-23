@@ -33,6 +33,11 @@ if DEBUG:
         if dev_host not in ALLOWED_HOSTS:
             ALLOWED_HOSTS.append(dev_host)
 
+# Configure trusted origins explicitly when behind a preview/reverse proxy.
+CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
+if os.environ.get("TRUST_PROXY_HTTPS", "False").lower() in ("true", "1", "yes"):
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 # ------------------------------------------------------------------------------
 # PLATFORM BRANDING & CONFIGURATION
 # ------------------------------------------------------------------------------
@@ -52,7 +57,6 @@ DJANGO_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
-    "whitenoise.runserver_nostatic",
     "django.contrib.staticfiles",
     "django.contrib.humanize",
 ]
@@ -73,12 +77,14 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.founder_security.FounderHeadersMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
+    "apps.accounts.middleware.EmailVerificationMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
@@ -96,6 +102,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.platform_context",
+                "apps.accounts.context_processors.google_sign_in_context",
             ],
         },
     },
@@ -169,6 +176,8 @@ USE_TZ = True
 # STATIC & MEDIA FILES
 # ------------------------------------------------------------------------------
 STATIC_URL = "/static/"
+# Django's development staticfiles handler uses these finders; WhiteNoise serves
+# the collected manifest from STATIC_ROOT in production.
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
@@ -186,30 +195,82 @@ STORAGES = {
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Student PDFs and crops are never exposed through MEDIA_URL. Keep this folder
+# private in your web server and back it up as sensitive user data.
+PRIVATE_PRACTICE_ROOT = os.environ.get("PRIVATE_PRACTICE_ROOT", str(BASE_DIR / "private_practice"))
+PRACTICE_MIN_DURATION_MINUTES = int(os.environ.get("PRACTICE_MIN_DURATION_MINUTES", "5"))
+PRACTICE_MAX_DURATION_MINUTES = int(os.environ.get("PRACTICE_MAX_DURATION_MINUTES", "360"))
+PRACTICE_MAX_PDF_PAGES = int(os.environ.get("PRACTICE_MAX_PDF_PAGES", "100"))
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ------------------------------------------------------------------------------
 # CELERY & REDIS
 # ------------------------------------------------------------------------------
 CELERY_ALWAYS_EAGER = os.environ.get("CELERY_ALWAYS_EAGER", "True").lower() in ("true", "1")
+# Celery's namespaced setting is TASK_ALWAYS_EAGER, not ALWAYS_EAGER.
+CELERY_TASK_ALWAYS_EAGER = CELERY_ALWAYS_EAGER
 CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
 CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "redis://127.0.0.1:6379/0")
 CELERY_ACCEPT_CONTENT = ["json"]
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
+# Requires a running Celery worker AND beat; web requests also enforce expiry.
+CELERY_BEAT_SCHEDULE = {
+    "expire-private-practice-attempts": {
+        "task": "apps.exams.tasks.expire_private_practice_attempts",
+        "schedule": 30.0,
+    },
+    "expire-classroom-attempts": {
+        "task": "apps.exams.tasks.expire_classroom_attempts",
+        "schedule": 30.0,
+    },
+    "expire-series-attempts": {
+        "task": "apps.exams.tasks.expire_series_attempts",
+        "schedule": 30.0,
+    },
+}
 
 # ------------------------------------------------------------------------------
 # OCR & PDF PROCESSING
 # ------------------------------------------------------------------------------
 TESSERACT_CMD = os.environ.get("TESSERACT_CMD", "")
 
+# Optional local MinerU backend (best local math/figure/table extraction).
+# MINERU_PYTHON must point at the Python interpreter of a SEPARATE virtualenv
+# with `mineru[torch]` installed; it is run as a subprocess so MinerU's heavy
+# dependencies never enter this app's environment. Empty => the MinerU mode is
+# unavailable. Parsing is fully local; no document is sent to any service.
+MINERU_PYTHON = os.environ.get("MINERU_PYTHON", "")
+MINERU_EFFORT = os.environ.get("MINERU_EFFORT", "medium")  # flash|medium (torch pipeline)
+MINERU_MODEL_SOURCE = os.environ.get("MINERU_MODEL_SOURCE", "huggingface")
+MINERU_MAX_PAGES = int(os.environ.get("MINERU_MAX_PAGES", "60"))
+MINERU_TIMEOUT_SECONDS = int(os.environ.get("MINERU_TIMEOUT_SECONDS", "7200"))
+
+# Optional, explicitly requested AI comparisons for completed private tests.
+# The server must be a local-only Ollama instance; no model is bundled.
+LOCAL_PRACTICE_AI_ENABLED = os.environ.get("LOCAL_PRACTICE_AI_ENABLED", "False").lower() in ("true", "1")
+LOCAL_PRACTICE_AI_MODEL = os.environ.get("LOCAL_PRACTICE_AI_MODEL", "").strip()
+# Optional local vision-capable model (e.g. an Ollama multimodal model) used only
+# to compare image/image-first questions after submission. Empty = unavailable;
+# no model is bundled or downloaded, and images are sent only to local Ollama.
+LOCAL_PRACTICE_AI_VISION_MODEL = os.environ.get("LOCAL_PRACTICE_AI_VISION_MODEL", "").strip()
+LOCAL_PRACTICE_AI_VISION_MAX_IMAGES = int(os.environ.get("LOCAL_PRACTICE_AI_VISION_MAX_IMAGES", "4"))
+LOCAL_PRACTICE_AI_PORT = os.environ.get("LOCAL_PRACTICE_AI_PORT", "11434")
+LOCAL_PRACTICE_AI_TIMEOUT = os.environ.get("LOCAL_PRACTICE_AI_TIMEOUT", "120")
+LOCAL_PRACTICE_AI_MAX_QUESTIONS = os.environ.get("LOCAL_PRACTICE_AI_MAX_QUESTIONS", "300")
+
 # ------------------------------------------------------------------------------
 # RAZORPAY CONFIGURATION
 # ------------------------------------------------------------------------------
-RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "rzp_test_placeholder_key")
-RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "rzp_test_placeholder_secret")
+RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
+RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+# Test payments are meaningful only in a disposable development/staging DB.
+# Never enable this flag against production data or treat test funds as real.
+ALLOW_TEST_PAYMENT_CREDITS = os.environ.get("ALLOW_TEST_PAYMENT_CREDITS", "False").lower() in ("true", "1", "yes")
+LEGACY_BILLING_NEW_CHECKOUTS = False  # old subscriptions remain verifiable/cancellable
 
 # ------------------------------------------------------------------------------
 # EMAIL CONFIGURATION
@@ -219,6 +280,29 @@ EMAIL_BACKEND = os.environ.get(
     "django.core.mail.backends.console.EmailBackend"
 )
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", f"noreply@{PLATFORM_NAME.lower().replace(' ', '')}.com")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "localhost")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() in ("true", "1", "yes")
+EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "False").lower() in ("true", "1", "yes")
+EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
+# Never build verification links from an untrusted request Host header.
+PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+EMAIL_VERIFICATION_MAX_AGE = 24 * 60 * 60
+EMAIL_VERIFICATION_RESEND_SECONDS = 60
+
+# Google Sign-In is separate from Gmail sending. Enable only after creating a
+# Google OAuth web client and privately configuring its credentials and the
+# exact PUBLIC_BASE_URL. A disabled/incomplete configuration never authenticates.
+GOOGLE_SIGN_IN_ENABLED = os.environ.get("GOOGLE_SIGN_IN_ENABLED", "False").lower() in ("true", "1", "yes")
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+
+# Independent Fernet key, not Django's SECRET_KEY. Empty/invalid means the
+# founder area is unavailable; there is deliberately no default or auto-grant.
+# Keep a different value in every environment and back it up securely.
+FOUNDER_TOTP_ENCRYPTION_KEY = os.environ.get("FOUNDER_TOTP_ENCRYPTION_KEY", "").strip()
 
 # ------------------------------------------------------------------------------
 # SECURITY ENHANCEMENTS
@@ -233,3 +317,33 @@ if not DEBUG:
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
 
+
+# Optional cloud PDF extraction. Each mode is separately disabled by default.
+PDF_CLOUD_ENABLED = os.environ.get("PDF_CLOUD_ENABLED", "False").lower() in ("true", "1", "yes")
+PDF_GEMINI_ENABLED = os.environ.get("PDF_GEMINI_ENABLED", "False").lower() in ("true", "1", "yes")
+MATHPIX_APP_ID = os.environ.get("MATHPIX_APP_ID", "")
+MATHPIX_APP_KEY = os.environ.get("MATHPIX_APP_KEY", "")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "").strip()
+# Separate model: enabling a low-cost mode must not change the Mathpix pipeline.
+PDF_GEMINI_MODEL = os.environ.get("PDF_GEMINI_MODEL", "").strip()
+# Separate generation settings let a budget model coexist with a premium one.
+PDF_GEMINI_THINKING_LEVEL = os.environ.get("PDF_GEMINI_THINKING_LEVEL", "").strip().lower()
+PDF_GEMINI_MAX_OUTPUT_TOKENS = int(os.environ.get("PDF_GEMINI_MAX_OUTPUT_TOKENS", "32768"))
+# Optional per-job pacing for rate-limited accounts; not a global rate limit.
+PDF_GEMINI_MIN_INTERVAL_SECONDS = float(os.environ.get("PDF_GEMINI_MIN_INTERVAL_SECONDS", "0"))
+PDF_CLOUD_MAX_PAGES = int(os.environ.get("PDF_CLOUD_MAX_PAGES", "50"))
+PDF_CLOUD_POLL_SECONDS = float(os.environ.get("PDF_CLOUD_POLL_SECONDS", "3"))
+PDF_CLOUD_TIMEOUT_SECONDS = int(os.environ.get("PDF_CLOUD_TIMEOUT_SECONDS", "900"))
+PDF_CLOUD_MAX_OUTPUT_TOKENS = int(os.environ.get("PDF_CLOUD_MAX_OUTPUT_TOKENS", "32768"))
+PDF_CLOUD_THINKING_LEVEL = os.environ.get("PDF_CLOUD_THINKING_LEVEL", "").strip().lower()
+
+# Optional Gemini answer suggestions. Separate consent is required per request.
+AI_ANSWER_ENABLED = os.environ.get("AI_ANSWER_ENABLED", "False").lower() in ("true", "1", "yes")
+AI_ANSWER_MODEL = os.environ.get("AI_ANSWER_MODEL", "").strip()
+AI_ANSWER_MIN_CONFIDENCE = float(os.environ.get("AI_ANSWER_MIN_CONFIDENCE", "0.70"))
+AI_ANSWER_MAX_OUTPUT_TOKENS = int(os.environ.get("AI_ANSWER_MAX_OUTPUT_TOKENS", "32768"))
+AI_ANSWER_THINKING_LEVEL = os.environ.get("AI_ANSWER_THINKING_LEVEL", "").strip().lower()
+# Optional operator-maintained estimates; blank means cost is unknown, not free.
+AI_INPUT_USD_PER_MILLION = os.environ.get("AI_INPUT_USD_PER_MILLION", "")
+AI_OUTPUT_USD_PER_MILLION = os.environ.get("AI_OUTPUT_USD_PER_MILLION", "")
