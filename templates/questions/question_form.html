@@ -1,15 +1,18 @@
 {% extends 'dashboard_base.html' %}
+{% load static %}
 
 {% block title %}{% if form.instance.pk %}Edit Question #{{ form.instance.pk }}{% else %}Create New Question{% endif %} | {{ PLATFORM_NAME }}{% endblock %}
 
 {% block extra_head %}
 <!-- KaTeX for live mathematical preview -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" integrity="sha384-nB0miv6/jRmo5UMMR1wu3Gz6NLsoTkbqJghGIsx//Rlm+ZU03BU6SQNC66uf4l5+" crossorigin="anonymous">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" integrity="sha384-7zkQWkzuo3B5mTepMUcHkMB5jZaolc2xDwL6VFqjFALcbeS9Ggm/Yr2r3TX4437n" crossorigin="anonymous"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" integrity="sha384-43gviWU0YVjaDtb/GhzOouOXtZko/WgHgoVICvIK1Pe49yi36XXgn74CEvTxmKjH" crossorigin="anonymous" onload="renderMathInElement(document.body);"></script>
+<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}],throwOnError:false});"></script>
 {% endblock %}
 
 {% block dashboard_content %}
+{% if question %}<div class="alert alert-info small">Additional question and option images are preserved when editing text. <a href="{% url 'questions:bank_figure_manage' question.pk %}">Manage images or crop from source</a>.</div>{% endif %}
+
 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center pb-3 mb-4 border-bottom">
     <div>
         <div class="d-flex align-items-center gap-2 mb-1">
@@ -51,6 +54,11 @@
                             {% if form.category.errors %}<div class="text-danger small mt-1">{{ form.category.errors.0 }}</div>{% endif %}
                         </div>
                         <div class="col-md-6">
+                            <label class="form-label small fw-bold" for="{{ form.target_type.id_for_label }}">Target exam <span class="text-danger">*</span></label>
+                            {{ form.target_type }}<div class="form-text">{{ form.target_type.help_text }}</div>
+                            {% if form.target_type.errors %}<div class="text-danger small">{{ form.target_type.errors.0 }}</div>{% endif %}
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold">Subject / Domain <span class="text-danger">*</span></label>
                             {{ form.subject }}
                             {% if form.subject.errors %}<div class="text-danger small mt-1">{{ form.subject.errors.0 }}</div>{% endif %}
@@ -76,6 +84,7 @@
                         <div class="col-md-4">
                             <label class="form-label small fw-bold">Question Format</label>
                             {{ form.question_type }}
+                            <div class="form-text small">Choose the format from the paper. Multiple and numerical keys require explicit confirmation.</div>
                         </div>
                     </div>
                 </div>
@@ -90,6 +99,7 @@
                 <div class="card-body">
                     <div class="mb-3">
                         {{ form.question_text }}
+                        <div class="mt-3"><label class="form-label fw-semibold" for="{{ form.tables_json.id_for_label }}">{{ form.tables_json.label }}</label>{{ form.tables_json }}<div class="form-text">{{ form.tables_json.help_text }}</div>{% if form.tables_json.errors %}<div class="text-danger small">{{ form.tables_json.errors|striptags }}</div>{% endif %}</div>
                         {% if form.question_text.errors %}<div class="text-danger small mt-1">{{ form.question_text.errors.0 }}</div>{% endif %}
                         <div class="form-text small">Tip: Write mathematical formulas using standard LaTeX syntax, e.g. <code>$r = \frac{mv}{qB}$</code> or <code>$\int_0^\pi \sin(x)dx$</code>.</div>
                     </div>
@@ -112,13 +122,13 @@
             <div class="card border shadow-sm mb-4">
                 <div class="card-header bg-white py-3 d-flex justify-content-between align-items-center">
                     <h6 class="fw-bold mb-0"><i class="bi bi-ui-radios text-primary me-2"></i> Multiple Choice Options</h6>
-                    <span class="badge bg-light text-dark border">Minimum 2 Options Required</span>
+                    <span class="badge bg-light text-dark border">At least 2 for MCQs; none required for numerical</span>
                 </div>
                 <div class="card-body">
                     <div class="row g-3">
                         <!-- Option A -->
                         <div class="col-12">
-                            <label class="form-label small fw-bold text-dark">Option A <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-bold text-dark">Option A</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-light fw-bold text-dark">A</span>
                                 {{ form.option_text_A }}
@@ -128,7 +138,7 @@
 
                         <!-- Option B -->
                         <div class="col-12">
-                            <label class="form-label small fw-bold text-dark">Option B <span class="text-danger">*</span></label>
+                            <label class="form-label small fw-bold text-dark">Option B</label>
                             <div class="input-group">
                                 <span class="input-group-text bg-light fw-bold text-dark">B</span>
                                 {{ form.option_text_B }}
@@ -155,6 +165,11 @@
                             </div>
                             {% if form.option_text_D.errors %}<div class="text-danger small mt-1">{{ form.option_text_D.errors.0 }}</div>{% endif %}
                         </div>
+                        <div class="col-12">
+                            <label class="form-label small fw-bold text-dark">Option E (Optional)</label>
+                            <div class="input-group"><span class="input-group-text bg-light fw-bold text-dark">E</span>{{ form.option_text_E }}</div>
+                            {% if form.option_text_E.errors %}<div class="text-danger small mt-1">{{ form.option_text_E.errors.0 }}</div>{% endif %}
+                        </div>
                     </div>
                 </div>
             </div>
@@ -180,12 +195,10 @@
                     <h6 class="fw-bold mb-0"><i class="bi bi-check2-circle me-2"></i> Answer Key</h6>
                 </div>
                 <div class="card-body">
-                    <label class="form-label small fw-bold">Select Correct Option <span class="text-danger">*</span></label>
-                    {{ form.correct_option }}
-                    {% if form.correct_option.errors %}<div class="text-danger small mt-1">{{ form.correct_option.errors.0 }}</div>{% endif %}
-                    <div class="form-text small mt-2">
-                        Candidates choosing this option will receive positive marks during automated evaluation.
-                    </div>
+                    <div data-question-field="correct_option"><label class="form-label small fw-bold" for="{{ form.correct_option.id_for_label }}">{{ form.correct_option.label }}</label>
+                    {{ form.correct_option }}{% if form.correct_option.errors %}<div class="text-danger small mt-1">{{ form.correct_option.errors|striptags }}</div>{% endif %}</div>
+                    <div data-question-field="typed_key"><label class="form-label small fw-bold" for="{{ form.typed_key.id_for_label }}">{{ form.typed_key.label }}</label>{{ form.typed_key }}<div class="form-text">{{ form.typed_key.help_text }}</div>{% if form.typed_key.errors %}<div class="text-danger small">{{ form.typed_key.errors|striptags }}</div>{% endif %}</div>
+                    <div class="form-check mt-3">{{ form.confirm_answer_key }} <label class="form-check-label small" for="{{ form.confirm_answer_key.id_for_label }}">{{ form.confirm_answer_key.label }}</label><div class="form-text">{{ form.confirm_answer_key.help_text }}</div>{% if form.confirm_answer_key.errors %}<div class="text-danger small">{{ form.confirm_answer_key.errors|striptags }}</div>{% endif %}</div>
                 </div>
             </div>
 
@@ -195,6 +208,8 @@
                     <h6 class="fw-bold mb-0"><i class="bi bi-calculator-fill text-primary me-2"></i> Marking Scheme</h6>
                 </div>
                 <div class="card-body">
+                    {% for field in form %}{% if field.name == 'multi_scoring_mode' or field.name == 'partial_credit_per_choice' or field.name == 'numeric_tolerance' %}<div class="mb-3" data-question-field="{{ field.name }}"><label class="form-label small fw-bold" for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.errors %}<div class="text-danger small">{{ field.errors|striptags }}</div>{% endif %}</div>{% endif %}{% endfor %}
+                    <div class="form-text small mb-3">Multiple: exact set, or a fixed amount per correct choice capped at full marks; any wrong choice incurs the penalty. Numerical tolerance 0 means exact equality.</div>
                     <div class="mb-3">
                         <label class="form-label small fw-bold">Positive Marks (+)</label>
                         {{ form.positive_marks }}
@@ -225,4 +240,5 @@
     </div>
 </form>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/question-type-editor.js' %}"></script>{% endblock %}
 

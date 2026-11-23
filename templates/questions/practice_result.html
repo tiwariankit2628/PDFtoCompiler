@@ -1,0 +1,136 @@
+{% extends 'dashboard_base.html' %}
+{% load question_content static %}
+{% block title %}Practice insights | {{ PLATFORM_NAME }}{% endblock %}
+{% block extra_head %}{% include 'questions/_practice_math.html' %}
+<style>
+.practice-result-hero{background:linear-gradient(125deg,#29201f,#653c32 65%,#bc6849);color:white;border-radius:1.2rem;padding:1.7rem;box-shadow:0 12px 30px #713f2b20}
+.insight-card{border:1px solid #e5eaf1;border-radius:1rem;background:#fff;box-shadow:0 4px 18px #12214b0a}
+.insight-label{font-size:.76rem;color:#63718b;font-weight:600;letter-spacing:.02em}
+.insight-value{font-size:1.55rem;font-weight:750;color:#392b29;line-height:1.2}
+.insight-bar{height:.55rem;background:#edf1f8;border-radius:1rem;overflow:hidden}.insight-bar>span{display:block;height:100%;background:linear-gradient(90deg,#e56543,#d69a47);border-radius:1rem}
+.question-result{border-left:4px solid #d9e1ee}.question-result.correct{border-left-color:#17a874}.question-result.incorrect{border-left-color:#ef6262}.question-result.ungraded{border-left-color:#f4b53c}
+#estimate-pause[hidden]{display:none!important}
+</style>{% endblock %}
+{% block dashboard_content %}
+<div class="practice-result-hero mb-4">
+  <a class="text-white-50 small text-decoration-none" href="{% url 'questions:practice_history' %}">← All practice history</a>
+  <div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mt-2">
+    <div><div class="small text-uppercase fw-bold text-white-50 mb-1">Your private practice insights</div><h2 class="fw-bold mb-1">{{ exam.title }}</h2><div class="text-white-50 small">{{ attempt.started_at|date:'d M Y, H:i' }} · {{ attempt.get_status_display }} · {{ exam.duration_minutes }} minute test</div></div>
+    <div class="d-flex gap-2 flex-wrap"><a class="btn btn-light fw-semibold" href="{% url 'questions:practice_report' attempt.attempt_uuid %}"><i class="bi bi-download me-1"></i> Download PDF</a><a class="btn btn-outline-light" href="{% url 'questions:practice_list' %}">My practice →</a></div>
+  </div>
+</div>
+<div class="alert alert-info small border-0">Only student-confirmed, unambiguous keys are scored. Unknown keys remain ungraded; an unattempted answer is never marked incorrect. Practice results are separate from institutional rankings.</div>
+{% if legacy_unknown_count %}<div class="alert alert-light border small">This older attempt did not record its key details. Its saved score and response decisions have not been recalculated; the original keys, graded maximum and overall outcome cannot be verified here.</div>{% endif %}
+<div class="row g-3 mb-4">
+ <div class="col-6 col-xl-3"><div class="insight-card p-3 h-100"><div class="insight-label">{% if legacy_unknown_count %}Previously recorded score{% else %}Score on keyed questions{% endif %}</div><div class="insight-value mt-2">{% if legacy_unknown_count %}{{ attempt.score_obtained }} <span class="fs-6 text-muted">/ unknown</span>{% elif keyed_count %}{{ attempt.score_obtained }} <span class="fs-6 text-muted">/ {{ graded_marks }}</span>{% else %}Not graded{% endif %}</div><div class="small text-muted mt-1">{{ exam.total_marks }} total possible marks</div></div></div>
+ <div class="col-6 col-xl-3"><div class="insight-card p-3 h-100"><div class="insight-label">Percentage</div><div class="insight-value mt-2">{% if percentage != None %}{{ percentage }}%{% else %}—{% endif %}</div><div class="small text-muted mt-1">{{ outcome }}{% if has_target %} · target {{ exam.passing_percentage }}%{% endif %}</div></div></div>
+ <div class="col-6 col-xl-3"><div class="insight-card p-3 h-100"><div class="insight-label">Fully correct · keyed answers</div><div class="insight-value mt-2">{% if accuracy != None %}{{ accuracy }}%{% else %}—{% endif %}</div><div class="small text-muted mt-1">{{ counts.correct }} correct · {{ counts.partial }} partial · {{ counts.incorrect }} incorrect</div></div></div>
+ <div class="col-6 col-xl-3"><div class="insight-card p-3 h-100"><div class="insight-label">Total time</div><div class="insight-value mt-2">{{ attempt.time_taken_seconds }} <span class="fs-6 text-muted">sec</span></div><div class="small text-muted mt-1">{{ time_logged_seconds }} sec recorded by question</div></div></div>
+</div>
+<div class="row g-3 mb-4">
+ <div class="col-md-8"><div class="insight-card p-4 h-100"><div class="d-flex flex-wrap justify-content-between gap-2 mb-3"><h5 class="fw-bold mb-0">Answer breakdown</h5><span class="badge text-bg-light border">{{ attempted_total }} / {{ rows|length }} attempted</span></div><div class="row text-center g-2">
+  <div class="col-6 col-sm"><div class="fs-4 fw-bold text-success">{{ counts.correct }}</div><div class="small text-muted">Correct</div></div><div class="col-6 col-sm"><div class="fs-4 fw-bold text-primary">{{ counts.partial }}</div><div class="small text-muted">Partial credit</div></div><div class="col-6 col-sm"><div class="fs-4 fw-bold text-danger">{{ counts.incorrect }}</div><div class="small text-muted">Incorrect</div></div><div class="col-6 col-sm"><div class="fs-4 fw-bold text-secondary">{{ counts.unattempted }}</div><div class="small text-muted">Unattempted</div></div><div class="col-6 col-sm"><div class="fs-4 fw-bold text-warning">{{ counts.ungraded }}</div><div class="small text-muted">Answered, ungraded</div></div>
+ </div><p class="small text-muted mb-0 mt-3">{{ keyed_count }} questions had a confirmed key; {{ unkeyed_count }} did not.{% if legacy_unknown_count %} The original key status was not recorded for {{ legacy_unknown_count }} question{{ legacy_unknown_count|pluralize }}.{% else %} Percentage uses available keyed marks, not the full paper when keys are missing.{% endif %} Pass/fail requires a target and a complete key.</p></div></div>
+ <div class="col-md-4"><div class="insight-card p-4 h-100"><h5 class="fw-bold mb-3">Time insights</h5><div class="d-flex justify-content-between small mb-2"><span class="text-muted">Elapsed time</span><strong>{{ attempt.time_taken_seconds }} sec</strong></div><div class="d-flex justify-content-between small mb-2"><span class="text-muted">Saved question time</span><strong>{{ time_logged_seconds }} sec</strong></div><p class="small text-muted mb-0">Question time is based on browser save events; reconnects or unsaved time may not be captured.</p></div></div>
+</div>
+{% if counts.ungraded %}
+<div class="insight-card p-4 mb-4" id="local-estimate-panel">
+  <div class="d-flex flex-wrap align-items-start justify-content-between gap-2">
+    <div><h5 class="fw-bold mb-1">Optional local AI comparison</h5>
+      <p class="small text-muted mb-2">An AI guess is <strong>not a verified answer or official score</strong> and can be wrong. Only your answered, ungraded questions are considered. The text-only model skips questions with diagrams or missing text; it does not receive the PDF, images or your selected answer.</p>
+    </div>
+    <span class="badge text-bg-warning">Unverified estimate</span>
+  </div>
+  {% if local_ai_job %}
+    <div class="bg-light rounded p-3 small mb-3">
+      <strong>{{ local_ai_summary.matches }} estimated correct</strong> / {{ local_ai_summary.matches|add:local_ai_summary.different }} AI-guessed, previously ungraded answers ·
+      {{ local_ai_summary.different }} different from the AI guess · {{ local_ai_summary.unknown }} skipped or uncertain ·
+      {{ local_ai_summary.processed }} / {{ local_ai_summary.total }} processed.
+      {% if local_ai_summary.total < counts.ungraded %} Some answered, ungraded questions exceed the configured limit and are not included.{% endif %}
+      <div class="text-muted mt-1">Model: {{ local_ai_job.model_id }}. These numbers do not change your confirmed-key result.</div>
+      {% if local_ai_job.last_error %}<div class="text-danger mt-1">{{ local_ai_job.last_error }}</div>{% endif %}
+    </div>
+  {% endif %}
+  {% if local_ai_configured %}
+    <form id="local-estimate-form" method="post" action="{% url 'questions:practice_estimate_start' attempt.attempt_uuid %}" data-step-url="{% url 'questions:practice_estimate_step' attempt.attempt_uuid %}">
+      {% csrf_token %}
+      <div class="form-check mb-2"><input class="form-check-input" type="checkbox" id="estimate-understand" name="understand" required><label class="form-check-label small" for="estimate-understand">I understand these are unreliable AI guesses, not a verified answer key.</label></div>
+      <button class="btn btn-outline-primary btn-sm" type="submit">{% if local_ai_job %}Resume local comparison{% else %}Start local comparison{% endif %}</button>
+      <button class="btn btn-outline-secondary btn-sm ms-1" type="button" id="estimate-pause" hidden>Pause after this question</button>
+      <span class="small text-muted ms-1">Runs on the application server and may be slow. A new comparison uses one AI allowance from your practice plan; resuming does not.</span>
+      <div class="small mt-2" id="estimate-progress" role="status" aria-live="polite"></div>
+      <noscript><p class="small text-muted mt-2">A JavaScript-enabled browser is required to process the comparison one question at a time.</p></noscript>
+    </form>
+  {% else %}
+    <p class="small text-muted mb-2">Local AI is not configured on this server. A downloaded local model and local-only Ollama server are optional; you can still provide a confirmed key for verified grading.</p>
+  {% endif %}
+  {% if local_ai_job %}<form method="post" action="{% url 'questions:practice_estimate_delete' attempt.attempt_uuid %}" class="mt-3">{% csrf_token %}<button type="submit" class="btn btn-link btn-sm px-0 text-danger">Clear this AI comparison</button></form>{% endif %}
+</div>
+{% endif %}
+<div class="row g-3 mb-4">
+{% for title, groups in breakdowns.items %}<div class="col-lg-4"><div class="insight-card p-4 h-100"><h5 class="fw-bold text-capitalize mb-3">{{ title }} performance</h5>{% for group in groups %}<div class="mb-3"><div class="d-flex justify-content-between gap-2 small"><strong>{{ group.name }}</strong><span>{% if group.accuracy != None %}{{ group.accuracy }}%{% else %}No graded answers{% endif %}</span></div><div class="insight-bar mt-2" role="img" aria-label="{{ group.name }} accuracy {% if group.accuracy != None %}{{ group.accuracy }} percent{% else %}unavailable{% endif %}"><span style="width:{{ group.accuracy|default_if_none:0 }}%"></span></div><div class="small text-muted mt-1">{{ group.correct }} correct · {{ group.partial }} partial · {{ group.incorrect }} incorrect · {{ group.unattempted }} unattempted · {{ group.ungraded }} ungraded</div></div>{% empty %}<p class="text-muted small">No responses available.</p>{% endfor %}</div></div>{% endfor %}
+</div>
+<div class="insight-card p-4 mb-4"><div class="d-flex flex-wrap justify-content-between align-items-center gap-2"><div><h5 class="fw-bold mb-1">Saved attempt history</h5><p class="small text-muted mb-0">Past attempts retain their own answers, timer and result. New tests allow one attempt.</p></div><a href="{% url 'questions:practice_history' %}" class="small">View all history →</a></div><div class="table-responsive mt-3"><table class="table table-sm align-middle mb-0 small"><thead><tr><th>Started</th><th>Status</th><th>Score</th><th>Accuracy</th><th>Time</th><th></th></tr></thead><tbody>{% for item in history %}<tr><td>{{ item.started_at|date:'d M Y, H:i' }}</td><td>{{ item.get_status_display }}</td><td>{% if item.comparison_legacy %}{{ item.score_obtained }} (recorded; key details unavailable){% elif item.comparison_keyed %}{{ item.score_obtained }} / {{ item.comparison_marks }}{% else %}Not graded{% endif %}</td><td>{% if item.correct_count or item.partial_count or item.incorrect_count %}{{ item.accuracy_percentage }}%{% else %}—{% endif %}</td><td>{{ item.time_taken_seconds }} sec</td><td>{% if item.pk == attempt.pk %}<span class="badge text-bg-light">Current</span>{% else %}<a href="{% url 'questions:practice_result' item.attempt_uuid %}">Review</a>{% endif %}</td></tr>{% endfor %}</tbody></table></div></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><div><h4 class="fw-bold mb-1">Question-wise review</h4><p class="small text-muted mb-0">Your selected answer, confirmed key, explanation and recorded time.</p></div></div>
+{% for row in rows %}<div class="insight-card question-result {{ row.status }} mb-3" data-image-question><div class="p-4">
+ <div class="d-flex justify-content-between gap-2"><strong>Question {{ row.response.order }}</strong><span class="badge {% if row.status == 'correct' %}text-bg-success{% elif row.status == 'partial' %}text-bg-primary{% elif row.status == 'incorrect' %}text-bg-danger{% elif row.status == 'ungraded' %}text-bg-warning{% else %}text-bg-secondary{% endif %}">{{ row.label }}</span></div>
+ {% if row.original_image_missing %}<p class="small text-danger mt-3">The original question image is unavailable. Available text and supporting images are shown below.</p>{% endif %}
+ {% if row.primary_crops %}
+   {% for figure in row.primary_crops %}<figure class="mt-3 mb-2"><a href="{% url 'questions:practice_bank_figure' figure.pk %}?attempt={{ attempt.attempt_uuid }}" target="_blank" rel="noopener"><img data-primary-question-image loading="lazy" decoding="async" class="img-fluid border rounded" style="max-height:420px" src="{% url 'questions:practice_bank_figure' figure.pk %}?attempt={{ attempt.attempt_uuid }}" alt="Original question image{% if row.primary_crops|length > 1 %}, part {{ forloop.counter }}{% endif %}"></a></figure>{% endfor %}
+   <p class="small text-danger mt-2" role="status" data-image-error hidden>An original image could not be loaded. Available text and supporting images are shown below.</p>
+   {% if row.missing_crop_pages %}<p class="small text-danger mt-3">A question image may be incomplete. Available text and supporting images are shown below.</p>{% endif %}
+   <details data-image-fallback class="small mt-2" {% if row.missing_crop_pages %}open{% endif %}><summary>Accessible text and supporting images</summary>
+ {% endif %}
+   <div class="mt-3">{{ row.question|render_question }}</div>
+   {% if row.question.private_image %}<img loading="lazy" class="img-fluid border rounded my-2" style="max-height:280px" src="{% url 'questions:practice_bank_image' row.question.pk %}?attempt={{ attempt.attempt_uuid }}" alt="Question diagram">{% endif %}
+   {% for figure in row.question.figures.all %}{% if not figure.option_id and figure.private_image and figure.source != 'question_crop' or not row.primary_crops and not figure.option_id and figure.private_image %}<div>{% if figure.source == 'option-source' %}<div class="small text-muted">Original choices in printed order (1=A, 2=B, etc.).</div>{% elif figure.source == 'parallel-source' %}<div class="small text-muted">Other original-language region — verify that choices match the printed labels (1=A, 2=B, etc.).</div>{% elif figure.source == 'stem-source' or figure.source == 'table-source' %}<div class="small text-muted">Original question or table region.</div>{% endif %}<img loading="lazy" class="img-fluid border rounded my-2" style="max-height:280px" src="{% url 'questions:practice_bank_figure' figure.pk %}?attempt={{ attempt.attempt_uuid }}" alt="Original question region"></div>{% endif %}{% endfor %}
+   {% for option in row.options %}{% for figure in option.figures.all %}{% if figure.private_image %}<figure class="my-2"><figcaption>Option {{ option.option_key }} image</figcaption><img loading="lazy" class="img-fluid border rounded" style="max-height:180px" src="{% url 'questions:practice_bank_figure' figure.pk %}?attempt={{ attempt.attempt_uuid }}" alt="Option {{ option.option_key }} figure"></figure>{% endif %}{% endfor %}{% endfor %}
+ {% if row.primary_crops %}</details>{% endif %}
+ {% if row.saved_choice != None or row.saved_key != None or row.legacy_key_unknown %}<p class="small text-muted mt-3 mb-1">{% if row.saved_choice != None %}{% if row.typed %}Answer{% else %}Choice{% endif %} when graded: <strong>{{ row.saved_choice }}</strong>.{% endif %} {% if row.saved_key != None %}Key when graded: <strong>{{ row.saved_key }}</strong>.{% elif row.legacy_key_unknown %}Original key status was not recorded.{% endif %} {% if row.typed.type == 'mcq_multiple' %}Scoring: {% if row.typed.rules.mode == 'per_correct' %}{{ row.typed.rules.partial_per_choice }} per correct choice; wrong-choice penalty {{ row.typed.rules.negative }}{% else %}exact set; wrong-set penalty {{ row.typed.rules.negative }}{% endif %}.{% elif row.typed.type == 'numerical' %}Numerical tolerance: {{ row.typed.rules.tolerance }}.{% endif %}</p>{% endif %}
+ <ul class="mt-3">{% for option in row.options %}<li class="mb-1"><strong>{{ option.option_key }}.</strong> {{ option.option_text }}{% if row.typed and option.option_key in row.typed.answer_labels or not row.typed and row.response.selected_option_id == option.pk %} <span class="badge text-bg-primary">Your answer</span>{% endif %}{% if row.typed and option.option_key in row.typed.key_labels or row.correct and row.correct.pk == option.pk %} <span class="badge text-bg-success">{% if row.typed %}Key at grading{% else %}Confirmed key{% endif %}</span>{% endif %}</li>{% endfor %}</ul>
+ {% if row.local_estimate %}<div class="small border rounded p-3 mt-3 bg-light"><strong>Unverified local AI:</strong>
+ {% if row.local_estimate.state == 'suggested' %}suggests {{ row.local_estimate.key }} — {% if row.local_estimate.match %}matches your answer{% else %}differs from your answer{% endif %}.{% else %}no guess.{% endif %}
+ {% if row.local_estimate.reason %} {{ row.local_estimate.reason }}{% endif %}</div>{% endif %}
+ <div class="small text-muted">{{ row.response.time_spent_seconds }} sec recorded{% if row.status == 'correct' or row.status == 'partial' or row.status == 'incorrect' %} · {{ row.response.marks_awarded }} marks{% endif %} · {{ row.question.subject }}{% if row.question.topic %} / {{ row.question.topic }}{% endif %} · {{ row.question.get_difficulty_display }}</div>
+ {% if row.explanation %}<div class="small bg-light rounded p-3 mt-3"><strong>Explanation:</strong> {{ row.explanation|linebreaksbr }}</div>{% endif %}
+</div></div>{% endfor %}
+<script>
+(() => {
+  const form = document.getElementById('local-estimate-form');
+  if (!form) return;
+  const progress = document.getElementById('estimate-progress');
+  const pause = document.getElementById('estimate-pause');
+  const submit = form.querySelector('button[type="submit"]');
+  let paused = false;
+  pause.addEventListener('click', () => { paused = true; pause.disabled = true; progress.textContent = 'Pausing after the current question…'; });
+  async function post(url, body) {
+    const response = await fetch(url, { method: 'POST', body, credentials: 'same-origin',
+      headers: { 'Accept': 'application/json', 'X-CSRFToken': form.querySelector('[name="csrfmiddlewaretoken"]').value } });
+    if (response.redirected) { window.location.assign(response.url); throw new Error('Redirecting…'); }
+    let data;
+    try { data = await response.json(); } catch (_) { throw new Error('Could not read the server response.'); }
+    if (!response.ok) throw new Error(data.error || 'The comparison could not continue.');
+    return data;
+  }
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    paused = false; pause.hidden = false; pause.disabled = false; submit.disabled = true;
+    progress.textContent = 'Checking local model settings…';
+    try {
+      let state = await post(form.action, new FormData(form));
+      while (!state.complete && !paused) {
+        progress.textContent = `Comparing question ${state.processed + 1} of ${state.total} locally…`;
+        state = await post(form.dataset.stepUrl, new FormData());
+      }
+      progress.textContent = state.complete ? 'Comparison complete. Loading your unverified results…' : 'Paused. Loading saved progress…';
+      window.location.reload();
+    } catch (error) {
+      progress.textContent = error.message;
+      submit.disabled = false; pause.hidden = true;
+    }
+  });
+})();
+</script>
+{% endblock %}
+{% block extra_js %}<script src="{% static 'js/question-image-fallback.js' %}"></script>{% endblock %}

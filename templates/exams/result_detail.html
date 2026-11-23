@@ -1,14 +1,15 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Result & Analytics - {{ exam.title }} | {{ PLATFORM_NAME }}{% endblock %}
 
 {% block extra_head %}
 <!-- Chart.js -->
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+<script src="{% static 'vendor/chartjs/chart.umd.min.js' %}"></script>
 <!-- KaTeX -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMathInElement(document.body);"></script>
+<link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
+<script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
+<script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}],throwOnError:false});"></script>
 {% endblock %}
 
 {% block content %}
@@ -56,8 +57,17 @@
             </a>
         </div>
     </div>
+    {% elif attempt.has_ungraded_keys %}
+    <div class="card border shadow-sm rounded-4 p-4 mb-4">
+        <h3 class="fw-bold">Partial result — not ranked</h3>
+        <p>Some questions lacked a confirmed, valid key or scoring rule when this attempt was graded. Their answers are ungraded, not wrong. The recorded result is not a final pass or fail.</p>
+        {% if partial_summary.score_available %}<p>{% if partial_summary.unknown_keys %}Recorded score{% else %}Score on graded questions{% endif %}: <strong>{{ attempt.score_obtained }}{% if partial_summary.possible_marks != None %} / {{ partial_summary.possible_marks }}{% endif %}</strong>{% if partial_summary.percentage != None %} ({{ partial_summary.percentage }}% of graded marks){% elif partial_summary.unknown_keys %} (original graded maximum unavailable){% endif %}.</p>{% else %}<p>No score is available because no question had a gradeable key.</p>{% endif %}
+        <p>Correct: {{ partial_summary.counts.correct }} · Partial credit: {{ partial_summary.counts.partial }} · Incorrect: {{ partial_summary.counts.incorrect }} · Answered, ungraded: {{ partial_summary.counts.ungraded }} · Unattempted: {{ partial_summary.counts.unattempted }}</p>
+        <p class="small text-muted mb-0">{{ partial_summary.pending_keys }} question{{ partial_summary.pending_keys|pluralize }} had no confirmed key at grading.{% if partial_summary.unknown_keys %} The key status was not recorded for {{ partial_summary.unknown_keys }} older question{{ partial_summary.unknown_keys|pluralize }}; those saved results have not been regraded.{% endif %} Later key edits do not automatically regrade this attempt.</p>
+    </div>
     {% else %}
 
+    {% if attempt.has_legacy_key_snapshots %}<div class="alert alert-light border small">This result was recorded before grading-time key details were saved. The recorded score and outcome have not been recalculated; the original key status and labels may be unavailable in review.</div>{% endif %}
     <!-- Top Score Banner Card -->
     <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
         <div class="p-4 p-md-5 text-white {% if attempt.is_passed %}bg-primary{% else %}bg-secondary{% endif %}">
@@ -135,6 +145,7 @@
                 <h3 class="fw-bold text-success mb-0">+{{ analytics.correct_count }}</h3>
             </div>
         </div>
+        {% if analytics.partial_count %}<div class="col-sm-6 col-md-3"><div class="card h-100 p-3 border-0 shadow-sm rounded-4 text-center border-start border-4 border-warning"><span class="text-muted small mb-1">Partial credit</span><h3 class="fw-bold text-warning mb-0">{{ analytics.partial_count }}</h3></div></div>{% endif %}
         <div class="col-sm-6 col-md-3">
             <div class="card h-100 p-3 border-0 shadow-sm rounded-4 text-center border-start border-4 border-danger">
                 <span class="text-muted small mb-1">Incorrect Deductions</span>
@@ -321,6 +332,24 @@
         </div>
     </div>
 
+    <!-- Security review (authorized teacher/admin only) -->
+    {% if is_security_reviewer %}
+    <div class="card border-0 shadow-sm rounded-4 p-4 mb-4">
+        <h6 class="fw-bold text-dark mb-2"><i class="bi bi-shield-lock me-1"></i> Security events (reported signals)</h6>
+        <p class="small text-muted mb-3">These are client-reported signals for review, <strong>not proof of cheating</strong>, and a browser cannot reliably tell a tab switch from a phone call or screen lock. Reviewing this does not change the score or the timer.</p>
+        <div class="d-flex flex-wrap gap-2 mb-3">
+            {% if strict_mode %}<span class="badge {% if security_locked %}bg-danger{% else %}bg-secondary{% endif %}">Strict mode: {{ security_tab_switches }} page switch{{ security_tab_switches|pluralize:",es" }}{% if security_locked %} · ended for review{% endif %}</span>{% else %}<span class="badge bg-light text-dark border">Strict mode off</span>{% endif %}
+            <span class="badge bg-light text-dark border">Other signals logged: {{ security_mixed_count }}</span>
+        </div>
+        {% if security_logs %}
+        <div class="table-responsive"><table class="table table-sm small mb-0">
+            <thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead>
+            <tbody>{% for log in security_logs %}<tr><td class="text-nowrap">{{ log.timestamp|date:"M d, H:i:s" }}</td><td>{{ log.get_event_type_display }}</td><td class="text-muted">{{ log.details|default:"—" }}</td></tr>{% endfor %}</tbody>
+        </table></div>
+        {% else %}<p class="small text-muted mb-0">No security events were recorded for this attempt.</p>{% endif %}
+    </div>
+    {% endif %}
+
     <!-- Previous Attempts by this Student -->
     {% if other_attempts %}
     <div class="card border-0 shadow-sm rounded-4 p-4 mb-4">
@@ -343,10 +372,12 @@
                     {% for o_att in other_attempts %}
                     <tr>
                         <td class="text-muted">{{ o_att.started_at|date:"M d, Y H:i" }}</td>
-                        <td class="fw-bold">{{ o_att.score_obtained }} / {{ o_att.total_marks }}</td>
-                        <td>{{ o_att.percentage }}%</td>
+                        <td class="fw-bold">{% if o_att.has_ungraded_keys %}Partial{% else %}{{ o_att.score_obtained }} / {{ o_att.total_marks }}{% endif %}</td>
+                        <td>{% if o_att.has_ungraded_keys %}—{% else %}{{ o_att.percentage }}%{% endif %}</td>
                         <td>
-                            {% if o_att.is_passed %}
+                            {% if o_att.has_ungraded_keys %}
+                                <span class="badge text-bg-light border">Partial · unranked</span>
+                            {% elif o_att.is_passed %}
                                 <span class="badge bg-success">Passed</span>
                             {% else %}
                                 <span class="badge bg-danger">Not Qualified</span>
@@ -379,7 +410,7 @@
                         labels: Object.keys(distData),
                         datasets: [{
                             data: Object.values(distData),
-                            backgroundColor: ['#198754', '#dc3545', '#6c757d'],
+                            backgroundColor: ['#198754', '#e8920c', '#dc3545', '#6c757d'],
                             borderWidth: 2
                         }]
                     },
@@ -407,13 +438,13 @@
                             {
                                 label: 'Score %',
                                 data: subjScores,
-                                backgroundColor: '#0d6efd',
+                                backgroundColor: '#e24b23',
                                 borderRadius: 4
                             },
                             {
                                 label: 'Accuracy %',
                                 data: subjAccuracy,
-                                backgroundColor: '#20c997',
+                                backgroundColor: '#e8920c',
                                 borderRadius: 4
                             }
                         ]

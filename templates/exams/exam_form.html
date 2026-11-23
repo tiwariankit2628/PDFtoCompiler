@@ -1,4 +1,5 @@
 {% extends 'dashboard_base.html' %}
+{% load static %}
 
 {% block title %}{% if form.instance.pk %}Edit Examination: {{ form.instance.title }}{% else %}Create Examination{% endif %} | {{ PLATFORM_NAME }}{% endblock %}
 
@@ -44,10 +45,26 @@
                             {% if form.title.errors %}<div class="text-danger small mt-1">{{ form.title.errors.0 }}</div>{% endif %}
                         </div>
 
-                        <div class="col-md-6">
-                            <label class="form-label small fw-bold">Examination Category <span class="text-danger">*</span></label>
+                        <div class="col-md-6" data-exam-category>
+                            <label class="form-label small fw-bold" for="{{ form.category.id_for_label }}">Examination Category <span class="text-danger">*</span></label>
                             {{ form.category }}
-                            {% if form.category.errors %}<div class="text-danger small mt-1">{{ form.category.errors.0 }}</div>{% endif %}
+                            {% if form.category.errors %}<div class="text-danger small mt-1" data-category-error>{{ form.category.errors.0 }}</div>{% endif %}
+                            {% if form.category_choices_empty %}
+                            <div class="alert alert-warning small mt-2 mb-1" role="note" data-category-empty>
+                                <strong>No examination categories are available.</strong>
+                                {% if request.user.is_admin_role %}
+                                    <a href="{% url 'exams:category_create' %}" target="_blank" rel="noopener">Create an active category</a> or
+                                    <a href="{% url 'exams:category_list' %}" target="_blank" rel="noopener">manage existing categories</a> in a new tab.
+                                {% else %}
+                                    Ask an administrator to create or activate a category and check your category access.
+                                {% endif %}
+                                Then recheck the list below. Without JavaScript, copy your form entries before reloading this page.
+                                <button type="button" class="btn btn-sm btn-outline-dark d-block mt-2" data-category-refresh hidden>Recheck categories</button>
+                            </div>
+                            <div class="small mt-1" role="status" aria-live="polite" data-category-status></div>
+                            {% elif form.category_current_unavailable %}
+                            <div class="form-text">This exam's current category is inactive or outside your available selection. You may keep it, or select an available category; no other unavailable categories can be chosen.</div>
+                            {% endif %}
                         </div>
 
                         <div class="col-md-6">
@@ -63,9 +80,11 @@
                         </div>
 
                         <div class="col-md-6">
-                            <label class="form-label small fw-bold">Target Examination</label>
-                            {{ form.target_exam }}
-                            {% if form.target_exam.errors %}<div class="text-danger small mt-1">{{ form.target_exam.errors.0 }}</div>{% endif %}
+                            <label class="form-label small fw-bold" for="{{ form.target_type.id_for_label }}">Target Examination <span class="text-danger">*</span></label>
+                            {{ form.target_type }}
+                            <div class="form-text">{{ form.target_type.help_text }}</div>
+                            {% if form.target_type.errors %}<div class="text-danger small mt-1">{{ form.target_type.errors.0 }}</div>{% endif %}
+                            {% if exam.target_exam and not exam.target_type %}<div class="form-text">Previous unclassified label: {{ exam.target_exam }}. Please choose explicitly.</div>{% endif %}
                         </div>
 
                         <div class="col-12">
@@ -150,7 +169,27 @@
                                 <label class="form-check-label small fw-bold" for="{{ form.shuffle_options.id_for_label }}">
                                     Shuffle MCQ Options (A, B, C, D)
                                 </label>
-                                <div class="form-text small">Permutes options independently for every attempt.</div>
+                                <div class="form-text small">Permutes options independently, except when the printed choices are shown in an original question image.</div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-check form-switch">
+                                {{ form.image_first_mode }}
+                                <label class="form-check-label small fw-bold" for="{{ form.image_first_mode.id_for_label }}">
+                                    Image-first display (original PDF crop + A/B/C/D)
+                                </label>
+                                <div class="form-text small">Shows each question as the original-PDF image with answer buttons; options are not shuffled for these questions.</div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="form-check form-switch">
+                                {{ form.strict_exam_mode }}
+                                <label class="form-check-label small fw-bold" for="{{ form.strict_exam_mode.id_for_label }}">
+                                    Strict Exam Mode (3-warning page-switch rule)
+                                </label>
+                                <div class="form-text small">Disclosed to candidates. Counts distinct page switches; the 4th ends the attempt for your review. Applies only to this test. A browser cannot reliably tell a tab switch from a phone call or screen lock.</div>
                             </div>
                         </div>
                     </div>
@@ -238,7 +277,7 @@
             <!-- Submit Button Card -->
             <div class="card border shadow-sm">
                 <div class="card-body">
-                    <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold mb-2">
+                    <button type="submit" class="btn btn-cbt-primary w-100 py-2 fw-semibold mb-2">
                         <i class="bi bi-check-lg me-1"></i> {% if form.instance.pk %}Update Examination{% else %}Save & Build Questions &rarr;{% endif %}
                     </button>
                     <a href="{% url 'exams:exam_list' %}" class="btn btn-outline-secondary w-100">
@@ -250,4 +289,6 @@
     </div>
 </form>
 {% endblock %}
+
+{% block extra_js %}<script src="{% static 'js/exam-category.js' %}"></script>{% endblock %}
 

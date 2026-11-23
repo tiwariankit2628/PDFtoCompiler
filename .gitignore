@@ -6,6 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -29,6 +30,7 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 media/
+private_practice/
 staticfiles/
 
 # Environment variables
@@ -43,3 +45,7 @@ staticfiles/
 scratch/
 
 
+
+# Optional browser-test dependencies
+node_modules/
+.cache/

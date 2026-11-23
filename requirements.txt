@@ -2,11 +2,22 @@ Django>=5.2,<5.3
 python-dotenv>=1.0.1
 psycopg[binary]>=3.2.0
 Pillow>=10.4.0
-PyMuPDF<2.0
+PyMuPDF>=1.24.14,<2.0
 pypdf>=5.0.0
 pytesseract>=0.3.10
+# Offline English language data for local answer-key OCR; installed with the
+# project, so a separate system Tesseract install is not required for this path.
+tessdata.fast-eng==1.0.0
 celery>=5.4.0
 redis>=5.0.0
 razorpay>=1.4.1
 whitenoise>=6.7.0
 requests>=2.32.0
+# Official verifier for Google OpenID Connect ID tokens (Google Sign-In).
+google-auth>=2.60,<3
+# Founder step-up authentication: encrypted, server-provisioned TOTP secrets.
+pyotp>=2.9,<3
+cryptography>=44,<47
+# Optional: pure-Python, offline QR codes for classroom join links. The app
+# degrades gracefully (Copy Code / Copy Link) when this is not installed.
+segno>=1.6.0

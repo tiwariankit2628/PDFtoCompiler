@@ -1,0 +1,24 @@
+{% extends 'dashboard_base.html' %}
+{% block title %}Create PDF practice{% endblock %}
+{% block dashboard_content %}
+<a href="{% url 'questions:practice_list' %}" class="small fw-bold text-decoration-none"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i> My PDF practice</a>
+<div class="upload-heading"><div><span class="eyebrow">YOUR PAPER / YOUR PACE</span><h2>Let's make it practice.</h2><p>Bring a question paper. We'll help you review the extraction before you make a test.</p></div></div>
+{% include 'questions/_upload_steps.html' %}
+<div class="upload-layout">
+    <div class="upload-form-card">
+        <form method="post" enctype="multipart/form-data" novalidate data-upload-form>{% csrf_token %}
+            {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
+            {% if not user.exam_track %}<div class="alert alert-warning">First <a href="{% url 'accounts:profile' %}">choose JEE or NEET in your profile</a>.</div>{% endif %}
+            <div class="mb-3"><label class="form-label" for="{{ form.title.id_for_label }}">Practice test title <span aria-hidden="true">*</span></label>{{ form.title }}{% for error in form.title.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>
+            <div class="mb-3"><label class="form-label" for="{{ form.target_type.id_for_label }}">Exam this paper is for <span aria-hidden="true">*</span></label>{{ form.target_type }}<div class="form-text">{{ form.target_type.help_text }}</div>{% for error in form.target_type.errors %}<div class="text-danger small mt-1" role="alert">{{ error }}</div>{% endfor %}</div>
+            <div class="mb-4"><label class="form-label" for="{{ form.subject.id_for_label }}">Subject <span class="text-muted fw-normal">(optional)</span></label>{{ form.subject }}{% for error in form.subject.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>
+            <div class="mb-4"><label class="form-label" for="{{ form.pdf_file.id_for_label }}">Your question paper <span aria-hidden="true">*</span></label><div class="file-drop" data-file-drop><div class="file-drop-icon"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i></div><strong class="d-block mb-2">Choose a PDF or drop it here</strong>{{ form.pdf_file }}<span data-file-name>PDF only · up to 25 MB and {{ max_pages }} pages</span></div>{% for error in form.pdf_file.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>
+            {% if form.extraction_mode.errors %}<div class="alert alert-danger small" role="alert">This upload option is not available. Refresh the page and try again.</div>{% endif %}
+            <div class="form-check mb-4">{{ form.image_first }}<label class="form-check-label fw-bold" for="{{ form.image_first.id_for_label }}">{{ form.image_first.label }}</label><small class="text-muted d-block mt-1">{{ form.image_first.help_text }}</small>{% for error in form.image_first.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>
+            <button type="submit" class="btn btn-cbt-primary px-4 py-3">Upload &amp; extract <i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i></button>
+            <div class="upload-status" data-upload-status role="status" aria-live="polite"></div>
+        </form>
+    </div>
+    <aside class="upload-help-card"><div class="icon-box sm mb-3"><i class="bi bi-shield-check" aria-hidden="true"></i></div><h3>A little care goes a long way.</h3><p>The first PDF extraction is free; a one-time ₹299 pack adds 20 more with no credit expiry.</p><p>Your PDF is processed on the server and is not sent to an external provider.</p><ul><li>Review every question against the original.</li><li>Scans, formulas and diagrams can need extra attention.</li><li>If submission fails, select the PDF again.</li></ul></aside>
+</div>
+{% endblock %}
