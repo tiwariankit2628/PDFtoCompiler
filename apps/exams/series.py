@@ -199,6 +199,8 @@ class SeriesDetailView(StudentRequiredMixin, View):
         for slot in slots:
             available = bool(slot.exam_id and slot_ready(slot) and exam_matches_student(request.user, slot.exam))
             rows.append({"slot": slot, "available": available, "free": slot_is_free(slot),
+                         "has_exam": bool(slot.exam_id),
+                         "is_open": bool(slot.exam_id and slot.exam.status == Exam.ExamStatus.PUBLISHED),
                          "unlocked": slot_is_free(slot) or owned, "attempt": attempts.get(slot.exam_id)})
         from apps.payments.gateway import gateway_ready
         return render(request, "exams/series.html", {"series": series, "rows": rows, "owned": owned,

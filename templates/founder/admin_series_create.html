@@ -1,13 +1,28 @@
 {% extends 'founder/base.html' %}
-{% block title %}Create Test Series{% endblock %}
-{% block breadcrumb %}Create Series{% endblock %}
+{% block title %}{% if creating %}Create test series{% else %}Edit {{ series.title }}{% endif %}{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
 {% block content %}
+{% if creating %}
 <a class="back-link" href="{% url 'founder:admin_series' %}">← Back to series</a>
-<div class="page-intro"><div><p class="eyebrow">CREATE TEST SERIES</p><h1>New Series<span class="heading-period">.</span></h1><p>Set up a series with multiple test slots. First test(s) free, rest require paid series access.</p></div></div>
-<div class="notice notice-info">
-  <strong>Free vs Paid:</strong> The first <em>free_test_count</em> tests are free for all students. Tests beyond that require students to purchase series access for ₹{{ form.price.value|default:"299.00" }}.
+{% else %}
+<a class="back-link" href="{% url 'founder:admin_series_detail' series.pk %}">← {{ series.title }}</a>
+{% endif %}
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">{% if creating %}CREATE TEST SERIES{% else %}SERIES SETTINGS{% endif %}</p>
+    <h1>{% if creating %}New series<span class="heading-period">.</span>{% else %}Edit series<span class="heading-period">.</span>{% endif %}</h1>
+    <p>Each numbered slot becomes one test card on the student dashboard. You can upload and review a PDF for each slot afterwards.</p>
+  </div>
 </div>
+
+{% if not creating %}
+<div class="notice notice-info">
+  <strong>Protected records:</strong> existing tests, confirmed answer keys, student attempts and purchases are never changed by editing these settings.
+</div>
+{% endif %}
+
 <form class="surface founder-form" method="post" novalidate>
+  {% csrf_token %}
   {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
   <div class="founder-form-grid">
     {% for field in form %}
@@ -20,8 +35,22 @@
     {% endfor %}
   </div>
   <div class="form-actions">
-    <button class="button button-coral" type="submit">Create Series with Slots</button>
+    <button class="button button-coral" type="submit">
+      {% if creating %}Create series with {{ form.expected_tests.value|default:16 }} slots{% else %}Save series settings{% endif %}
+    </button>
+    {% if creating %}
     <a class="button button-light" href="{% url 'founder:admin_series' %}">Cancel</a>
+    {% else %}
+    <a class="button button-light" href="{% url 'founder:admin_series_detail' series.pk %}">Cancel</a>
+    {% endif %}
   </div>
 </form>
+
+{% if creating %}
+<div class="notice notice-info">
+  <strong>What happens next:</strong> the series is created as a draft with empty numbered cards.
+  Upload a PDF for each card, review the extracted questions and confirm every answer key, then publish.
+  Students only see tests you have actually published.
+</div>
+{% endif %}
 {% endblock %}

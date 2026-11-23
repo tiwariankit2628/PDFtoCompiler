@@ -192,7 +192,8 @@ class FounderSeriesView(FounderRequiredMixin, View):
         for series in all_series.order_by("track", "title", "pk"):
             # File/key readiness can be expensive; compute it on the selected
             # series detail rather than inspecting every paper in the catalog.
-            attempts = ExamAttempt.objects.filter(exam__series_slot__series=series, classroom_session__isnull=True)
+            attempts = ExamAttempt.objects.filter(exam__series_slot__series=series, classroom_session__isnull=True,
+                                                  is_preview=False)
             purchase_filter = Q(checkout__series=series)
             if series.legacy_product:
                 purchase_filter |= Q(checkout__series__isnull=True, checkout__product=series.legacy_product)

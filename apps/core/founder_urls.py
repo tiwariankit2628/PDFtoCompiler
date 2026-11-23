@@ -1,5 +1,5 @@
 from django.urls import path
-from . import founder_series, founder_views
+from . import founder_series, founder_studio, founder_views
 
 app_name = "founder"
 
@@ -45,13 +45,34 @@ urlpatterns = [
     path("pdf/review/<int:paper_id>/", founder_series.FounderPDFReviewView.as_view(), name="pdf_review"),
     path("pdf/success/<int:exam_id>/", founder_series.FounderPDFSuccessView.as_view(), name="pdf_success"),
 
-    # Admin-controlled test series (first free, rest paid)
-    path("admin/series/", founder_series.AdminSeriesManagementView.as_view(), name="admin_series"),
-    path("admin/series/create/", founder_series.AdminSeriesCreateView.as_view(), name="admin_series_create"),
-    path("admin/series/<int:pk>/", founder_series.AdminSeriesDetailView.as_view(), name="admin_series_detail"),
-    path("admin/series/<int:pk>/publish/", founder_series.AdminSeriesPublishView.as_view(), name="admin_series_publish"),
+    # Admin Test Studio: create series, one PDF per card, review keys, run and
+    # control every test (first card free, the rest paid).
+    path("admin/series/", founder_studio.AdminSeriesManagementView.as_view(), name="admin_series"),
+    path("admin/series/create/", founder_studio.AdminSeriesCreateView.as_view(), name="admin_series_create"),
+    path("admin/series/<int:pk>/", founder_studio.AdminSeriesDetailView.as_view(), name="admin_series_detail"),
+    path("admin/series/<int:pk>/edit/", founder_studio.AdminSeriesEditView.as_view(), name="admin_series_edit"),
+    path("admin/series/<int:pk>/lifecycle/", founder_studio.AdminSeriesPublishView.as_view(), name="admin_series_publish"),
+    path("admin/series/<int:pk>/delete/", founder_studio.AdminSeriesDeleteView.as_view(), name="admin_series_delete"),
     path("admin/series/<int:series_pk>/slot/<int:slot_pk>/upload/",
-         founder_series.AdminSlotPDFUploadView.as_view(), name="admin_slot_pdf_upload"),
+         founder_studio.AdminSlotPDFUploadView.as_view(), name="admin_slot_pdf_upload"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/attach/",
+         founder_studio.AdminSlotAttachView.as_view(), name="admin_slot_attach"),
     path("admin/series/<int:series_pk>/slot/<int:slot_pk>/review/<int:paper_id>/",
-         founder_series.AdminSlotReviewView.as_view(), name="admin_slot_review"),
+         founder_studio.AdminSlotReviewView.as_view(), name="admin_slot_review"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/settings/",
+         founder_studio.AdminSlotSettingsView.as_view(), name="admin_slot_settings"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/action/",
+         founder_studio.AdminSlotActionView.as_view(), name="admin_slot_action"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/preview/",
+         founder_studio.AdminSlotPreviewView.as_view(), name="admin_slot_preview"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/take/",
+         founder_studio.AdminSlotTakeView.as_view(), name="admin_slot_take"),
+    path("admin/series/<int:series_pk>/slot/<int:slot_pk>/results/",
+         founder_studio.AdminSlotResultsView.as_view(), name="admin_slot_results"),
+    path("admin/series/trials/<uuid:attempt_uuid>/discard/",
+         founder_studio.AdminExitPreviewView.as_view(), name="admin_trial_discard"),
+    path("admin/series/questions/<int:pk>/image/",
+         founder_studio.AdminQuestionImageView.as_view(), name="admin_question_image"),
+    path("admin/series/figures/<int:pk>/file/",
+         founder_studio.AdminQuestionFigureView.as_view(), name="admin_question_figure"),
 ]

@@ -44,6 +44,18 @@ The leaderboard and CSV use one **best fully keyed completed attempt** per stude
 
 Classroom source PDFs and copied images use the protected `PRIVATE_PRACTICE_ROOT`, not public media URLs. Teacher paper tools are owner-only; students can fetch only images in their own attempt, and answer review obeys the session release setting. Session owners and application administrators can review classroom results; database/server operators can access underlying files, so this is not encryption. Use protected persistent storage, backups, HTTPS and production access controls.
 
+## Admin Test Studio (numbered series cards)
+
+Sign in as the founder, unlock the workspace, then open **Founder Space → Test Studio** (`/founder/admin/series/`).
+
+1. **Create a series** — choose JEE or NEET, the number of numbered cards (1–500), how many of the first cards are free (card 1 by default), the one-time price, and the publishing policy. The series starts as a draft. *Edit settings* resizes the cards later; cards that already hold a PDF or a test are protected.
+2. **Fill a card** — *Upload PDF* stores the paper in private storage and extracts the questions locally. You can also place an already reviewed, unused test on an empty card. Review every question and confirm every answer key, then the test is published as an immutable snapshot.
+3. **Control every card** — each card has *Preview & keys* (full paper with confirmed answers and private images), *Run test* (a founder-only trial through the real CBT interface), *Settings* (name, duration, passing %, shuffling and key release), *Results* (candidate attempts, cohort analytics and CSV), *Open/Close* (hide a test without deleting it) and *Detach* (remove a wrong test from its card while it has no attempts, no purchases and the series is hidden).
+4. **Publish the series** — students on the matching track then see one card per series. Card 1 (up to the free count) is free; later cards need series access (₹ price, test-mode checkout). *Hide from students* keeps every test, purchase and result.
+5. Trial runs are recorded with `ExamAttempt.is_preview`: they never enter candidate lists, ranks, percentiles, analytics or exports and can be discarded at any time. Every studio action is audited and requires the short-lived founder step-up session.
+
+The old "Quick create test" entry is retired (its URL now redirects into the Test Studio) because its card content could never satisfy the private-snapshot rules a series needs. "Create from PDF" still creates a standalone exam; the Test Studio can place such a reviewed test on a card.
+
 ## Student PDF practice & duration
 
 A signed-in student can open **My PDF Practice → Create from PDF**, upload a PDF, review or edit extracted questions and images, add missing questions, and include/exclude items. The settings page requires a whole-minute duration and previews the included question count, total possible marks, and duration. Presets are 15, 30, 45, 60, 90 and 120 minutes; custom values default to **5–360 minutes**. Set `PRACTICE_MIN_DURATION_MINUTES` and `PRACTICE_MAX_DURATION_MINUTES` to change the range (`1 <= min <= max <= 10080`). Uploads default to a maximum of 25 MB and `PRACTICE_MAX_PDF_PAGES=100`.

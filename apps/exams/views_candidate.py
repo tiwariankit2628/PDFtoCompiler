@@ -1093,6 +1093,15 @@ class ExamCompletedView(ActiveUserRequiredMixin, DetailView):
         if attempt.status == ExamAttempt.AttemptStatus.IN_PROGRESS:
             # Never show a successful-submission screen for a live attempt.
             return redirect("exams:exam_session", attempt_uuid=attempt.attempt_uuid)
+        if attempt.is_preview:
+            # A founder's trial run is not a candidate result. Return to the
+            # studio instead of a student result screen so it is never mistaken
+            # for a graded paper.
+            slot = getattr(attempt.exam, "series_slot", None)
+            if slot:
+                return redirect("founder:admin_slot_preview",
+                                series_pk=slot.series_id, slot_pk=slot.pk)
+            return redirect("founder:admin_series")
         response = super().get(request, *args, **kwargs)
         if attempt.exam.is_private_practice or attempt.classroom_session_id or hasattr(attempt.exam, "series_slot"):
             patch_cache_control(response, private=True, no_store=True)

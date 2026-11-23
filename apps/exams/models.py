@@ -267,6 +267,10 @@ class ExamAttempt(models.Model):
     )
     # Snapshot needed for a database-enforced single active private attempt.
     is_private_practice = models.BooleanField(default=False, editable=False)
+    # A founder's own trial run of a series test. Preview attempts never count
+    # as candidate results: they are excluded from cohorts, ranks, analytics and
+    # revenue-facing student lists, and can be discarded at any time.
+    is_preview = models.BooleanField(default=False, editable=False, db_index=True)
     started_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField("Session Expiry Time", null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -553,8 +557,10 @@ class ExamAttempt(models.Model):
         2. Fewer incorrect questions
         3. Faster completion time
         """
+        # A founder's own trial run is not a candidate result and must never
+        # take a rank or shift another candidate's percentile.
         completed = self.exam.attempts.filter(
-            classroom_session__isnull=True,
+            classroom_session__isnull=True, is_preview=False,
             status__in=[self.AttemptStatus.SUBMITTED, self.AttemptStatus.EVALUATED, self.AttemptStatus.TIMED_OUT],
         )
         # A partial score cannot fairly compete with complete results. Historical

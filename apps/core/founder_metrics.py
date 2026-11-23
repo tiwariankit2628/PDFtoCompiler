@@ -132,7 +132,7 @@ def overview_data():
         students=Count("user_id", distinct=True, filter=Q(role_snapshot=User.Roles.STUDENT)),
         teachers=Count("user_id", distinct=True, filter=Q(role_snapshot=User.Roles.TEACHER)),
     )
-    attempts = ExamAttempt.objects.aggregate(
+    attempts = ExamAttempt.objects.filter(is_preview=False).aggregate(
         total=Count("pk"),
         in_progress=Count("pk", filter=Q(status=ExamAttempt.AttemptStatus.IN_PROGRESS)),
         private=Count("pk", filter=Q(classroom_session__isnull=True, exam__is_private_practice=True)),

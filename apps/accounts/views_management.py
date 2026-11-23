@@ -128,7 +128,8 @@ class StudentDetailView(AdminRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         student = self.get_object()
-        context["attempts"] = ExamAttempt.objects.filter(student=student, exam__is_private_practice=False).order_by("-started_at")
+        context["attempts"] = ExamAttempt.objects.filter(student=student, exam__is_private_practice=False,
+                                                          is_preview=False).order_by("-started_at")
         context["total_attempts"] = context["attempts"].count()
         return context
 
@@ -280,7 +281,7 @@ class TeacherDetailView(AdminRequiredMixin, DetailView):
         context["created_exams"] = Exam.objects.filter(creator=teacher, is_private_practice=False).order_by("-created_at")
         context["total_exams"] = context["created_exams"].count()
         context["total_student_attempts"] = ExamAttempt.objects.filter(
-            exam__creator=teacher, exam__is_private_practice=False
+            exam__creator=teacher, exam__is_private_practice=False, is_preview=False
         ).count()
         return context
 

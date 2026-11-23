@@ -2,7 +2,7 @@
 {% block title %}Review series paper{% endblock %}{% block breadcrumb %}Review paper{% endblock %}
 {% block extra_head %}<link rel="stylesheet" href="{% static 'css/question-content.css' %}"><link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}"><script defer src="{% static 'vendor/katex/katex.min.js' %}"></script><script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}"></script><script defer src="{% static 'js/founder-math.js' %}"></script>{% endblock %}
 {% block content %}
-<a class="back-link" href="{% url 'founder:series_detail' slot.series_id %}">← {{ slot.series.title }}</a>
+<a class="back-link" href="{{ back_url|default:'' }}{% if not back_url %}{% url 'founder:series_detail' slot.series_id %}{% endif %}">← {{ slot.series.title }}</a>
 <div class="page-intro"><div><p class="eyebrow">TEST {{ slot.position|stringformat:'02d' }} · {{ paper.get_target_type_display }}</p><h1>Review {{ paper.title }}<span class="heading-period">.</span></h1><p>{{ total_questions }} included questions · {{ flagged_count }} flagged · {{ keyed_count }} saved confirmed keys</p></div><a class="button button-light" href="{% url 'founder:paper_pdf' paper.pk %}" target="_blank" rel="noopener">Open original PDF ↗</a></div>
 {% if paper.status == 'pending' or paper.status == 'processing' %}<div class="notice notice-info">Extraction is running. Refresh this page to check progress.</div>{% else %}
 {% if paper.status == 'failed' %}<div class="notice notice-warn">No questions were extracted. The source remains saved; you can add missing questions manually.</div>{% endif %}

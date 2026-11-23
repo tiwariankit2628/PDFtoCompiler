@@ -1,0 +1,473 @@
+"""Founder test-studio behaviour: create, review, run and control every card."""
+import os
+import tempfile
+import uuid
+from decimal import Decimal
+
+from cryptography.fernet import Fernet
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.core.founder_security import encrypt_secret, key_fingerprint
+from apps.core.models import AuditLog, FounderAccess
+from apps.exams.models import (Category, Exam, ExamAttempt, ExamQuestion, ExamResponse,
+                               SeriesSlot, TestSeries)
+from apps.questions.models import AnswerStatus, Question, QuestionOption
+
+KEY = Fernet.generate_key().decode()
+SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+PASSWORD = "SyntheticStudioPassword987!"
+
+
+@override_settings(
+    DEBUG=True,
+    FOUNDER_TOTP_ENCRYPTION_KEY=KEY,
+    PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
+    ALLOW_TEST_PAYMENT_CREDITS=False,
+    RAZORPAY_KEY_ID="",
+    RAZORPAY_KEY_SECRET="",
+)
+class StudioTestCase(TestCase):
+    """Base with an unlocked founder session and a matching student."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory(prefix="studio-")
+        self.addCleanup(self._tmp.cleanup)
+        self.override = override_settings(
+            MEDIA_ROOT=os.path.join(self._tmp.name, "media"),
+            PRIVATE_PRACTICE_ROOT=os.path.join(self._tmp.name, "private"),
+        )
+        self.override.enable()
+        self.addCleanup(self.override.disable)
+
+        self.founder = User.objects.create_superuser(
+            "studio-founder", "studio-founder@example.test", PASSWORD)
+        FounderAccess.objects.create(user=self.founder, is_enabled=True,
+                                     encrypted_totp_secret=encrypt_secret(SECRET))
+        self.student = User.objects.create_user(
+            "studio-student", "studio-student@example.test", PASSWORD,
+            role=User.Roles.STUDENT, exam_track="jee")
+        self.category = Category.objects.create(name="General", slug="general")
+
+    # -- helpers ---------------------------------------------------------
+    def unlocked(self):
+        client = Client()
+        client.force_login(self.founder)
+        session = client.session
+        session["founder_step_up"] = {
+            "verified_at": int(timezone.now().timestamp()),
+            "user_id": self.founder.pk,
+            "access_version": str(self.founder.founder_access.access_version),
+            "key_fingerprint": key_fingerprint(),
+        }
+        session.save()
+        return client
+
+    def student_client(self):
+        client = Client()
+        client.force_login(self.student)
+        return client
+
+    def make_series(self, tests=4, free=1, price_paise=29900, active=False):
+        series = TestSeries.objects.create(
+            title="JEE Studio Series", track="jee", subject="Physics",
+            expected_tests=tests, free_test_count=free, price_paise=price_paise,
+            release_mode=TestSeries.ReleaseMode.INCREMENTAL, is_active=active)
+        SeriesSlot.objects.bulk_create([
+            SeriesSlot(series=series, position=position) for position in range(1, tests + 1)])
+        return series
+
+    def make_ready_exam(self, slot, title=None, attach=True):
+        exam = Exam.objects.create(
+            slug=f"studio-{slot.pk}-{uuid.uuid4().hex}", title=title or f"Test {slot.position}",
+            category=self.category, creator=self.founder, status=Exam.ExamStatus.PUBLISHED,
+            subject="Physics", target_exam="JEE", target_type="jee_main",
+            is_free=slot.position <= slot.series.free_test_count, duration_minutes=60,
+            total_marks=Decimal("4.00"), passing_percentage=Decimal("40.00"),
+            shuffle_questions=False, shuffle_options=False, image_first_mode=False,
+            strict_exam_mode=False, show_result_immediately=True, allow_review_answers=True,
+            description="Studio test",
+        )
+        question = Question.objects.create(
+            category=self.category, target_type="jee_main", subject="Physics",
+            question_text="Which value equals 4/1?", question_type=Question.QuestionType.MCQ_SINGLE,
+            answer_status=AnswerStatus.MANUALLY_VERIFIED, creator=self.founder,
+            is_classroom_snapshot=True,
+        )
+        QuestionOption.objects.create(question=question, option_key="A", option_text="3", order=0)
+        QuestionOption.objects.create(question=question, option_key="B", option_text="4",
+                                      is_correct=True, order=1)
+        ExamQuestion.objects.create(exam=exam, question=question, order=1, section="Physics",
+                                    positive_marks=Decimal("4.00"), negative_marks=Decimal("1.00"))
+        exam.recalculate_marks()
+        if attach:
+            slot.exam = exam
+            slot.save(update_fields=["exam"])
+        return exam
+
+
+class SeriesCreationTests(StudioTestCase):
+    def test_create_page_is_rendered_with_csrf_and_creates_numbered_slots(self):
+        client = self.unlocked()
+        page = client.get(reverse("founder:admin_series_create"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "csrfmiddlewaretoken")
+
+        response = client.post(reverse("founder:admin_series_create"), {
+            "title": "Sixteen week JEE series", "track": "jee", "subject": "Physics",
+            "description": "Weekly tests", "expected_tests": "16", "free_test_count": "1",
+            "price": "299.00", "release_mode": TestSeries.ReleaseMode.INCREMENTAL,
+        })
+        self.assertEqual(response.status_code, 302)
+        series = TestSeries.objects.get(title="Sixteen week JEE series")
+        self.assertFalse(series.is_active)
+        self.assertEqual(series.price_paise, 29900)
+        self.assertEqual(list(series.slots.values_list("position", flat=True)), list(range(1, 17)))
+        self.assertTrue(AuditLog.objects.filter(action="FOUNDER_SERIES_CREATED", user=self.founder).exists())
+
+    def test_free_count_cannot_exceed_the_number_of_slots(self):
+        client = self.unlocked()
+        response = client.post(reverse("founder:admin_series_create"), {
+            "title": "Broken", "track": "jee", "expected_tests": "4", "free_test_count": "9",
+            "price": "0", "release_mode": TestSeries.ReleaseMode.INCREMENTAL,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Free tests cannot exceed the number of test slots.")
+        self.assertFalse(TestSeries.objects.filter(title="Broken").exists())
+
+    def test_students_can_never_reach_the_studio(self):
+        series = self.make_series()
+        client = self.student_client()
+        urls = [
+            reverse("founder:admin_series"),
+            reverse("founder:admin_series_create"),
+            reverse("founder:admin_series_detail", args=[series.pk]),
+            reverse("founder:admin_series_edit", args=[series.pk]),
+            reverse("founder:admin_slot_preview", args=[series.pk, series.slots.first().pk]),
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                self.assertIn(client.get(url).status_code, (302, 403, 404))
+
+    def test_founder_without_step_up_is_sent_to_verification(self):
+        client = Client()
+        client.force_login(self.founder)
+        response = client.get(reverse("founder:admin_series"))
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("founder:verify"), response["Location"])
+
+    def test_edit_resizes_trailing_empty_slots_but_not_worked_ones(self):
+        series = self.make_series(tests=4)
+        client = self.unlocked()
+        response = client.post(reverse("founder:admin_series_edit", args=[series.pk]), {
+            "title": series.title, "track": "jee", "subject": "Physics", "description": "",
+            "expected_tests": "6", "free_test_count": "1", "price": "299.00",
+            "release_mode": TestSeries.ReleaseMode.INCREMENTAL,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(series.slots.count(), 6)
+
+        slot = series.slots.get(position=6)
+        self.make_ready_exam(slot)
+        response = client.post(reverse("founder:admin_series_edit", args=[series.pk]), {
+            "title": series.title, "track": "jee", "subject": "Physics", "description": "",
+            "expected_tests": "4", "free_test_count": "1", "price": "299.00",
+            "release_mode": TestSeries.ReleaseMode.INCREMENTAL,
+        })
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Remove or review the PDF/test in the last slots")
+        self.assertEqual(series.slots.count(), 6)
+
+
+class StudioPagesTests(StudioTestCase):
+    def test_catalogue_and_detail_pages_render_every_control(self):
+        series = self.make_series(tests=3)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.unlocked()
+
+        catalogue = client.get(reverse("founder:admin_series"))
+        self.assertEqual(catalogue.status_code, 200)
+        self.assertContains(catalogue, series.title)
+        self.assertContains(catalogue, "Manage")
+
+        detail = client.get(reverse("founder:admin_series_detail", args=[series.pk]))
+        self.assertEqual(detail.status_code, 200)
+        for text in ("Preview &amp; keys", "Run test", "Results", "Close test", "Upload PDF",
+                     "Edit settings", "Publish series"):
+            with self.subTest(text=text):
+                self.assertContains(detail, text)
+
+        settings = client.get(reverse("founder:admin_series_edit", args=[series.pk]))
+        self.assertEqual(settings.status_code, 200)
+        self.assertContains(settings, "Save series settings")
+
+
+class SlotControlTests(StudioTestCase):
+    def test_open_close_and_detach_lifecycle(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot)
+        client = self.unlocked()
+
+        client.post(reverse("founder:admin_slot_action", args=[series.pk, slot.pk]), {"action": "close"})
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.ExamStatus.DRAFT)
+
+        client.post(reverse("founder:admin_slot_action", args=[series.pk, slot.pk]), {"action": "open"})
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.ExamStatus.PUBLISHED)
+
+        # A live series refuses to lose a published card.
+        series.is_active = True
+        series.save(update_fields=["is_active"])
+        client.post(reverse("founder:admin_slot_action", args=[series.pk, slot.pk]), {"action": "detach"})
+        slot.refresh_from_db()
+        self.assertIsNotNone(slot.exam_id)
+
+        series.is_active = False
+        series.save(update_fields=["is_active"])
+        client.post(reverse("founder:admin_slot_action", args=[series.pk, slot.pk]), {"action": "detach"})
+        slot.refresh_from_db()
+        self.assertIsNone(slot.exam_id)
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.ExamStatus.DRAFT)
+        self.assertTrue(AuditLog.objects.filter(action="FOUNDER_SERIES_TEST_DETACHED").exists())
+
+    def test_detach_is_refused_once_a_candidate_has_attempted(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot)
+        ExamAttempt.objects.create(exam=exam, student=self.student, status="submitted")
+        client = self.unlocked()
+        client.post(reverse("founder:admin_slot_action", args=[series.pk, slot.pk]), {"action": "detach"})
+        slot.refresh_from_db()
+        self.assertEqual(slot.exam_id, exam.pk)
+
+    def test_preview_shows_keys_and_private_assets_only_to_the_founder(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.unlocked()
+        page = client.get(reverse("founder:admin_slot_preview", args=[series.pk, slot.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Which value equals 4/1?")
+        self.assertContains(page, "correct")
+        self.assertContains(page, "Run this test now")
+
+        student = self.student_client()
+        self.assertIn(student.get(reverse("founder:admin_slot_preview", args=[series.pk, slot.pk])).status_code,
+                      (302, 403, 404))
+
+    def test_settings_and_results_pages_are_founder_only(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.unlocked()
+        self.assertEqual(client.get(reverse("founder:admin_slot_settings", args=[series.pk, slot.pk])).status_code, 200)
+        self.assertEqual(client.get(reverse("founder:admin_slot_results", args=[series.pk, slot.pk])).status_code, 200)
+        student = self.student_client()
+        for name in ("founder:admin_slot_settings", "founder:admin_slot_results"):
+            with self.subTest(name=name):
+                self.assertIn(student.get(reverse(name, args=[series.pk, slot.pk])).status_code,
+                              (302, 403, 404))
+
+
+class SlotAttachTests(StudioTestCase):
+    def test_existing_reviewed_test_can_be_placed_on_an_empty_card(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot, title="Reviewed standalone", attach=False)
+        client = self.unlocked()
+        page = client.get(reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]))
+        self.assertContains(page, "Or use a test you already reviewed")
+
+        response = client.post(reverse("founder:admin_slot_attach", args=[series.pk, slot.pk]),
+                               {"exam_id": str(exam.pk)})
+        self.assertEqual(response.status_code, 302)
+        slot.refresh_from_db()
+        self.assertEqual(slot.exam_id, exam.pk)
+        self.assertTrue(AuditLog.objects.filter(action="FOUNDER_SERIES_TEST_ATTACHED").exists())
+
+    def test_attach_refuses_an_exam_with_attempts(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot, attach=False)
+        ExamAttempt.objects.create(exam=exam, student=self.student, status="submitted")
+        client = self.unlocked()
+        client.post(reverse("founder:admin_slot_attach", args=[series.pk, slot.pk]),
+                    {"exam_id": str(exam.pk)})
+        slot.refresh_from_db()
+        self.assertIsNone(slot.exam_id)
+
+
+class FounderTrialTests(StudioTestCase):
+    def test_trial_attempt_is_private_and_excluded_from_candidate_results(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot)
+        client = self.unlocked()
+
+        response = client.post(reverse("founder:admin_slot_take", args=[series.pk, slot.pk]))
+        self.assertEqual(response.status_code, 302)
+        attempt = ExamAttempt.objects.get(exam=exam, student=self.founder)
+        self.assertTrue(attempt.is_preview)
+        self.assertEqual(attempt.responses.count(), 1)
+        self.assertIn(reverse("exams:exam_session", args=[attempt.attempt_uuid]), response["Location"])
+
+        # The real CBT interface is reachable for the founder's own attempt.
+        session = client.get(reverse("exams:exam_session", args=[attempt.attempt_uuid]))
+        self.assertEqual(session.status_code, 200)
+        self.assertNotContains(session, "is_correct")
+
+        results = client.get(reverse("founder:admin_slot_results", args=[series.pk, slot.pk]))
+        self.assertContains(results, "Founder trial runs")
+
+        # A trial never enters the candidate cohort.
+        from apps.exams.analytics import compute_exam_institutional_analytics
+        attempt.status = ExamAttempt.AttemptStatus.SUBMITTED
+        attempt.score_obtained = 4
+        attempt.percentage = 100
+        attempt.submitted_at = timezone.now()
+        attempt.save()
+        self.assertEqual(compute_exam_institutional_analytics(exam)["total_attempts"], 0)
+
+        discard = client.post(reverse("founder:admin_trial_discard", args=[attempt.attempt_uuid]))
+        self.assertEqual(discard.status_code, 302)
+        self.assertFalse(ExamAttempt.objects.filter(exam=exam, student=self.founder).exists())
+
+    def test_second_trial_replaces_the_first_and_closed_tests_cannot_run(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot)
+        client = self.unlocked()
+        client.post(reverse("founder:admin_slot_take", args=[series.pk, slot.pk]))
+        client.post(reverse("founder:admin_slot_take", args=[series.pk, slot.pk]))
+        self.assertEqual(ExamAttempt.objects.filter(exam=exam, student=self.founder, is_preview=True).count(), 1)
+
+        exam.status = Exam.ExamStatus.DRAFT
+        exam.save(update_fields=["status"])
+        client.post(reverse("founder:admin_slot_take", args=[series.pk, slot.pk]))
+        self.assertEqual(ExamAttempt.objects.filter(exam=exam, student=self.student).count(), 0)
+
+
+class StudentFlowTests(StudioTestCase):
+    def test_published_free_card_can_be_started_by_a_student(self):
+        series = self.make_series(active=True)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.student_client()
+
+        catalog = client.get(reverse("exams:series"))
+        self.assertContains(catalog, series.title)
+        detail = client.get(reverse("exams:series_detail", args=[series.pk]))
+        self.assertContains(detail, "Start test")
+
+        response = client.post(reverse("exams:exam_start", args=[slot.exam.slug]))
+        self.assertEqual(response.status_code, 302)
+        attempt = ExamAttempt.objects.get(exam=slot.exam, student=self.student)
+        self.assertFalse(attempt.is_preview)
+
+    def test_paid_card_requires_series_access(self):
+        series = self.make_series(active=True, free=1)
+        slot = series.slots.get(position=2)
+        self.make_ready_exam(slot)
+        client = self.student_client()
+        response = client.post(reverse("exams:exam_start", args=[slot.exam.slug]))
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(ExamAttempt.objects.filter(exam=slot.exam, student=self.student).exists())
+
+    def test_hidden_series_is_not_visible_to_students(self):
+        series = self.make_series(active=False)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.student_client()
+        self.assertNotContains(client.get(reverse("exams:series")), series.title)
+        self.assertEqual(client.get(reverse("exams:series_detail", args=[series.pk])).status_code, 404)
+
+    def test_publish_hide_and_delete_rules(self):
+        series = self.make_series()
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.unlocked()
+
+        # Publishing without any test is refused.
+        empty = self.make_series(tests=2)
+        client.post(reverse("founder:admin_series_publish", args=[empty.pk]), {"action": "publish"})
+        empty.refresh_from_db()
+        self.assertFalse(empty.is_active)
+
+        client.post(reverse("founder:admin_series_publish", args=[series.pk]), {"action": "publish"})
+        series.refresh_from_db()
+        self.assertTrue(series.is_active)
+
+        client.post(reverse("founder:admin_series_publish", args=[series.pk]), {"action": "unpublish"})
+        series.refresh_from_db()
+        self.assertFalse(series.is_active)
+        self.assertTrue(series.slots.filter(exam__isnull=False).exists())
+
+        # A series holding a test can never be deleted.
+        client.post(reverse("founder:admin_series_delete", args=[series.pk]))
+        self.assertTrue(TestSeries.objects.filter(pk=series.pk).exists())
+
+        # An empty draft can be deleted.
+        client.post(reverse("founder:admin_series_delete", args=[empty.pk]))
+        self.assertFalse(TestSeries.objects.filter(pk=empty.pk).exists())
+
+
+class StudioUploadFlowTests(StudioTestCase):
+    def test_upload_review_publish_and_student_start_from_the_studio(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.questions.test_jee_main_workflow import jee_style_pdf
+
+        series = self.make_series(tests=2, free=1)
+        slot = series.slots.get(position=1)
+        client = self.unlocked()
+
+        missing = client.get(reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]))
+        self.assertContains(missing, "Upload &amp; extract locally")
+
+        upload = client.post(reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]), {
+            "title": "Studio chapter paper", "subject": "Physics", "target_type": "jee_main",
+            "image_first": "on",
+            "pdf_file": SimpleUploadedFile("studio.pdf", jee_style_pdf(), content_type="application/pdf"),
+        })
+        self.assertEqual(upload.status_code, 302)
+        slot.refresh_from_db()
+        self.assertIsNotNone(slot.source_paper_id)
+        paper = slot.source_paper
+        self.assertTrue(paper.private_pdf_file)
+        self.assertFalse(paper.pdf_file)
+        self.assertGreater(paper.extracted_questions.count(), 0)
+
+        review_url = reverse("founder:admin_slot_review",
+                             args=[series.pk, slot.pk, slot.source_paper_id])
+        review = client.get(review_url)
+        self.assertEqual(review.status_code, 200)
+        self.assertContains(review, "Create the reviewed test")
+
+        publish = client.post(review_url, {
+            "duration_minutes": 25, "answer_key_text": "1:A, 2:876.25, 3:-2.5, 4:0, 5:B",
+            "confirm_review": "on", "acknowledge_images": "on",
+            "acknowledge_review": "on", "acknowledge_unassigned": "on",
+        })
+        self.assertEqual(publish.status_code, 302)
+        slot.refresh_from_db()
+        self.assertIsNotNone(slot.exam_id)
+        exam = slot.exam
+        self.assertEqual(exam.status, Exam.ExamStatus.PUBLISHED)
+        # The studio now shows the cards it created and offers a trial run.
+        preview = client.get(reverse("founder:admin_slot_preview", args=[series.pk, slot.pk]))
+        self.assertContains(preview, "Run this test now")
+
+        # Publishing the series exposes only the reviewed card to matching students.
+        client.post(reverse("founder:admin_series_publish", args=[series.pk]), {"action": "publish"})
+        candidate = self.student_client()
+        self.assertContains(candidate.get(reverse("exams:series")), series.title)
+        detail = candidate.get(reverse("exams:series_detail", args=[series.pk]))
+        self.assertContains(detail, "Start test")
+        candidate.post(reverse("exams:exam_start", args=[exam.slug]))
+        self.assertTrue(ExamAttempt.objects.filter(exam=exam, student=self.student,
+                                                   is_preview=False).exists())

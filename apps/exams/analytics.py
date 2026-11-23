@@ -217,7 +217,7 @@ def compute_student_attempt_analytics(attempt):
     # Total cohort size for percentile and rank context
     exam = attempt.exam
     submitted_attempts = exam.attempts.filter(
-        classroom_session__isnull=True,
+        classroom_session__isnull=True, is_preview=False,
         status__in=[
             attempt.AttemptStatus.SUBMITTED,
             attempt.AttemptStatus.EVALUATED,
@@ -271,7 +271,7 @@ def compute_exam_institutional_analytics(exam):
     # Classroom sessions have their own participation and visibility policy;
     # never mix their results into the public institutional cohort.
     completed = exam.attempts.filter(
-        classroom_session__isnull=True,
+        classroom_session__isnull=True, is_preview=False,
         status__in=["submitted", "evaluated", "timed_out"],
     ).select_related("student")
     total_attempts = completed.count()
