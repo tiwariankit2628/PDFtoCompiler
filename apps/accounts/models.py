@@ -35,6 +35,10 @@ class User(AbstractUser):
     )
     phone = models.CharField("Phone Number", max_length=20, blank=True)
     is_verified = models.BooleanField("Email Verified", default=False)
+    # Existing accounts are grandfathered; public registrations require a
+    # verified address before starting new work. Active attempts remain usable.
+    verification_required = models.BooleanField(default=False, editable=False)
+    verification_sent_at = models.DateTimeField(null=True, blank=True, editable=False)
     verification_token = models.UUIDField(
         "Email Verification Token", default=uuid.uuid4, editable=False
     )
@@ -44,12 +48,11 @@ class User(AbstractUser):
     institute_name = models.CharField(
         "School / College / Institute", max_length=200, blank=True
     )
-    target_exam = models.CharField(
-        "Target Examination",
-        max_length=150,
-        blank=True,
-        help_text="E.g., JEE Advanced, NEET-UG, UPSC CSE, SSC CGL, GATE, etc.",
-    )
+    # Retain the original free-text value for existing accounts. The new
+    # classification is separate so an ambiguous old value is never guessed.
+    target_exam = models.CharField("Target Examination", max_length=150, blank=True)
+    from apps.core.exam_targets import ExamTrack
+    exam_track = models.CharField("Exam track", max_length=12, choices=ExamTrack.choices, blank=True, db_index=True)
     bio = models.TextField("Bio / Notes", blank=True, max_length=500)
 
     # Examination Eligibility / Freemium tracking
@@ -82,6 +85,10 @@ class User(AbstractUser):
         return f"{self.username} ({self.get_role_display()})"
 
     @property
+    def needs_email_verification(self):
+        return self.verification_required and not self.is_verified
+
+    @property
     def is_student(self):
         return self.role == self.Roles.STUDENT
 
@@ -106,3 +113,21 @@ class User(AbstractUser):
         if self.is_superuser and self.role != self.Roles.SUPER_ADMIN:
             self.role = self.Roles.SUPER_ADMIN
         super().save(*args, **kwargs)
+
+
+class GoogleIdentity(models.Model):
+    """One explicitly connected Google subject per site account.
+
+    Google's stable ``sub`` is the identifier, not the changeable email. No
+    provider access token, refresh token, client secret or password is stored.
+    """
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="google_identity")
+    subject = models.CharField(max_length=255, unique=True)
+    linked_at = models.DateTimeField(auto_now_add=True)
+
+
+class GoogleOAuthState(models.Model):
+    """Short-lived, atomically consumed anti-replay marker for one OAuth flow."""
+    digest = models.CharField(max_length=64, primary_key=True)
+    expires_at = models.DateTimeField(db_index=True)
+    consumed_at = models.DateTimeField(null=True, blank=True)
