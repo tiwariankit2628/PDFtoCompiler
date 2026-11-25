@@ -8,10 +8,14 @@ def platform_context(request):
     to all rendered templates.
     """
     return {
-        "PLATFORM_NAME": getattr(settings, "PLATFORM_NAME", "PARIKSHARA"),
-        "PLATFORM_TAGLINE": getattr(settings, "PLATFORM_TAGLINE", "EXAM PRACTICE, ENGINEERED"),
+        "PLATFORM_NAME": getattr(settings, "PLATFORM_NAME", "TestForge CBT"),
+        "PLATFORM_TAGLINE": getattr(
+            settings,
+            "PLATFORM_TAGLINE",
+            "Commercial-Grade Online Examination & Assessment Engine",
+        ),
         "PLATFORM_SUPPORT_EMAIL": getattr(
-            settings, "PLATFORM_SUPPORT_EMAIL", "pariksharasupport@gmail.com"
+            settings, "PLATFORM_SUPPORT_EMAIL", "support@testforge.local"
         ),
         "CURRENT_YEAR": datetime.now().year,
     }

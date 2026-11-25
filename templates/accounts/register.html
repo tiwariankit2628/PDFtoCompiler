@@ -6,7 +6,7 @@
     <div class="auth-shell">
         <aside class="auth-aside">
             <div>
-                {% include 'includes/brand.html' with brand_class="pk-brand pk-brand--dark" tone="dark" tagline="" %}
+                <a href="{% url 'core:home' %}" class="d-inline-flex align-items-center gap-2 text-decoration-none text-white"><span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span><span class="fw-bold fs-5">{{ PLATFORM_NAME }}</span></a>
                 <span class="auth-aside-kicker">A LITTLE MORE READY, EVERY DAY</span>
                 <h2>Good things<br>start with practice.</h2>
                 <p class="point mt-3">A thoughtful workspace for the papers you have and the goals you're working towards.</p>

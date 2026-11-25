@@ -1,7 +1,4 @@
-# PARIKSHARA — JEE & NEET computer-based test practice
-
-> Brand: **PARIKSHARA** (proprietorship of Ankit Tiwari) · support: pariksharasupport@gmail.com
-The product was previously documented as "TestForge CBT"; the name is set with `PLATFORM_NAME` and defaults to PARIKSHARA.
+# TestForge CBT — Commercial-Grade Online Examination Platform
 
 [![Django](https://img.shields.io/badge/Django-5.2%20LTS-092E20?logo=django)](https://www.djangoproject.com/)
 [![Python](https://img.shields.io/badge/Python-3.10%E2%80%933.14-3776AB?logo=python)](https://www.python.org/)

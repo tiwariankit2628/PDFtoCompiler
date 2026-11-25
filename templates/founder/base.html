@@ -5,23 +5,19 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive">
-  <meta name="theme-color" content="#101528">
+  <meta name="theme-color" content="#1b1918">
   <title>{% block title %}Founder workspace{% endblock %} | {{ PLATFORM_NAME }}</title>
-  <link rel="icon" href="{% static 'brand/favicon.svg' %}" type="image/svg+xml">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Karla:ital,wght@0,300..800;1,400..700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
   <link rel="stylesheet" href="{% static 'css/founder.css' %}">
-  <link rel="stylesheet" href="{% static 'css/parikshara.css' %}">
   {% block extra_head %}{% endblock %}
 </head>
 <body class="founder-body">
 <a class="founder-skip" href="#founder-content">Skip to content</a>
 <div class="founder-shell">
   <aside class="founder-sidebar" aria-label="Founder navigation">
-    <a class="founder-brand" href="{% url 'founder:overview' %}" aria-label="{{ PLATFORM_NAME }} founder workspace">
-      {% include 'includes/brand.html' with brand_class="pk-brand pk-brand--dark" tone="dark" tagline="FOUNDER SPACE" %}
+    <a class="founder-brand" href="{% url 'founder:overview' %}">
+      <span class="founder-brand-mark"><i class="bi bi-asterisk" aria-hidden="true"></i></span>
+      <span><strong>{{ PLATFORM_NAME }}</strong><small>FOUNDER SPACE</small></span>
     </a>
     <div class="sidebar-caption">WORKSPACE <span>01</span></div>
     <nav class="founder-nav" aria-label="Founder sections">
@@ -41,14 +37,14 @@
   <div class="founder-main">
     <header class="founder-topbar">
       <div><span class="topbar-breadcrumb">FOUNDER SPACE</span><span class="topbar-slash"> / </span><strong>{% block breadcrumb %}Overview{% endblock %}</strong></div>
-      <div class="topbar-actions"><a class="topbar-site-link" href="{% url 'core:home' %}"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> View site</a><span class="verified-pill"><span></span> VERIFIED SESSION</span><span class="topbar-date">{{ now|date:'d M Y' }} · IST</span>
+      <div class="topbar-actions"><span class="verified-pill"><span></span> VERIFIED SESSION</span><span class="topbar-date">{{ now|date:'d M Y' }} · IST</span>
         <form method="post" action="{% url 'founder:lock' %}">{% csrf_token %}<button class="lock-button" type="submit" title="Lock founder workspace"><i class="bi bi-lock" aria-hidden="true"></i><span>Lock</span></button></form>
       </div>
     </header>
     <main id="founder-content" class="founder-content" tabindex="-1">
       {% if messages %}{% for message in messages %}<div class="notice {% if 'error' in message.tags or 'warning' in message.tags %}notice-warn{% else %}notice-info{% endif %}" role="status">{{ message }}</div>{% endfor %}{% endif %}
       {% block content %}{% endblock %}
-      <footer class="founder-footer"><span>PRIVATE BY DESIGN <b>✳</b> {{ PLATFORM_NAME }} · {{ PLATFORM_SUPPORT_EMAIL }}</span><span>Times shown in Asia/Kolkata · Data from this environment</span></footer>
+      <footer class="founder-footer"><span>PRIVATE BY DESIGN <b>✳</b> {{ PLATFORM_NAME }}</span><span>Times shown in Asia/Kolkata · Data from this environment</span></footer>
     </main>
   </div>
 </div>
