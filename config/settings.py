@@ -23,6 +23,11 @@ SECRET_KEY = os.environ.get(
 
 DEBUG = os.environ.get("DEBUG", "True").lower() in ("true", "1", "yes")
 
+# A production/staging deployment keeps DENY. A local preview inside an iframe
+# (or a staging host that intentionally embeds the site) can override it; an
+# empty value removes the header entirely.
+X_FRAME_OPTIONS = os.environ.get("X_FRAME_OPTIONS", "DENY")
+
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get("ALLOWED_HOSTS", "localhost,127.0.0.1,0.0.0.0").split(",")
@@ -41,12 +46,13 @@ if os.environ.get("TRUST_PROXY_HTTPS", "False").lower() in ("true", "1", "yes"):
 # ------------------------------------------------------------------------------
 # PLATFORM BRANDING & CONFIGURATION
 # ------------------------------------------------------------------------------
-PLATFORM_NAME = os.environ.get("PLATFORM_NAME", "TestForge CBT")
+PLATFORM_NAME = os.environ.get("PLATFORM_NAME", "PARIKSHARA")
+PLATFORM_TAGLINE = os.environ.get("PLATFORM_TAGLINE", "EXAM PRACTICE, ENGINEERED")
 PLATFORM_TAGLINE = os.environ.get(
     "PLATFORM_TAGLINE",
     "Commercial-Grade Online Examination & Assessment Engine"
 )
-PLATFORM_SUPPORT_EMAIL = os.environ.get("PLATFORM_SUPPORT_EMAIL", "support@testforge.local")
+PLATFORM_SUPPORT_EMAIL = os.environ.get("PLATFORM_SUPPORT_EMAIL", "pariksharasupport@gmail.com")
 
 # ------------------------------------------------------------------------------
 # APPLICATION DEFINITION

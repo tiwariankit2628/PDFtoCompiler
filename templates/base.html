@@ -1,17 +1,25 @@
 {% load static %}
 <!DOCTYPE html>
+{% with brand=PLATFORM_NAME|default:"PARIKSHARA" %}
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#171a19">
-    <title>{% block title %}{{ PLATFORM_NAME }}{% endblock %} | {{ PLATFORM_NAME }}</title>
+    <meta name="theme-color" content="#101528">
+    <title>{% block title %}{{ brand }}{% endblock %} | {{ brand }}</title>
+    {% block meta %}{% endblock %}
+    <link rel="icon" href="{% static 'brand/favicon.svg' %}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{% static 'brand/parikshara-mark.svg' %}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,300..700&family=Karla:ital,wght@0,300..800;1,400..700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     {# Local assets are rewritten by the production static manifest. #}
     <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
     <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
     <link href="{% static 'css/style.css' %}" rel="stylesheet">
     <link href="{% static 'css/question-content.css' %}" rel="stylesheet">
     <link href="{% static 'css/experience.css' %}" rel="stylesheet">
+    <link href="{% static 'css/parikshara.css' %}" rel="stylesheet">
     <script defer src="{% static 'js/table-editor.js' %}"></script>
     {% block extra_head %}{% endblock %}
 </head>
@@ -19,22 +27,26 @@
     <a class="skip-link" href="#main-content">Skip to content</a>
     <nav class="navbar navbar-expand-lg navbar-cbt sticky-top" aria-label="Main navigation">
         <div class="container">
-            <a class="navbar-brand d-flex align-items-center text-decoration-none gap-2" href="{% url 'core:home' %}">
-                <span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span>
-                <span class="brand-lockup"><span class="navbar-brand-name">{{ PLATFORM_NAME }}</span><span class="brand-caption">THE PRACTICE STUDIO</span></span>
+            <a class="navbar-brand d-flex align-items-center text-decoration-none" href="{% url 'core:home' %}" aria-label="{{ brand }} home">
+                {% include 'includes/brand.html' with brand_class="pk-brand" tagline=PLATFORM_TAGLINE %}
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#cbtNavbar" aria-controls="cbtNavbar" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
             </button>
             <div class="collapse navbar-collapse" id="cbtNavbar">
-                <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-4">
+                <ul class="navbar-nav mx-auto mb-2 mb-lg-0">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#how-it-works">How it works</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#series">Test series</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#pricing">Pricing</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#faq">FAQ</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:contact' %}">Contact</a></li>
                 </ul>
                 <div class="navbar-actions d-flex align-items-center gap-2">
                     {% if user.is_authenticated %}
+                    <a href="{% url 'core:dashboard_router' %}" class="btn btn-cbt-outline btn-sm d-none d-lg-inline-flex">Dashboard</a>
                     <div class="dropdown navbar-account">
                         <button class="btn btn-cbt-outline dropdown-toggle d-flex align-items-center gap-2 navbar-account-toggle" type="button" id="userMenuButton" data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-person-circle fs-5 text-coral" aria-hidden="true"></i>
+                            <i class="bi bi-person-circle fs-5" aria-hidden="true"></i>
                             <span class="navbar-account-name" title="{{ user.first_name|default:user.username }}">{{ user.first_name|default:user.username }}</span>
                             <span class="badge rounded-pill text-bg-light border text-uppercase navbar-role-badge" title="{{ user.get_role_display }}">{{ user.get_role_display }}</span>
                         </button>
@@ -47,8 +59,8 @@
                         </ul>
                     </div>
                     {% else %}
-                    <a href="{% url 'accounts:login' %}" class="btn btn-cbt-outline">Sign in</a>
-                    <a href="{% url 'accounts:register' %}" class="btn btn-cbt-primary">Get started <i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i></a>
+                    <a href="{% url 'accounts:login' %}" class="btn btn-cbt-outline btn-sm">Sign in</a>
+                    <a href="{% url 'accounts:register' %}" class="btn btn-cbt-primary btn-sm">Start free <i class="bi bi-arrow-up-right ms-1" aria-hidden="true"></i></a>
                     {% endif %}
                 </div>
             </div>
@@ -60,33 +72,54 @@
 
     <footer class="footer-cbt site-footer">
         <div class="container">
-            <div class="footer-topline"><span>BUILT FOR THE NEXT ATTEMPT.</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></div>
             <div class="row g-4 g-lg-5 footer-grid">
-                <div class="col-lg-5">
-                    <a href="{% url 'core:home' %}" class="footer-brand text-decoration-none"><span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span><span>{{ PLATFORM_NAME }}</span></a>
-                    <p class="footer-intro">A thoughtful space to turn papers into practice, create assessments and keep moving forward.</p>
-                    <span class="footer-note"><i class="bi bi-stars" aria-hidden="true"></i> MADE FOR CURIOUS MINDS</span>
-                </div>
-                <div class="col-6 col-lg-2 offset-lg-1">
-                    <h2 class="footer-heading">Explore</h2>
-                    <ul class="list-unstyled"><li><a href="{% url 'core:home' %}#how-it-works">How it works</a></li><li><a href="{% url 'core:home' %}#showcase">The experience</a></li><li><a href="{% url 'core:contact' %}">Contact</a></li></ul>
+                <div class="col-lg-4">
+                    <a href="{% url 'core:home' %}" class="footer-brand text-decoration-none" aria-label="{{ brand }} home">
+                        {% include 'includes/brand.html' with brand_class="pk-brand pk-brand--dark" tone="dark" tagline="" %}
+                    </a>
+                    <p class="footer-intro mt-3">Mock tests for JEE and NEET that look and behave like the real exam — built from real papers, verified question by question, and priced once instead of monthly.</p>
+                    <span class="footer-note"><i class="bi bi-stars" aria-hidden="true"></i> {{ PLATFORM_TAGLINE }}</span>
                 </div>
                 <div class="col-6 col-lg-2">
-                    <h2 class="footer-heading">Get started</h2>
-                    <ul class="list-unstyled"><li><a href="{% url 'accounts:register' %}?role=STUDENT">For students</a></li><li><a href="{% url 'accounts:register' %}?role=TEACHER">For teachers</a></li><li><a href="{% url 'accounts:login' %}">Sign in</a></li></ul>
+                    <h2 class="footer-heading">Practice</h2>
+                    <ul class="list-unstyled">
+                        <li><a href="{% url 'core:home' %}#series">Test series</a></li>
+                        <li><a href="{% url 'core:home' %}#practice">PDF practice</a></li>
+                        <li><a href="{% url 'core:home' %}#classroom">For teachers</a></li>
+                        <li><a href="{% url 'core:home' %}#pricing">Pricing</a></li>
+                    </ul>
                 </div>
-                <div class="col-lg-2">
-                    <h2 class="footer-heading">Say hello</h2>
-                    <p class="footer-contact">Questions about your workspace?</p>
-                    <a class="footer-email" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Get in touch <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                <div class="col-6 col-lg-2">
+                    <h2 class="footer-heading">Account</h2>
+                    <ul class="list-unstyled">
+                        <li><a href="{% url 'accounts:register' %}?role=STUDENT">Student sign up</a></li>
+                        <li><a href="{% url 'accounts:register' %}?role=TEACHER">Teacher sign up</a></li>
+                        <li><a href="{% url 'accounts:login' %}">Sign in</a></li>
+                        <li><a href="{% url 'core:about' %}">About</a></li>
+                    </ul>
+                </div>
+                <div class="col-lg-4">
+                    <h2 class="footer-heading">Support</h2>
+                    <p class="footer-intro mb-2">Registered as <strong class="text-white">PARIKSHARA</strong> — a proprietorship of Ankit Tiwari, Bihar, India.</p>
+                    <a class="footer-email" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">{{ PLATFORM_SUPPORT_EMAIL }}</a>
+                    <p class="mt-3 mb-0" style="font-size:12.5px;color:rgba(246,241,231,.5)">Replies on working days, usually within 24 hours.</p>
                 </div>
             </div>
-            <div class="footer-bottom"><span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }}</span><span>Make practice count.</span></div>
+            <div class="footer-bottom">
+                <span>&copy; {{ CURRENT_YEAR }} {{ brand }}</span>
+                <span class="footer-legal">
+                    <a href="{% url 'core:about' %}">About</a>
+                    <a href="{% url 'core:contact' %}">Contact</a>
+                    <span>Payments in test mode</span>
+                </span>
+            </div>
         </div>
     </footer>
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'js/main.js' %}"></script>
     <script defer src="{% static 'js/upload-progress.js' %}"></script>
+    <script defer src="{% static 'js/carousel.js' %}"></script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>
+{% endwith %}

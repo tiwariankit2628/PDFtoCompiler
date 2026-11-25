@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
 from apps.accounts.models import User
@@ -45,7 +46,7 @@ class CoreViewTests(TestCase):
         for route_name in ["core:home", "core:about", "core:contact"]:
             resp = self.client.get(reverse(route_name))
             self.assertEqual(resp.status_code, 200)
-            self.assertContains(resp, "TestForge CBT")
+            self.assertContains(resp, settings.PLATFORM_NAME)
 
     def test_about_discloses_test_only_payments_and_extraction_limits(self):
         response = self.client.get(reverse("core:about"))
@@ -184,3 +185,42 @@ class CoreViewTests(TestCase):
         self.client.login(username="admin_user", password="Password123!")
         resp = self.client.get(reverse("core:audit_log_list"))
         self.assertEqual(resp.status_code, 403)
+
+
+class BrandAndLandingTests(TestCase):
+    """The public surface carries the PARIKSHARA identity."""
+
+    def test_landing_page_has_brand_carousel_and_support_address(self):
+        response = self.client.get(reverse("core:home"))
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertIn(settings.PLATFORM_NAME, body)
+        self.assertIn("pk-brand__name", body)          # logo lockup
+        self.assertIn("data-carousel", body)           # hero slideshow
+        self.assertIn("pk-slide", body)
+        self.assertIn("img/home/hero-study.jpg", body)
+        self.assertIn(settings.PLATFORM_SUPPORT_EMAIL, body)
+        self.assertIn("css/parikshara.css", body)
+
+    def test_landing_page_links_the_practice_and_pricing_sections(self):
+        response = self.client.get(reverse("core:home"))
+        for anchor in ("#how-it-works", "#series", "#pricing", "#faq", "#practice", "#classroom"):
+            self.assertIn(anchor, response.content.decode())
+
+    def test_static_brand_assets_exist(self):
+        # `collectstatic` ships these files in production; the tests check the
+        # source tree because Django does not serve static files under tests.
+        from pathlib import Path
+        root = Path(settings.BASE_DIR) / "static"
+        for relative in ("brand/parikshara-mark.svg", "brand/favicon.svg",
+                         "css/parikshara.css", "js/carousel.js",
+                         "img/home/hero-study.jpg", "img/home/hero-exam.jpg",
+                         "img/home/classroom.jpg"):
+            with self.subTest(path=relative):
+                self.assertTrue((root / relative).is_file(), relative)
+
+    def test_carousel_script_is_marked_up_for_progressive_enhancement(self):
+        from pathlib import Path
+        source = (Path(settings.BASE_DIR) / "static" / "js" / "carousel.js").read_text(encoding="utf-8")
+        self.assertIn("data-carousel", source)
+        self.assertIn("prefers-reduced-motion", source)

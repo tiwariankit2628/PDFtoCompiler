@@ -22,6 +22,19 @@ class HomeView(TemplateView):
 
     template_name = "core/home.html"
 
+    def get_context_data(self, **kwargs):
+        data = super().get_context_data(**kwargs)
+        # Real, published series are shown when they exist; otherwise the page
+        # describes the offer without inventing live content.
+        from django.db.models import Count, Q
+        from apps.exams.models import TestSeries
+        data["home_series"] = list(
+            TestSeries.objects.filter(is_active=True)
+            .annotate(live_cards=Count("slots", filter=Q(slots__exam__status="published"),
+                                       distinct=True))
+            .order_by("track", "-pk")[:3])
+        return data
+
 
 class AboutView(TemplateView):
     """Platform overview, security architecture, and institutional information."""

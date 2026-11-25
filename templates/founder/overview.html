@@ -4,9 +4,28 @@
 <div class="page-heading"><div><p class="eyebrow"><span class="eyebrow-dot"></span> YOUR COMMAND CENTRE</p><h1>Welcome back, {{ user.first_name|default:user.username }}<span class="heading-period">.</span></h1><p>A clear picture of your platform, grounded in what’s actually recorded.</p></div><div class="heading-date"><i class="bi bi-calendar3" aria-hidden="true"></i> {{ now|date:'l, d F Y' }}</div></div>
 
 <section class="overview-hero" aria-labelledby="hero-title">
-  <div class="hero-copy"><span class="hero-kicker"><span></span> THE BIG PICTURE</span><h2 id="hero-title">Build what matters.<br><em>See how it’s going.</em></h2><p>From your community to your test series, everything in one thoughtful space.</p><a class="hero-link" href="{% url 'founder:accounts' %}">Explore your community <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
+  <div class="hero-copy"><span class="hero-kicker"><span></span> THE BIG PICTURE</span><h2 id="hero-title">Publish a paper.<br><em>Watch students practise.</em></h2><p>Every card, key, attempt and payment in this workspace is real data from this environment — nothing here is illustrative.</p><a class="hero-link" href="{% url 'founder:admin_series' %}">Open the Test Studio <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>
   <div class="hero-index" aria-hidden="true"><span>01 / 05</span><span>FOUNDER OVERVIEW</span></div>
 </section>
+
+<nav class="pk-actions" aria-label="Founder quick actions">
+  <a class="pk-actions__item" href="{% url 'founder:admin_series_create' %}">
+    <span class="pk-actions__icon"><i class="bi bi-plus-lg" aria-hidden="true"></i></span>
+    <span><strong>New series</strong><small>Numbered cards, free test 1</small></span>
+  </a>
+  <a class="pk-actions__item" href="{% url 'founder:pdf_upload' %}">
+    <span class="pk-actions__icon"><i class="bi bi-file-earmark-pdf" aria-hidden="true"></i></span>
+    <span><strong>Upload a paper</strong><small>Extract and review locally</small></span>
+  </a>
+  <a class="pk-actions__item" href="{% url 'founder:admin_student_catalog' %}">
+    <span class="pk-actions__icon"><i class="bi bi-eyeglasses" aria-hidden="true"></i></span>
+    <span><strong>Student view</strong><small>See the catalogue as students do</small></span>
+  </a>
+  <a class="pk-actions__item" href="{% url 'founder:activity' %}">
+    <span class="pk-actions__icon"><i class="bi bi-activity" aria-hidden="true"></i></span>
+    <span><strong>Audit trail</strong><small>Every recorded action</small></span>
+  </a>
+</nav>
 
 <div class="section-heading"><div><p class="eyebrow">AT A GLANCE</p><h2>The numbers that matter</h2></div><span class="section-aside"><span class="live-dot"></span> FROM YOUR DATABASE</span></div>
 <section class="metric-grid" aria-label="Platform overview metrics">
