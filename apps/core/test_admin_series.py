@@ -478,3 +478,120 @@ class StudioUploadFlowTests(StudioTestCase):
         candidate.post(reverse("exams:exam_start", args=[exam.slug]))
         self.assertTrue(ExamAttempt.objects.filter(exam=exam, student=self.student,
                                                    is_preview=False).exists())
+
+
+class StudentViewPreviewTests(StudioTestCase):
+    """The founder must be able to see the student page without a student login."""
+
+    def test_series_student_view_renders_for_the_owner(self):
+        series = self.make_series(tests=3, free=1, active=True)
+        self.make_ready_exam(series.slots.get(position=1))
+        page = self.unlocked().get(reverse("founder:admin_series_student_view", args=[series.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Owner preview")
+        self.assertContains(page, series.title)
+        # Paid cards appear unlocked for the owner and the checkout is hidden.
+        self.assertContains(page, "Open the test")
+        self.assertNotContains(page, "Unlock series in test mode")
+
+    def test_catalogue_preview_lists_published_series_without_a_student_role(self):
+        series = self.make_series(tests=2, free=1, active=True)
+        page = self.unlocked().get(reverse("founder:admin_student_catalog"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Owner preview")
+        self.assertContains(page, series.title)
+
+    def test_real_student_page_still_refuses_a_founder(self):
+        series = self.make_series(tests=2, free=1, active=True)
+        response = self.unlocked().get(reverse("exams:series_detail", args=[series.pk]))
+        self.assertEqual(response.status_code, 403)
+
+
+class PublishedCardReplaceTests(StudioTestCase):
+    """Replace the PDF of a card that already has a test, safely."""
+
+    def _upload(self, client, series, slot, name="replacement.pdf"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.questions.test_jee_main_workflow import jee_style_pdf
+        return client.post(
+            reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]) + "?replace=1",
+            {"title": "Replacement paper", "subject": "Physics", "target_type": "jee_main",
+             "image_first": "on", "replace": "1",
+             "pdf_file": SimpleUploadedFile(name, jee_style_pdf(), content_type="application/pdf")})
+
+    def test_card_offers_replace_and_get_page_opens_for_a_published_test(self):
+        series = self.make_series(tests=2, free=1, active=True)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        client = self.unlocked()
+        detail = client.get(reverse("founder:admin_series_detail", args=[series.pk]))
+        self.assertContains(detail, "Replace PDF")
+        page = client.get(reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]) + "?replace=1")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "already has a published test")
+
+    def test_replace_takes_the_old_test_off_the_card_and_starts_a_new_review(self):
+        series = self.make_series(tests=2, free=1, active=True)
+        slot = series.slots.get(position=1)
+        old_exam = self.make_ready_exam(slot)
+        client = self.unlocked()
+        response = self._upload(client, series, slot)
+        self.assertEqual(response.status_code, 302)
+        slot.refresh_from_db()
+        old_exam.refresh_from_db()
+        self.assertIsNone(slot.exam_id)
+        self.assertEqual(old_exam.status, Exam.ExamStatus.DRAFT)  # kept, not deleted
+        self.assertIsNotNone(slot.source_paper_id)
+        self.assertTrue(AuditLog.objects.filter(description__contains="replace its paper").exists())
+
+    def test_replace_refused_once_a_candidate_has_attempted(self):
+        series = self.make_series(tests=2, free=1, active=True)
+        slot = series.slots.get(position=1)
+        exam = self.make_ready_exam(slot)
+        ExamAttempt.objects.create(exam=exam, student=self.student, is_preview=False)
+        client = self.unlocked()
+        response = self._upload(client, series, slot)
+        self.assertEqual(response.status_code, 302)
+        slot.refresh_from_db()
+        self.assertEqual(slot.exam_id, exam.pk)  # untouched
+        self.assertIsNone(slot.source_paper_id)
+
+
+class StandalonePdfFlowTests(StudioTestCase):
+    """The founder's "Create from PDF" flow must render and publish."""
+
+    def test_upload_review_and_publish_a_standalone_test(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.questions.test_jee_main_workflow import jee_style_pdf
+        client = self.unlocked()
+        self.assertEqual(client.get(reverse("founder:pdf_upload")).status_code, 200)
+        upload = client.post(reverse("founder:pdf_upload"), {
+            "title": "Standalone chapter test", "subject": "Physics", "target_type": "jee_main",
+            "pdf_file": SimpleUploadedFile("standalone.pdf", jee_style_pdf(), content_type="application/pdf"),
+        })
+        self.assertEqual(upload.status_code, 302)
+        from apps.questions.models import QuestionPaperUpload
+        paper = QuestionPaperUpload.objects.get(title="Standalone chapter test")
+        review_url = reverse("founder:pdf_review", args=[paper.pk])
+        review = client.get(review_url)
+        self.assertEqual(review.status_code, 200)
+        self.assertContains(review, "Review every extracted question")
+
+        questions = list(paper.extracted_questions.order_by("question_number"))
+        from apps.questions.models import ExtractedQuestion
+        # A numerical item needs a number, a single-choice item needs a letter.
+        keys = {}
+        for q in questions:
+            if q.detected_type == ExtractedQuestion.DetectedType.NUMERICAL:
+                keys[f"key_{q.pk}"] = "876.25"
+            elif q.detected_type == ExtractedQuestion.DetectedType.MULTIPLE:
+                keys[f"key_{q.pk}"] = "A,B"
+            else:
+                keys[f"key_{q.pk}"] = "A"
+        keys.update({f"include_{q.pk}": "on" for q in questions})
+        keys.update({"duration_minutes": "30", "total_marks": "100", "passing_percentage": "40"})
+        publish = client.post(review_url, keys)
+        self.assertEqual(publish.status_code, 302)
+        exam = Exam.objects.get(title="Standalone chapter test")
+        self.assertEqual(exam.creator, self.founder)
+        self.assertTrue(exam.exam_questions.exists())

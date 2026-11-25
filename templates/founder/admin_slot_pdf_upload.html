@@ -21,12 +21,18 @@
 
 {% if replacing %}
 <div class="notice notice-warn">
-  <strong>Replacing keeps the old file for audit.</strong> This is only allowed before the test is published.
-  Review work on the previous file will not carry over.
+  {% if slot.exam_id %}
+  <strong>This card already has a published test.</strong> Uploading here takes that test off the series
+  (it is kept as a draft, nothing is deleted) so you can review the new PDF and publish again.
+  This is only possible while no candidate has attempted the current test, and never on a paid card
+  that students have already bought.
+  {% else %}
+  <strong>Replacing keeps the old file for audit.</strong> Review work on the previous file will not carry over.
+  {% endif %}
 </div>
 {% endif %}
 
-<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate>
+<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate data-extracting="true">
   {% csrf_token %}
   {% if replacing %}<input type="hidden" name="replace" value="1">{% endif %}
   {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
@@ -46,6 +52,7 @@
   </div>
   <div class="form-actions">
     <button class="button button-coral" type="submit">Upload &amp; extract locally</button>
+    <span class="small-note">Reading the PDF and saving every question can take 1–5 minutes; keep this page open.</span>
     <a class="button button-light" href="{% url 'founder:admin_series_detail' series.pk %}">Cancel</a>
   </div>
 </form>

@@ -10,7 +10,10 @@
     <p>Create a series, upload one PDF per numbered test, confirm every answer key, then publish.
        Card 1 is free for all students; the remaining cards need series access.</p>
   </div>
-  <a href="{% url 'founder:admin_series_create' %}" class="button button-coral">+ Create new series</a>
+  <div class="series-actions">
+    <a href="{% url 'founder:admin_student_catalog' %}" class="button button-light">Student view</a>
+    <a href="{% url 'founder:admin_series_create' %}" class="button button-coral">+ Create new series</a>
+  </div>
 </div>
 
 <div class="metric-grid" style="margin-bottom:18px">
@@ -56,7 +59,7 @@
             <div class="slot-actions">
               <a href="{% url 'founder:admin_series_detail' s.pk %}" class="button button-coral button-small">Manage</a>
               <a href="{% url 'founder:admin_series_edit' s.pk %}" class="button button-light button-small">Settings</a>
-              {% if s.is_active %}<a href="{% url 'exams:series_detail' s.pk %}" class="button button-light button-small">Student view</a>{% endif %}
+              {% if s.is_active %}<a href="{% url 'founder:admin_series_student_view' s.pk %}" class="button button-light button-small">Student view</a>{% endif %}
             </div>
           </td>
         </tr>

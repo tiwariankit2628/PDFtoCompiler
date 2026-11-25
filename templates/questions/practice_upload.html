@@ -6,7 +6,7 @@
 {% include 'questions/_upload_steps.html' %}
 <div class="upload-layout">
     <div class="upload-form-card">
-        <form method="post" enctype="multipart/form-data" novalidate data-upload-form>{% csrf_token %}
+        <form method="post" enctype="multipart/form-data" novalidate data-upload-form data-extracting="true">{% csrf_token %}
             {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
             {% if not user.exam_track %}<div class="alert alert-warning">First <a href="{% url 'accounts:profile' %}">choose JEE or NEET in your profile</a>.</div>{% endif %}
             <div class="mb-3"><label class="form-label" for="{{ form.title.id_for_label }}">Practice test title <span aria-hidden="true">*</span></label>{{ form.title }}{% for error in form.title.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>

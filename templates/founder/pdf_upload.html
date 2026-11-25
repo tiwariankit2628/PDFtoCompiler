@@ -12,7 +12,7 @@
 <div class="notice notice-info">
   <strong>Track selection matters.</strong> Choose JEE Main, JEE Advanced, or NEET. Only students whose profile track matches will see this test in their dashboard.
 </div>
-<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate>
+<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate data-extracting="true">
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
   <div class="founder-form-grid">
@@ -31,6 +31,7 @@
   </div>
   <div class="form-actions">
     <button class="button button-coral" type="submit">Upload &amp; extract locally</button>
+    <span class="small-note">Reading the PDF and saving every question can take 1–5 minutes; keep this page open.</span>
     <a class="button button-light" href="{% url 'founder:overview' %}">Cancel</a>
   </div>
 </form>

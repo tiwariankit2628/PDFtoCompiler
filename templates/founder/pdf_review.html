@@ -58,28 +58,40 @@
       {% else %}
         <span class="badge-soft badge-warn">No key set</span>
       {% endif %}
+      {% if question.blocking_issues %}<span class="badge-soft badge-warn">Needs review</span>{% endif %}
     </div>
     <div class="slot-actions">
       <label class="founder-check" style="margin:0">
         <input type="checkbox" name="include_{{ question.pk }}" checked {% if not question.include_in_practice %}unchecked{% endif %}>
         Include in test
       </label>
+      {% if question.detected_type == 'numerical' %}
+      <input type="text" inputmode="decimal" name="key_{{ question.pk }}" value="{{ question.correct_option }}"
+             class="form-control" style="max-width:140px;display:inline-block" placeholder="Number" aria-label="Numerical answer for question {{ question.question_number }}">
+      {% elif question.detected_type == 'multiple' %}
+      <input type="text" name="key_{{ question.pk }}" value="{{ question.correct_option }}"
+             class="form-control" style="max-width:140px;display:inline-block" placeholder="A,C" aria-label="Correct choices for question {{ question.question_number }}">
+      {% else %}
       <select name="key_{{ question.pk }}" class="form-select" style="max-width:120px;display:inline-block">
+        <option value=""{% if not question.correct_option %} selected{% endif %}>—</option>
         <option value="A"{% if question.correct_option == 'A' %} selected{% endif %}>A</option>
         <option value="B"{% if question.correct_option == 'B' %} selected{% endif %}>B</option>
         <option value="C"{% if question.correct_option == 'C' %} selected{% endif %}>C</option>
         <option value="D"{% if question.correct_option == 'D' %} selected{% endif %}>D</option>
       </select>
+      {% endif %}
     </div>
   </div>
   {% for figure in question.primary_crops %}
-  <figure>
+  <figure class="founder-main-crop">
     <a href="{% url 'founder:figure_file' figure.pk %}" target="_blank" rel="noopener"><img class="founder-source-image" loading="lazy" src="{% url 'founder:figure_file' figure.pk %}" alt="Original question image"></a>
-    <figcaption class="small-note">Original PDF crop</figcaption>
+    <figcaption class="small-note">Original PDF crop{% if question.primary_crops|length > 1 %} · part {{ forloop.counter }} of {{ question.primary_crops|length }} (page {{ figure.page_number }}){% else %} · the complete question, table, diagram and choices as printed{% endif %}</figcaption>
   </figure>
+  {% empty %}
+  {% if question.private_image %}<figure class="founder-main-crop"><img class="founder-source-image" src="{% url 'founder:extracted_image' question.pk %}" alt="Original question image"><figcaption class="small-note">Original diagram from the source PDF</figcaption></figure>{% endif %}
   {% endfor %}
   <div class="founder-question-text">{{ question|render_question }}</div>
-  {% if question.private_image %}<img class="founder-source-image" src="{% url 'founder:extracted_image' question.pk %}" alt="Extracted question image">{% endif %}
+  {% if question.supporting_crops %}<details class="founder-extra-crops"><summary>{{ question.supporting_crops|length }} more source image{{ question.supporting_crops|length|pluralize }} (already included above)</summary>{% for figure in question.supporting_crops %}<figure><img class="founder-source-image" loading="lazy" src="{% url 'founder:figure_file' figure.pk %}" alt="Supporting source image"><figcaption class="small-note">Page {{ figure.page_number }}{% if figure.option_key %} · option {{ figure.option_key }}{% endif %}</figcaption></figure>{% endfor %}</details>{% endif %}
   <ul class="founder-options">
     {% for option in question.options %}
     <li><strong>{{ option.key }}.</strong> {{ option.text }}</li>
@@ -90,5 +102,6 @@
 {% empty %}
 <div class="surface">No questions yet.</div>
 {% endfor %}
+{% endif %}
 {% endif %}
 {% endblock %}

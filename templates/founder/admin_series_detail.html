@@ -12,7 +12,7 @@
   <div class="series-actions">
     <a class="button button-light" href="{% url 'founder:admin_series_edit' series.pk %}">Edit settings</a>
     {% if series.is_active %}
-      <a class="button button-light" href="{% url 'exams:series_detail' series.pk %}">Student view</a>
+      <a class="button button-light" href="{% url 'founder:admin_series_student_view' series.pk %}">Student view</a>
       <form method="post" action="{% url 'founder:admin_series_publish' series.pk %}">
         {% csrf_token %}
         <input type="hidden" name="action" value="unpublish">
@@ -140,6 +140,13 @@
                     {% csrf_token %}
                     <button class="button button-light button-small" type="submit">Run test</button>
                   </form>
+                {% endif %}
+                {% if not row.attempt_count %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:admin_slot_pdf_upload' series.pk row.slot.pk %}?replace=1"
+                     onclick="return confirm('Replace the PDF of card {{ row.slot.position }}? The current test is taken off the series (kept as a draft) and you review the new paper, then publish again.')">Replace PDF</a>
+                {% else %}
+                  <span class="small-note" title="Candidates have attempted this test; a new paper must go on another card.">Replace PDF unavailable — {{ row.attempt_count }} attempt{{ row.attempt_count|pluralize }}</span>
                 {% endif %}
                 <a class="button button-light button-small"
                    href="{% url 'founder:admin_slot_settings' series.pk row.slot.pk %}">Settings</a>

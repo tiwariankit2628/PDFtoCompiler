@@ -6,7 +6,7 @@
 {% include 'questions/_upload_steps.html' %}
 <div class="upload-layout">
     <div class="upload-form-card">
-        <form method="post" enctype="multipart/form-data" data-upload-form>{% csrf_token %}
+        <form method="post" enctype="multipart/form-data" data-upload-form data-extracting="true">{% csrf_token %}
             {% if form.non_field_errors %}<div class="alert alert-danger" role="alert">{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}</div>{% endif %}
             <div class="mb-3"><label class="form-label" for="{{ form.title.id_for_label }}">Paper title <span aria-hidden="true">*</span></label>{{ form.title }}{% for error in form.title.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div>
             <div class="row g-3 mb-3"><div class="col-md-6"><label class="form-label" for="{{ form.category.id_for_label }}">Examination category {% if classroom_upload %}<span class="text-muted fw-normal">(optional)</span>{% else %}<span aria-hidden="true">*</span>{% endif %}</label>{{ form.category }}{% if classroom_upload %}<div class="form-text">{{ form.category.help_text }}</div>{% endif %}{% for error in form.category.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div><div class="col-md-6"><label class="form-label" for="{{ form.subject.id_for_label }}">Subject or section</label>{{ form.subject }}{% for error in form.subject.errors %}<div class="text-danger small mt-1">{{ error }}</div>{% endfor %}</div></div>

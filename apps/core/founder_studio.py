@@ -437,8 +437,9 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
 
     def get(self, request, series_pk, slot_pk):
         series, slot = self._slot(series_pk, slot_pk)
-        if slot.exam_id:
-            messages.info(request, "This slot already has a published test. Close or detach it first.")
+        if slot.exam_id and request.GET.get("replace") != "1":
+            messages.info(request, "This card already has a published test. "
+                                   "Use Replace PDF if you need a different paper.")
             return redirect("founder:admin_series_detail", pk=series.pk)
         form = ClassroomPaperUploadForm(user=request.user, initial={
             "title": (slot.source_paper.title if slot.source_paper_id
@@ -449,22 +450,23 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
         })
         return render(request, "founder/admin_slot_pdf_upload.html",
                       context(series=series, slot=slot, form=form,
-                              replacing=bool(slot.source_paper_id),
+                              replacing=bool(slot.source_paper_id or slot.exam_id),
                               attachable=eligible_attach_exams(request.user, series)))
 
     def post(self, request, series_pk, slot_pk):
         series, slot = self._slot(series_pk, slot_pk)
-        if slot.exam_id:
-            messages.error(request, "This slot already has a published test; its snapshot was not replaced.")
+        replace = request.POST.get("replace") == "1" or request.GET.get("replace") == "1"
+        if slot.exam_id and not replace:
+            messages.error(request, "This card already has a published test. "
+                                    "Use Replace PDF and confirm to swap the source.")
             return redirect("founder:admin_series_detail", pk=series.pk)
-        replace = request.POST.get("replace") == "1"
         form = ClassroomPaperUploadForm(request.POST, request.FILES, user=request.user)
         if form.is_valid() and track_for_target(form.cleaned_data["target_type"]) != series.track:
             form.add_error("target_type", "The paper's target must match this series' exam track.")
         if not form.is_valid():
             return render(request, "founder/admin_slot_pdf_upload.html",
                           context(series=series, slot=slot, form=form,
-                                  replacing=bool(slot.source_paper_id),
+                                  replacing=bool(slot.source_paper_id or slot.exam_id),
                                   attachable=eligible_attach_exams(request.user, series)))
         data = form.cleaned_data
         paper = None
@@ -476,8 +478,31 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
                     SeriesSlot.objects.select_for_update().select_related("source_paper"),
                     pk=slot_pk, series=series)
                 if slot.exam_id:
-                    messages.error(request, "This slot already has a published test; nothing was replaced.")
-                    return redirect("founder:admin_series_detail", pk=series.pk)
+                    # Replacing a published test is allowed only while nobody
+                    # can be harmed by it: no candidate attempt exists and a
+                    # paid card has no buyer relying on that specific paper.
+                    if not replace:
+                        messages.error(request, "This card already has a published test. "
+                                                "Confirm replacement to swap the source.")
+                        return redirect("founder:admin_series_detail", pk=series.pk)
+                    exam = Exam.objects.select_for_update().get(pk=slot.exam_id)
+                    if _real_attempts(exam).exists():
+                        messages.error(request, "Students have already attempted this test, so its "
+                                                "paper cannot be replaced. Add the new questions as a "
+                                                "separate card instead.")
+                        return redirect("founder:admin_series_detail", pk=series.pk)
+                    if not slot_is_free(slot) and _series_has_checkouts(series):
+                        messages.error(request, "This is a paid test and students have bought series "
+                                                "access, so its paper must stay. Use a different card.")
+                        return redirect("founder:admin_series_detail", pk=series.pk)
+                    exam.status = DRAFT
+                    exam.is_free = True
+                    exam.save(update_fields=["status", "is_free"])
+                    slot.exam = None
+                    slot.save(update_fields=["exam"])
+                    founder_audit(user, "FOUNDER_SERIES_TEST_REPLACED",
+                                  f"Took test #{exam.pk} off series #{series.pk} slot {slot.position} "
+                                  "to replace its paper; the old test is kept as a draft.")
                 if slot.source_paper_id and not replace:
                     messages.error(request, "This slot already has a source PDF. Confirm replacement to swap it.")
                     return redirect("founder:admin_series_detail", pk=series.pk)
@@ -692,6 +717,43 @@ class AdminSlotActionView(FounderRequiredMixin, View):
             else:
                 raise Http404()
         return redirect("founder:admin_series_detail", pk=series_pk)
+
+
+class AdminStudentPreviewView(FounderRequiredMixin, View):
+    """The student catalogue page, exactly as a candidate of that track sees it.
+
+    Founders are not students, so the real student views correctly refuse them.
+    This read-only mirror renders the same templates with the owner's eyes: no
+    checkout, no attempt, and every card shown unlocked so a missing or
+    mispriced card is obvious before students find it.
+    """
+
+    def get(self, request, pk=None):
+        from apps.exams.series import slot_ready
+        from apps.payments.gateway import gateway_ready
+
+        if pk is None:
+            groups = []
+            for series in (TestSeries.objects.filter(is_active=True)
+                           .annotate(assigned_count=Count("slots", filter=Q(slots__exam__isnull=False)))
+                           .order_by("track", "title")):
+                groups.append({"series": series, "assigned_count": series.assigned_count,
+                               "owned": True})
+            return render(request, "exams/series_catalog.html",
+                          context(preview=True, groups=groups, series=None))
+        series = _series_or_404(pk)
+        rows = []
+        for slot in series.slots.select_related("series", "exam").order_by("position"):
+            available = bool(slot.exam_id and slot_ready(slot))
+            rows.append({
+                "slot": slot, "available": available, "free": slot_is_free(slot),
+                "has_exam": bool(slot.exam_id),
+                "is_open": bool(slot.exam_id and slot.exam.status == PUBLISHED),
+                "unlocked": True, "attempt": None,
+            })
+        return render(request, "exams/series.html", context(
+            preview=True, series=series, rows=rows, owned=True,
+            on_sale=series_on_sale(series), gateway_ready=gateway_ready()))
 
 
 # ---------------------------------------------------------------------------

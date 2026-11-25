@@ -5,7 +5,7 @@ practice papers. Existing attempts, grants and published question snapshots are
 not overwritten by these operations.
 """
 import uuid
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from django import forms
 from django.contrib import messages
@@ -27,6 +27,7 @@ from apps.questions.classroom_forms import ClassroomPaperUploadForm, SeriesCreat
 from apps.questions import classroom_views
 from apps.questions.extractor import PDFQuestionExtractor
 from apps.questions.models import AnswerStatus, ExtractedFigure, ExtractedQuestion, QuestionPaperUpload
+from apps.questions.presentation import decorate_staged_question
 from apps.questions.private_storage import private_practice_storage
 from .founder_metrics import CAPTURED
 from .founder_security import FounderRequiredMixin, founder_audit, lock_founder_for_write
@@ -697,6 +698,7 @@ class AdminSlotReviewView(FounderRequiredMixin, View):
                                   is_classroom_private=True, is_student_private=False)
         questions = list(paper.extracted_questions.prefetch_related("figures").order_by("question_number", "id"))
         for q in questions:
+            decorate_staged_question(q, image_first=paper.image_first, private=True)
             q.practice_error = classroom_views.practice_question_error(q, allow_confirmed_crop_choices=True)
             q.preview_confirmed_key = classroom_views.confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)
         return render(request, "founder/admin_slot_review.html",
@@ -861,6 +863,7 @@ class FounderPDFReviewView(FounderRequiredMixin, View):
                                   is_classroom_private=True, is_student_private=False)
         questions = list(paper.extracted_questions.prefetch_related("figures").order_by("question_number", "id"))
         for q in questions:
+            decorate_staged_question(q, image_first=paper.image_first, private=True)
             q.practice_error = classroom_views.practice_question_error(q, allow_confirmed_crop_choices=True)
             q.preview_confirmed_key = classroom_views.confirmed_staged_key(q, AnswerStatus.MANUALLY_VERIFIED)
         return render(request, "founder/pdf_review.html",
@@ -879,15 +882,36 @@ class FounderPDFReviewView(FounderRequiredMixin, View):
                 classroom_views._editable(paper)
                 included = list(paper.extracted_questions.filter(include_in_practice=True)
                                 .prefetch_related("figures").order_by("question_number", "id"))
-                # Save answer keys from POST
+                # Save answer keys from POST. A numeric item needs a number and
+                # a single-choice item needs a letter; a mismatched entry is
+                # reported instead of crashing the publish request.
+                invalid = []
                 for q in included:
                     key_key = f"key_{q.pk}"
                     include_key = f"include_{q.pk}"
                     q.include_in_practice = include_key in request.POST
-                    if key_key in request.POST:
-                        q.correct_option = request.POST[key_key].strip().upper()
-                        q.answer_status = "manually_verified"
-                        q.save(update_fields=["correct_option", "answer_status"])
+                    raw = (request.POST.get(key_key) or "").strip()
+                    if not raw:
+                        continue
+                    value = raw.upper()
+                    if q.detected_type == ExtractedQuestion.DetectedType.NUMERICAL:
+                        try:
+                            Decimal(raw.replace(",", ""))
+                        except (InvalidOperation, ArithmeticError):
+                            invalid.append(f"Question {q.question_number} needs a number.")
+                            continue
+                        value = raw.replace(",", "")
+                    elif value not in {"A", "B", "C", "D", "E"}:
+                        invalid.append(f"Question {q.question_number} needs A–E.")
+                        continue
+                    q.correct_option = value
+                    q.answer_status = "manually_verified"
+                    q.save(update_fields=["correct_option", "answer_status"])
+                if invalid:
+                    messages.error(request, " ".join(invalid[:5]) +
+                                   (" …" if len(invalid) > 5 else "") +
+                                   " Fix these keys and publish again.")
+                    return redirect("founder:pdf_review", paper_id=paper_id)
                 # Create the exam
                 exam = Exam.objects.create(
                     slug=f"pdf-{user.pk}-{paper.pk}-{timezone.now().timestamp()}",
