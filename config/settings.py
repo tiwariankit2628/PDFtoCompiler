@@ -46,10 +46,11 @@ if os.environ.get("TRUST_PROXY_HTTPS", "False").lower() in ("true", "1", "yes"):
 # PLATFORM BRANDING & CONFIGURATION
 # ------------------------------------------------------------------------------
 PLATFORM_NAME = os.environ.get("PLATFORM_NAME", "PARIKSHARA")
-PLATFORM_TAGLINE = os.environ.get(
-    "PLATFORM_TAGLINE",
-    "Commercial-Grade Online Examination & Assessment Engine"
-)
+if "testforge" in PLATFORM_NAME.lower():
+    # The pre-rebrand value can survive in a local .env copy. The product is
+    # PARIKSHARA now, so the old label is ignored instead of shipping again.
+    PLATFORM_NAME = "PARIKSHARA"
+PLATFORM_TAGLINE = os.environ.get("PLATFORM_TAGLINE", "Mock tests for JEE & NEET")
 PLATFORM_SUPPORT_EMAIL = os.environ.get("PLATFORM_SUPPORT_EMAIL", "pariksharasupport@gmail.com")
 
 # ------------------------------------------------------------------------------

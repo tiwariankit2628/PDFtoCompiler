@@ -20,6 +20,13 @@
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
+    <div class="brand-strip">
+        <div class="container brand-strip__inner">
+            <span class="brand-strip__tag"><i class="bi bi-stars" aria-hidden="true"></i> NEW</span>
+            <p>JEE &amp; NEET mock series are open — <strong>the first test of every series is free</strong>.</p>
+            <a class="brand-strip__link" href="{% url 'accounts:register' %}?role=STUDENT">Start free <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+    </div>
     <nav class="navbar navbar-expand-lg navbar-cbt sticky-top" aria-label="Main navigation">
         <div class="container">
             <a class="navbar-brand d-flex align-items-center text-decoration-none gap-2" href="{% url 'core:home' %}" aria-label="{{ PLATFORM_NAME }} home">
@@ -34,6 +41,11 @@
             </button>
             <div class="collapse navbar-collapse" id="cbtNavbar">
                 <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-4">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#how-it-works">How it works</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#showcase">The experience</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-student">For students</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-teacher">For teachers</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#pricing">Pricing</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:contact' %}">Contact</a></li>
                 </ul>
                 <div class="navbar-actions d-flex align-items-center gap-2">
@@ -66,37 +78,62 @@
 
     <footer class="footer-cbt site-footer">
         <div class="container">
-            <div class="footer-topline"><span>BUILT FOR THE NEXT ATTEMPT.</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></div>
+            <div class="footer-cta">
+                <div class="footer-cta__copy">
+                    <span class="footer-cta__kicker">START HERE</span>
+                    <h2>Your first test is free.</h2>
+                    <p>Pick JEE or NEET, sit one full paper in the real exam interface, and decide after you have read your own review.</p>
+                </div>
+                <div class="footer-cta__actions">
+                    <a class="button-primary" href="{% url 'accounts:register' %}?role=STUDENT">Create a free account <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                    <a class="footer-cta__alt" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Ask a question first</a>
+                </div>
+            </div>
+
+            <div class="footer-topline"><span>{{ PLATFORM_TAGLINE|default:"BUILT FOR THE NEXT ATTEMPT" }}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></div>
+
             <div class="row g-4 g-lg-5 footer-grid">
-                <div class="col-lg-5">
+                <div class="col-lg-4">
                     <a href="{% url 'core:home' %}" class="footer-brand text-decoration-none" aria-label="{{ PLATFORM_NAME }} home">
                         <img class="footer-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="44" height="44" loading="lazy" decoding="async">
                         <span class="footer-lockup"><span class="footer-brand-name">{{ PLATFORM_NAME }}</span><span class="footer-brand-caption">MOCK TESTS FOR JEE &amp; NEET</span></span>
                     </a>
-                    <p class="footer-intro">A thoughtful space to turn papers into practice, create assessments and keep moving forward.</p>
+                    <p class="footer-intro">Numbered test series built from real papers, with every answer key checked by a person before a test goes live.</p>
                     <p class="footer-business">Registered as <strong>{{ PLATFORM_NAME }}</strong> — a proprietorship of Ankit Tiwari, Bihar, India.</p>
-                    <span class="footer-note"><i class="bi bi-stars" aria-hidden="true"></i> MADE FOR CURIOUS MINDS</span>
-                </div>
-                <div class="col-6 col-lg-2 offset-lg-1">
-                    <h2 class="footer-heading">Explore</h2>
-                    <ul class="list-unstyled"><li><a href="{% url 'core:home' %}#how-it-works">How it works</a></li><li><a href="{% url 'core:home' %}#showcase">The experience</a></li><li><a href="{% url 'core:contact' %}">Contact</a></li></ul>
                 </div>
                 <div class="col-6 col-lg-2">
-                    <h2 class="footer-heading">Get started</h2>
-                    <ul class="list-unstyled"><li><a href="{% url 'accounts:register' %}?role=STUDENT">For students</a></li><li><a href="{% url 'accounts:register' %}?role=TEACHER">For teachers</a></li><li><a href="{% url 'accounts:login' %}">Sign in</a></li></ul>
+                    <h2 class="footer-heading">Product</h2>
+                    <ul class="list-unstyled">
+                        <li><a href="{% url 'core:home' %}#showcase">Test series</a></li>
+                        <li><a href="{% url 'core:home' %}#role-student">PDF practice</a></li>
+                        <li><a href="{% url 'core:home' %}#role-teacher">Classroom tests</a></li>
+                        <li><a href="{% url 'core:home' %}#pricing">Pricing</a></li>
+                    </ul>
                 </div>
-                <div class="col-lg-3">
+                <div class="col-6 col-lg-2">
+                    <h2 class="footer-heading">Account</h2>
+                    <ul class="list-unstyled">
+                        <li><a href="{% url 'accounts:register' %}?role=STUDENT">Student sign up</a></li>
+                        <li><a href="{% url 'accounts:register' %}?role=TEACHER">Teacher sign up</a></li>
+                        <li><a href="{% url 'accounts:login' %}">Sign in</a></li>
+                        <li><a href="{% url 'core:about' %}">About us</a></li>
+                    </ul>
+                </div>
+                <div class="col-lg-4">
                     <h2 class="footer-heading">Need help?</h2>
-                    <p class="footer-contact">Stuck on a test, a payment or your account? Write to us and a person replies — usually within a working day.</p>
+                    <p class="footer-contact">Stuck on a test, a payment or your account? Write to us — a person replies, usually within a working day.</p>
                     <a class="footer-email" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}" aria-label="Email support at {{ PLATFORM_SUPPORT_EMAIL }}">
-                        <i class="bi bi-envelope" aria-hidden="true"></i><span>{{ PLATFORM_SUPPORT_EMAIL }}</span>
+                        <i class="bi bi-envelope-open" aria-hidden="true"></i><span>{{ PLATFORM_SUPPORT_EMAIL }}</span>
                     </a>
-                    <a class="footer-email footer-email--alt" href="{% url 'core:contact' %}">Contact page <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                    <ul class="list-unstyled footer-support-list">
+                        <li><a href="{% url 'core:contact' %}">Contact page <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></li>
+                        <li><span>Payments run in test mode during verification</span></li>
+                    </ul>
                 </div>
             </div>
             <div class="footer-bottom">
                 <span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }} · ALL RIGHTS RESERVED</span>
-                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Support</a><span>PAYMENTS IN TEST MODE</span></span>
+                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Support</a><span>MADE IN INDIA</span></span>
             </div>
         </div>
     </footer>

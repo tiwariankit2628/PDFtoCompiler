@@ -211,3 +211,27 @@ class BrandIdentityTests(TestCase):
             with self.subTest(path=relative):
                 self.assertTrue((root / relative).is_file(), relative)
         self.assertIn("brand/favicon.svg", self.client.get(reverse("core:home")).content.decode())
+
+
+class HeaderFooterTests(TestCase):
+    """The header explains the product; the footer is a real support surface."""
+
+    def test_header_lists_the_product_terms(self):
+        body = self.client.get(reverse("core:home")).content.decode()
+        for term in ("How it works", "The experience", "For students", "For teachers",
+                     "Pricing", "Contact"):
+            with self.subTest(term=term):
+                self.assertIn(term, body)
+        self.assertIn("the first test of every series is free", body)
+
+    def test_footer_has_the_call_to_action_and_business_line(self):
+        body = self.client.get(reverse("core:home")).content.decode()
+        self.assertIn("footer-cta", body)
+        self.assertIn("Your first test is free.", body)
+        self.assertIn("proprietorship of Ankit Tiwari", body)
+        self.assertIn("MADE IN INDIA", body)
+
+    def test_a_stale_environment_name_cannot_bring_back_the_old_brand(self):
+        from importlib import reload
+        import config.settings as settings_module
+        self.assertNotIn("testforge", settings_module.PLATFORM_NAME.lower())
