@@ -32,19 +32,36 @@ def use_original_image(question, *, image_first, private):
     return False
 
 
-def primary_question_crops(question, *, image_first, private):
-    """Return all ordered full-question parts, never the supplementary crops."""
-    if not image_first or not question.is_image_first:
-        return []
-    crops = []
+def _stem_figures(question, *, private):
+    """Ordered, image-bearing figures that belong to the question, not an option."""
+    figures = []
     for figure in question.figures.all():
         # Staged figures use option_key; bank figures use option_id.
         if getattr(figure, "option_key", "") or getattr(figure, "option_id", None):
             continue
         field = figure.private_image if private else figure.image
-        if figure.source == "question_crop" and field:
-            crops.append(figure)
-    return sorted(crops, key=lambda figure: (figure.page_number, figure.order, figure.pk))
+        if field:
+            figures.append(figure)
+    return sorted(figures, key=lambda figure: (figure.page_number, figure.order, figure.pk))
+
+
+def primary_question_crops(question, *, image_first, private):
+    """Return the ordered full-question parts, never the supplementary crops.
+
+    Image-first questions show their complete-question crops. A text-mode
+    question has no such crop, so the saved original region (``stem-source``)
+    is shown instead: the reviewer must always be able to compare the recognised
+    text with the paper as printed, especially for maths that loses superscripts.
+    """
+    figures = _stem_figures(question, private=private)
+    crops = [figure for figure in figures if figure.source == "question_crop"]
+    if image_first and question.is_image_first:
+        return crops
+    if crops:
+        # The reviewer explicitly chose the recognised text for an image-first
+        # question; do not repeat the same content as a picture.
+        return []
+    return [figure for figure in figures if figure.source == "stem-source"][:1]
 
 
 # Warnings that only say "the transcription of maths or the saved fallback

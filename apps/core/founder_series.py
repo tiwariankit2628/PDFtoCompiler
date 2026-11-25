@@ -10,6 +10,7 @@ from decimal import Decimal, InvalidOperation
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
@@ -327,22 +328,83 @@ class FounderSeriesUploadView(FounderRequiredMixin, View):
         return redirect("founder:paper_review", pk=paper.pk)
 
 
+def _owned_private_paper(user, **lookup):
+    """The founder's own private paper, with or without a series slot.
+
+    A standalone "Create from PDF" review has no slot yet. The old helpers
+    resolved everything through ``SeriesSlot``, so every image and edit URL of
+    a standalone paper answered 404 and the review page rendered without a
+    single original image. Ownership is now checked on the paper itself and the
+    slot is returned only when one exists.
+    """
+    return get_object_or_404(QuestionPaperUpload.objects.select_related("uploaded_by"),
+                             uploaded_by=user, is_classroom_private=True,
+                             is_student_private=False, **lookup)
+
+
 def owner_slot_for_paper(user, paper_id):
-    return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"),
-        source_paper_id=paper_id, source_paper__uploaded_by=user,
-        source_paper__is_classroom_private=True, source_paper__is_student_private=False)
+    paper = _owned_private_paper(user, pk=paper_id)
+    return SeriesSlot.objects.select_related("series", "source_paper").filter(
+        source_paper_id=paper.pk).first()
 
 
 def owner_slot_for_question(user, question_id):
-    return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"),
-        source_paper__extracted_questions__pk=question_id, source_paper__uploaded_by=user,
-        source_paper__is_classroom_private=True, source_paper__is_student_private=False)
+    question = get_object_or_404(
+        ExtractedQuestion.objects.select_related("paper"), pk=question_id,
+        paper__uploaded_by=user, paper__is_classroom_private=True,
+        paper__is_student_private=False)
+    return SeriesSlot.objects.select_related("series", "source_paper").filter(
+        source_paper_id=question.paper_id).first()
 
 
 def owner_slot_for_figure(user, figure_id):
-    return get_object_or_404(SeriesSlot.objects.select_related("series", "source_paper"),
-        source_paper__figures__pk=figure_id, source_paper__uploaded_by=user,
-        source_paper__is_classroom_private=True, source_paper__is_student_private=False)
+    figure = get_object_or_404(
+        ExtractedFigure.objects.select_related("paper"), pk=figure_id,
+        paper__uploaded_by=user, paper__is_classroom_private=True,
+        paper__is_student_private=False)
+    return SeriesSlot.objects.select_related("series", "source_paper").filter(
+        source_paper_id=figure.paper_id).first()
+
+
+def ensure_review_crops(paper, questions, *, limit=3):
+    """Render the source region of questions that were saved without a picture.
+
+    A text-mode question is stored as recognised text; the extractor only keeps
+    an image when it believes the text is incomplete. The reviewer still has to
+    compare the text with the paper, so the saved region is rendered from the
+    private PDF on the first review and kept for later visits.
+    """
+    missing = [question for question in questions
+               if not any(getattr(figure, "private_image", None) or getattr(figure, "image", None)
+                          for figure in question.figures.all())]
+    if not missing:
+        return 0
+    try:
+        document = classroom_views._open_private_pdf(paper)
+    except Http404:
+        return 0
+    from apps.questions.image_first import render_question_crops
+    created = 0
+    try:
+        for question in missing:
+            regions = [region for region in (question.source_regions or [])
+                       if isinstance(region, dict)][:limit]
+            for index, (page_number, box, data) in enumerate(render_question_crops(document, regions)):
+                figure = ExtractedFigure(paper=paper, question=question, page_number=page_number,
+                                         order=index, source="stem-source",
+                                         bounding_box=box or [])
+                figure.private_image.save(f"question_{question.pk}_region_{index}.png",
+                                          ContentFile(data), save=False)
+                figure.save()
+                # The instance was loaded with a figures prefetch; drop it so the
+                # new crop is visible without another query per question.
+                cache = getattr(question, "_prefetched_objects_cache", None)
+                if cache and "figures" in cache:
+                    del cache["figures"]
+                created += 1
+    finally:
+        document.close()
+    return created
 
 
 class FounderPublishForm(SeriesCreateForm):
@@ -383,6 +445,9 @@ class FounderPaperReviewView(FounderRequiredMixin, View):
 
     def get(self, request, **kwargs):
         slot = self.resolve_slot(request, **kwargs)
+        ensure_review_crops(
+            slot.source_paper,
+            list(slot.source_paper.extracted_questions.prefetch_related("figures")))
         return render(request, self.template_name, self.get_context(slot.source_paper, slot))
 
     def post(self, request, **kwargs):
@@ -862,6 +927,7 @@ class FounderPDFReviewView(FounderRequiredMixin, View):
         paper = get_object_or_404(QuestionPaperUpload, pk=paper_id, uploaded_by=request.user,
                                   is_classroom_private=True, is_student_private=False)
         questions = list(paper.extracted_questions.prefetch_related("figures").order_by("question_number", "id"))
+        ensure_review_crops(paper, questions)
         for q in questions:
             decorate_staged_question(q, image_first=paper.image_first, private=True)
             q.practice_error = classroom_views.practice_question_error(q, allow_confirmed_crop_choices=True)

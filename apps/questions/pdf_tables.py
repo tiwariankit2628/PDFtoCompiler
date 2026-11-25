@@ -14,10 +14,14 @@ from .pdf_math import is_type3_font, latex_chars
 
 _SUPER = str.maketrans({"0":"⁰", "1":"¹", "2":"²", "3":"³", "4":"⁴", "5":"⁵", "6":"⁶", "7":"⁷", "8":"⁸", "9":"⁹", "-":"⁻", "−":"⁻", "–":"⁻", "+":"⁺", "t":"ᵗ", "h":"ʰ"})
 _SUPER_CHARS = set("0123456789-−–+th")
+# A raised "1/3" or "-2" is an exponent too, but there is no Unicode form for a
+# fraction. Those are written in caret form ("B^(1/3)") instead of being lost.
+_SUPER_FRACTION_CHARS = set("0123456789+-−–/.")
 # Exponents that are ordinary letters (ρ^a, r^b, S^c) have no reliable Unicode
 # superscript for every letter and font. They are written in caret form, which
 # always renders and keeps the expression searchable.
-_RAISED_CHARS = _SUPER_CHARS | set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")
+_RAISED_CHARS = (_SUPER_CHARS | _SUPER_FRACTION_CHARS
+                 | set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"))
 _BASE_CHARS = _RAISED_CHARS | set("ρστφχψωΩΔΣΠΛΘαβγδεζηθικλμνξοπ")
 
 
@@ -32,6 +36,13 @@ def _super_text(value):
         return value.translate(_SUPER)
     if len(value) == 1 and value.isascii() and value.isalpha():
         return "^" + value
+    # Raised fractions and signed numbers: "1/3", "3/2", "-2", "10" with no
+    # reliable Unicode form. Caret form stays readable and searchable.
+    if (value and all(char in _SUPER_FRACTION_CHARS for char in value)
+            and any(char.isdigit() for char in value)):
+        cleaned = value.replace("−", "-").replace("–", "-")
+        if len(cleaned) <= 6 and cleaned[0] != "/" and cleaned[-1] != "/":
+            return "^(" + cleaned + ")"
     return None
 
 

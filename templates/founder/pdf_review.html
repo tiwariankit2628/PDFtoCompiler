@@ -6,6 +6,11 @@
 <a class="back-link" href="{% url 'founder:pdf_upload' %}">← Upload another PDF</a>
 <div class="page-intro"><div><p class="eyebrow">{{ paper.get_target_type_display }} · REVIEW</p><h1>Review {{ paper.title }}<span class="heading-period">.</span></h1><p>{{ total }} extracted questions · {{ keyed }} answer keys confirmed</p></div></div>
 <a class="button button-light" href="{% url 'founder:paper_pdf' paper.pk %}" target="_blank" rel="noopener">Open original PDF ↗</a>
+<div class="notice notice-info" style="margin:14px 0">
+  Every question shows the region it was read from. Check the recognised text against that image before you set a key:
+  a superscript or fraction can be imperfect (for example <code>x^(1/3)</code>) even when the question itself is complete.
+  If a question is unusable, untick <strong>Include in test</strong> instead of deleting it.
+</div>
 {% if paper.status == 'pending' or paper.status == 'processing' %}
 <div class="notice notice-info">Extraction is running. Refresh this page to check progress.</div>
 {% else %}
@@ -85,7 +90,7 @@
   {% for figure in question.primary_crops %}
   <figure class="founder-main-crop">
     <a href="{% url 'founder:figure_file' figure.pk %}" target="_blank" rel="noopener"><img class="founder-source-image" loading="lazy" src="{% url 'founder:figure_file' figure.pk %}" alt="Original question image"></a>
-    <figcaption class="small-note">Original PDF crop{% if question.primary_crops|length > 1 %} · part {{ forloop.counter }} of {{ question.primary_crops|length }} (page {{ figure.page_number }}){% else %} · the complete question, table, diagram and choices as printed{% endif %}</figcaption>
+    <figcaption class="small-note">{% if figure.source == 'stem-source' %}Original region from the PDF (page {{ figure.page_number }}) — check the recognised text below against it{% elif question.primary_crops|length > 1 %}Original PDF crop · part {{ forloop.counter }} of {{ question.primary_crops|length }} (page {{ figure.page_number }}){% else %}Original PDF crop · the complete question, table, diagram and choices as printed{% endif %}</figcaption>
   </figure>
   {% empty %}
   {% if question.private_image %}<figure class="founder-main-crop"><img class="founder-source-image" src="{% url 'founder:extracted_image' question.pk %}" alt="Original question image"><figcaption class="small-note">Original diagram from the source PDF</figcaption></figure>{% endif %}

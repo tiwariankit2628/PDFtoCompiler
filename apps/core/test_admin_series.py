@@ -507,6 +507,30 @@ class StudentViewPreviewTests(StudioTestCase):
         self.assertEqual(response.status_code, 403)
 
 
+class ReviewCropGenerationTests(StudioTestCase):
+    """A review page must never show a question without its printed region."""
+
+    def test_missing_crops_are_rendered_once_and_kept(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.questions.test_jee_main_workflow import jee_style_pdf
+        from apps.questions.models import QuestionPaperUpload
+        client = self.unlocked()
+        client.post(reverse("founder:pdf_upload"), {
+            "title": "Crops", "subject": "Physics", "target_type": "jee_main",
+            "pdf_file": SimpleUploadedFile("crops.pdf", jee_style_pdf(), content_type="application/pdf")})
+        paper = QuestionPaperUpload.objects.get(title="Crops")
+        url = reverse("founder:pdf_review", args=[paper.pk])
+        first = client.get(url)
+        self.assertEqual(first.status_code, 200)
+        count = paper.figures.count()
+        self.assertGreater(count, 0)
+        for question in paper.extracted_questions.all():
+            self.assertTrue(question.figures.exists(), f"Q{question.question_number} has no image")
+        # A second visit must reuse the stored crops, not add duplicates.
+        self.assertEqual(client.get(url).status_code, 200)
+        self.assertEqual(paper.figures.count(), count)
+
+
 class PublishedCardReplaceTests(StudioTestCase):
     """Replace the PDF of a card that already has a test, safely."""
 
@@ -578,6 +602,13 @@ class StandalonePdfFlowTests(StudioTestCase):
         self.assertContains(review, "Review every extracted question")
 
         questions = list(paper.extracted_questions.order_by("question_number"))
+        # Every question must be reviewable against the paper as printed: a
+        # text-mode question is rendered from its saved region on first view.
+        page_html = review.content.decode()
+        self.assertGreaterEqual(page_html.count("founder-main-crop"), len(questions))
+        for question_check in questions:
+            with self.subTest(question=question_check.question_number):
+                self.assertTrue(question_check.figures.exists(), "question has no image in the review")
         from apps.questions.models import ExtractedQuestion
         # A numerical item needs a number, a single-choice item needs a letter.
         keys = {}
@@ -590,6 +621,20 @@ class StandalonePdfFlowTests(StudioTestCase):
                 keys[f"key_{q.pk}"] = "A"
         keys.update({f"include_{q.pk}": "on" for q in questions})
         keys.update({"duration_minutes": "30", "total_marks": "100", "passing_percentage": "40"})
+        # Every original image must load: the review is unusable if the page
+        # renders without the source crops.
+        figures = list(paper.figures.all())
+        self.assertTrue(figures, "extraction saved no source images")
+        sample = figures[:6]
+        for figure in sample:
+            with self.subTest(figure=figure.pk):
+                self.assertEqual(client.get(reverse("founder:figure_file", args=[figure.pk])).status_code, 200)
+        for question in questions[:3]:
+            if question.private_image:
+                with self.subTest(question=question.question_number):
+                    self.assertEqual(
+                        client.get(reverse("founder:extracted_image", args=[question.pk])).status_code, 200)
+
         publish = client.post(review_url, keys)
         self.assertEqual(publish.status_code, 302)
         exam = Exam.objects.get(title="Standalone chapter test")

@@ -189,6 +189,34 @@ class ImageFirstExtractionTests(TestCase):
         self.assertEqual(question.blocking_issues,
                          ["Only 1 option(s) detected. Minimum 2 required for MCQ."])
 
+    def test_text_mode_question_still_shows_its_original_region(self):
+        """A text question with a saved source crop must show it, once.
+
+        Only the recognised text is editable, and maths can lose a superscript,
+        so the reviewer has to be able to compare it with the printed region.
+        """
+        paper = QuestionPaperUpload.objects.create(
+            title="Text mode crops", category=self.category, subject="Science",
+            uploaded_by=self.teacher, image_first=False, target_type="jee",
+            pdf_file=SimpleUploadedFile("textmode.pdf", make_two_column_pdf(), content_type="application/pdf"),
+        )
+        question = ExtractedQuestion.objects.create(
+            paper=paper, question_number=1, question_text="Z = (A B)/(C D)",
+            options=[{"key": "A", "text": "4%"}, {"key": "B", "text": "6%"}],
+            detected_type=ExtractedQuestion.DetectedType.SINGLE, is_image_first=False,
+        )
+        stem = ExtractedFigure.objects.create(
+            paper=paper, question=question, page_number=1, order=0, source="stem-source",
+            image=SimpleUploadedFile("stem.png", png(), content_type="image/png"),
+        )
+        option = ExtractedFigure.objects.create(
+            paper=paper, question=question, page_number=1, order=1, source="option-source",
+            option_key="A", image=SimpleUploadedFile("opt.png", png(), content_type="image/png"),
+        )
+        decorate_staged_question(question, image_first=False, private=False)
+        self.assertEqual([figure.pk for figure in question.primary_crops], [stem.pk])
+        self.assertEqual([figure.pk for figure in question.supporting_crops], [option.pk])
+
     def test_image_first_off_generates_no_crops(self):
         paper = QuestionPaperUpload.objects.create(
             title="Plain teacher", category=self.category, subject="Science", uploaded_by=self.teacher,

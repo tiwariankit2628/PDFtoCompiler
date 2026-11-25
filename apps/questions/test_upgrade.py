@@ -95,6 +95,18 @@ class StructuredContentTests(SimpleTestCase):
         self.assertEqual(question.source_regions[0]["page"], 1)
         self.assertTrue(question.issues)  # detection is not a verification
 
+    def test_raised_fraction_becomes_a_caret_exponent(self):
+        """A raised "1/3" has no Unicode form; losing it changed the formula."""
+        doc = fitz.open(); page = doc.new_page(width=600, height=800)
+        page.insert_text((30, 80), "Q1 The value of B", fontsize=12)
+        words = page.get_text("words"); end = words[-1][2]
+        page.insert_text((end, 77), "1/3", fontsize=9)
+        page.insert_text((60, 110), "(1) Yes")
+        page.insert_text((60, 130), "(2) No")
+        question = DigitalQuestionLayout(doc, lambda _: None).extract()[0]
+        doc.close()
+        self.assertIn("B^(1/3)", question.text)
+
     def test_simple_raised_digits_remain_visible_superscripts(self):
         doc = fitz.open(); page = doc.new_page(width=600, height=800)
         page.insert_text((30, 80), "Q1 Find 10")
