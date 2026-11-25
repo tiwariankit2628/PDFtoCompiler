@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.test import TestCase
 from django.urls import reverse
 from apps.accounts.models import User
@@ -45,7 +46,7 @@ class CoreViewTests(TestCase):
         for route_name in ["core:home", "core:about", "core:contact"]:
             resp = self.client.get(reverse(route_name))
             self.assertEqual(resp.status_code, 200)
-            self.assertContains(resp, "TestForge CBT")
+            self.assertContains(resp, settings.PLATFORM_NAME)
 
     def test_about_discloses_test_only_payments_and_extraction_limits(self):
         response = self.client.get(reverse("core:about"))

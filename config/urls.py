@@ -3,8 +3,8 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
-admin.site.site_header = f"{getattr(settings, 'PLATFORM_NAME', 'TestForge CBT')} Administration"
-admin.site.site_title = f"{getattr(settings, 'PLATFORM_NAME', 'TestForge CBT')} Portal"
+admin.site.site_header = f"{getattr(settings, 'PLATFORM_NAME', 'PARIKSHARA')} Administration"
+admin.site.site_title = f"{getattr(settings, 'PLATFORM_NAME', 'PARIKSHARA')} Portal"
 admin.site.index_title = "Commercial CBT Platform Management"
 
 urlpatterns = [

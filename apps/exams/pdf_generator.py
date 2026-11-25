@@ -7,6 +7,7 @@ and subject-wise performance diagnostics.
 import io
 from decimal import Decimal
 import pymupdf as fitz
+from django.conf import settings
 from django.utils import timezone
 
 
@@ -206,7 +207,7 @@ def generate_student_scorecard_pdf(attempt, analytics):
     now_str = timezone.now().strftime("%Y-%m-%d %H:%M:%S UTC")
     page.insert_text(
         fitz.Point(35, y_footer + 18),
-        f"This document is an authentic digitally generated scorecard issued by the TestForge CBT Examination Engine. Issued on {now_str}.",
+        f"This document is an authentic digitally generated scorecard issued by the {settings.PLATFORM_NAME} examination engine. Issued on {now_str}.",
         fontsize=7.5,
         fontname="helv",
         color=TEXT_MUTED,
