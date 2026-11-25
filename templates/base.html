@@ -12,6 +12,9 @@
     <link href="{% static 'css/style.css' %}" rel="stylesheet">
     <link href="{% static 'css/question-content.css' %}" rel="stylesheet">
     <link href="{% static 'css/experience.css' %}" rel="stylesheet">
+    <link rel="icon" href="{% static 'brand/favicon.svg' %}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{% static 'brand/parikshara-mark.svg' %}">
+    <link href="{% static 'css/brand.css' %}" rel="stylesheet">
     <script defer src="{% static 'js/table-editor.js' %}"></script>
     {% block extra_head %}{% endblock %}
 </head>
@@ -19,9 +22,12 @@
     <a class="skip-link" href="#main-content">Skip to content</a>
     <nav class="navbar navbar-expand-lg navbar-cbt sticky-top" aria-label="Main navigation">
         <div class="container">
-            <a class="navbar-brand d-flex align-items-center text-decoration-none gap-2" href="{% url 'core:home' %}">
-                <span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span>
-                <span class="brand-lockup"><span class="navbar-brand-name">{{ PLATFORM_NAME }}</span><span class="brand-caption">THE PRACTICE STUDIO</span></span>
+            <a class="navbar-brand d-flex align-items-center text-decoration-none gap-2" href="{% url 'core:home' %}" aria-label="{{ PLATFORM_NAME }} home">
+                <img class="brand-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="40" height="40" decoding="async">
+                <span class="brand-lockup">
+                    <span class="navbar-brand-name">{{ PLATFORM_NAME }}</span>
+                    <span class="brand-caption">JEE · NEET · TEST PRACTICE</span>
+                </span>
             </a>
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#cbtNavbar" aria-controls="cbtNavbar" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
@@ -63,8 +69,12 @@
             <div class="footer-topline"><span>BUILT FOR THE NEXT ATTEMPT.</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></div>
             <div class="row g-4 g-lg-5 footer-grid">
                 <div class="col-lg-5">
-                    <a href="{% url 'core:home' %}" class="footer-brand text-decoration-none"><span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span><span>{{ PLATFORM_NAME }}</span></a>
+                    <a href="{% url 'core:home' %}" class="footer-brand text-decoration-none" aria-label="{{ PLATFORM_NAME }} home">
+                        <img class="footer-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="44" height="44" loading="lazy" decoding="async">
+                        <span class="footer-lockup"><span class="footer-brand-name">{{ PLATFORM_NAME }}</span><span class="footer-brand-caption">MOCK TESTS FOR JEE &amp; NEET</span></span>
+                    </a>
                     <p class="footer-intro">A thoughtful space to turn papers into practice, create assessments and keep moving forward.</p>
+                    <p class="footer-business">Registered as <strong>{{ PLATFORM_NAME }}</strong> — a proprietorship of Ankit Tiwari, Bihar, India.</p>
                     <span class="footer-note"><i class="bi bi-stars" aria-hidden="true"></i> MADE FOR CURIOUS MINDS</span>
                 </div>
                 <div class="col-6 col-lg-2 offset-lg-1">
@@ -75,13 +85,19 @@
                     <h2 class="footer-heading">Get started</h2>
                     <ul class="list-unstyled"><li><a href="{% url 'accounts:register' %}?role=STUDENT">For students</a></li><li><a href="{% url 'accounts:register' %}?role=TEACHER">For teachers</a></li><li><a href="{% url 'accounts:login' %}">Sign in</a></li></ul>
                 </div>
-                <div class="col-lg-2">
-                    <h2 class="footer-heading">Say hello</h2>
-                    <p class="footer-contact">Questions about your workspace?</p>
-                    <a class="footer-email" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Get in touch <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                <div class="col-lg-3">
+                    <h2 class="footer-heading">Need help?</h2>
+                    <p class="footer-contact">Stuck on a test, a payment or your account? Write to us and a person replies — usually within a working day.</p>
+                    <a class="footer-email" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}" aria-label="Email support at {{ PLATFORM_SUPPORT_EMAIL }}">
+                        <i class="bi bi-envelope" aria-hidden="true"></i><span>{{ PLATFORM_SUPPORT_EMAIL }}</span>
+                    </a>
+                    <a class="footer-email footer-email--alt" href="{% url 'core:contact' %}">Contact page <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
                 </div>
             </div>
-            <div class="footer-bottom"><span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }}</span><span>Make practice count.</span></div>
+            <div class="footer-bottom">
+                <span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }} · ALL RIGHTS RESERVED</span>
+                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Support</a><span>PAYMENTS IN TEST MODE</span></span>
+            </div>
         </div>
     </footer>
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>

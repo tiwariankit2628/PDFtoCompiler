@@ -185,3 +185,29 @@ class CoreViewTests(TestCase):
         self.client.login(username="admin_user", password="Password123!")
         resp = self.client.get(reverse("core:audit_log_list"))
         self.assertEqual(resp.status_code, 403)
+
+
+class BrandIdentityTests(TestCase):
+    """Header and footer carry the PARIKSHARA identity and a working support route."""
+
+    def test_header_shows_the_logo_wordmark_and_descriptor(self):
+        body = self.client.get(reverse("core:home")).content.decode()
+        self.assertIn("brand/parikshara-mark.svg", body)
+        self.assertIn(settings.PLATFORM_NAME, body)
+        self.assertIn("JEE · NEET · TEST PRACTICE", body)
+        self.assertIn("css/brand.css", body)
+
+    def test_footer_offers_the_support_address(self):
+        body = self.client.get(reverse("core:contact")).content.decode()
+        self.assertIn("mailto:" + settings.PLATFORM_SUPPORT_EMAIL, body)
+        self.assertIn(settings.PLATFORM_SUPPORT_EMAIL, body)
+        self.assertIn("proprietorship", body)
+        self.assertIn("brand/parikshara-mark.svg", body)
+
+    def test_brand_files_and_favicon_exist(self):
+        from pathlib import Path
+        root = Path(settings.BASE_DIR) / "static"
+        for relative in ("brand/parikshara-mark.svg", "brand/favicon.svg", "css/brand.css"):
+            with self.subTest(path=relative):
+                self.assertTrue((root / relative).is_file(), relative)
+        self.assertIn("brand/favicon.svg", self.client.get(reverse("core:home")).content.decode())

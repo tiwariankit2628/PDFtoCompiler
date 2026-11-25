@@ -6,7 +6,7 @@
     <div class="auth-shell">
         <aside class="auth-aside">
             <div>
-                <a href="{% url 'core:home' %}" class="d-inline-flex align-items-center gap-2 text-decoration-none text-white"><span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span><span class="fw-bold fs-5">{{ PLATFORM_NAME }}</span></a>
+                <a href="{% url 'core:home' %}" class="d-inline-flex align-items-center gap-2 text-decoration-none text-white"><img class="brand-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="42" height="42"><span class="auth-brand-name">{{ PLATFORM_NAME }}</span></a>
                 <span class="auth-aside-kicker">YOUR SPACE IS WAITING</span>
                 <h2>Pick up where<br>you left off.</h2>
                 <p class="point mt-3">Your papers, practice and progress have a place here. Let's get back to it.</p>

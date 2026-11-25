@@ -1,0 +1,149 @@
+/* ============================================================================
+   PARIKSHARA — brand lockup
+   Sits on top of the existing "Ember" design: same warm ivory/coral palette,
+   only the identity changes (mark, wordmark, caption, footer support block).
+   ========================================================================== */
+
+/* ------------------------------------------------------------- header ---- */
+.navbar-brand .brand-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: block;
+  flex: 0 0 40px;
+  box-shadow: 0 10px 20px -12px rgba(23, 28, 25, .65), inset 0 1px 0 rgba(255, 255, 255, .25);
+  transition: transform .22s ease, box-shadow .22s ease;
+}
+.navbar-brand:hover .brand-logo {
+  transform: translateY(-1px) rotate(-2deg);
+  box-shadow: 0 14px 26px -14px rgba(23, 28, 25, .7);
+}
+
+.navbar-brand .brand-lockup { gap: 3px; }
+
+.navbar-brand .navbar-brand-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-weight: 700;
+  font-size: 1.02rem;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+  color: #1a201c;
+}
+
+.navbar-brand .brand-caption {
+  font-family: 'Manrope', sans-serif;
+  font-size: .5rem;
+  font-weight: 800;
+  letter-spacing: .17em;
+  color: #8b948b;
+}
+
+/* ------------------------------------------------------------- footer ---- */
+.footer-brand .footer-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  display: block;
+  flex: 0 0 44px;
+  box-shadow: 0 12px 24px -16px rgba(0, 0, 0, .9);
+}
+.footer-brand .footer-lockup {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  line-height: 1;
+}
+.footer-brand .footer-brand-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.2rem;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.footer-brand .footer-brand-caption {
+  font-family: 'Manrope', sans-serif;
+  font-size: .52rem;
+  font-weight: 800;
+  letter-spacing: .18em;
+  color: #db9c85;
+}
+
+.site-footer .footer-business {
+  margin: 0 0 1.1rem;
+  max-width: 340px;
+  font-size: .76rem;
+  line-height: 1.7;
+  color: #8e9a8f;
+}
+.site-footer .footer-business strong { color: #c9d2c8; font-weight: 800; }
+
+.site-footer .footer-email {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .86rem;
+  font-weight: 800;
+  color: #f0a88f;
+  text-decoration: none;
+  padding: .18rem 0;
+  word-break: break-word;
+}
+.site-footer .footer-email i { font-size: .95rem; }
+.site-footer .footer-email:hover { color: #fff; }
+
+.site-footer .footer-email--alt {
+  margin-top: .5rem;
+  font-size: .78rem;
+  font-weight: 700;
+  color: #aeb9ae;
+}
+.site-footer .footer-email--alt:hover { color: #f0a88f; }
+
+.site-footer .footer-bottom-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.1rem;
+}
+.site-footer .footer-bottom-links a { color: #aeb9ae; font-weight: 700; }
+.site-footer .footer-bottom-links a:hover { color: #fff; }
+.site-footer .footer-bottom-links > span {
+  font-size: .6rem;
+  letter-spacing: .12em;
+  font-weight: 800;
+  color: #7c887d;
+  border-left: 1px solid rgba(255, 255, 255, .16);
+  padding-left: 1.1rem;
+}
+
+/* --------------------------------------------------------- auth pages ---- */
+.auth-aside .brand-logo {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  box-shadow: 0 12px 24px -18px rgba(0, 0, 0, .9);
+}
+.auth-aside .auth-brand-name {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #fff;
+}
+
+/* ---------------------------------------------------------- responsive --- */
+@media (max-width: 575.98px) {
+  .navbar-brand .brand-logo { width: 34px; height: 34px; flex-basis: 34px; border-radius: 10px; }
+  .navbar-brand .navbar-brand-name { font-size: .92rem; letter-spacing: .06em; }
+  .navbar-brand .brand-caption { font-size: .46rem; letter-spacing: .14em; }
+  .footer-brand .footer-logo { width: 38px; height: 38px; flex-basis: 38px; border-radius: 11px; }
+  .footer-brand .footer-brand-name { font-size: 1.05rem; }
+  .site-footer .footer-bottom-links { gap: .8rem; }
+  .site-footer .footer-bottom-links > span { border-left: 0; padding-left: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navbar-brand:hover .brand-logo { transform: none; }
+}
