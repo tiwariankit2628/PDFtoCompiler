@@ -53,6 +53,8 @@ Before sending anything, check the wiring with the read-only report; it prints t
 python manage.py email_status
 ```
 
+A plain-language walkthrough, including what is free and what to do when a message never arrives, is in [email-setup.md](email-setup.md).
+
 No message is sent by that command. After it reports no problem, send one real diagnostic to an inbox you control and confirm it arrives (also check Spam):
 
 ```text
