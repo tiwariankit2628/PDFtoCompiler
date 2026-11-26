@@ -108,6 +108,24 @@ Reputation rules that matter for a small project:
   check out a pack, or publish a test. A test already in progress keeps its
   original timer.
 
+## Password reset mail
+
+"Forgot password?" uses the same SMTP settings and the same daily budget as
+verification, with four differences worth knowing:
+
+- The link is built from `PUBLIC_BASE_URL`, never from the request `Host`
+  header, so a spoofed header cannot redirect a reset to another site.
+- It is single use and expires in 24 hours (`PASSWORD_RESET_TIMEOUT`).
+- The same address can request one link per minute and five per day; the page
+  says so instead of quietly resending.
+- The page never reveals whether that address has an account. "If an account
+  with that address exists…" is intentional, and it is the correct behaviour for
+  a public site.
+
+Both flows stop when `EMAIL_DAILY_LIMIT` is used up, so one cannot starve the
+other. If a student says no reset mail arrived, first run `email_status`, then
+check whether the address matches the account exactly.
+
 ## When a message does not arrive
 
 | Symptom | Cause | Fix |

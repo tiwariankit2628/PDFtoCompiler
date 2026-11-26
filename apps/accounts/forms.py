@@ -1,4 +1,9 @@
+import hashlib
+import logging
+from urllib.parse import urlsplit
+
 from django import forms
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.forms import (
     AuthenticationForm,
@@ -6,10 +11,14 @@ from django.contrib.auth.forms import (
     SetPasswordForm,
     UserCreationForm,
 )
+from django.core.cache import cache
+
 from apps.exams.models import Category
 from apps.core.exam_targets import ExamTrack
 from .models import User
 
+
+logger = logging.getLogger(__name__)
 
 STUDENT_TARGET_CHOICES = [("", "Select your exam"), ("JEE", "JEE (Main and Advanced)"), ("NEET", "NEET")]
 
@@ -55,6 +64,66 @@ class BootstrapFormMixin:
             else:
                 existing_class = field.widget.attrs.get("class", "")
                 field.widget.attrs["class"] = f"form-control {existing_class}".strip()
+
+
+class PasswordResetRequestForm(BootstrapFormMixin, PasswordResetForm):
+    """Reset mail that is branded, host-safe and rate limited.
+
+    Django writes the reset link from the request's Host header. This form
+    prefers the configured PUBLIC_BASE_URL instead, so a spoofed Host cannot
+    redirect a reset link, and it stops the same inbox being mailed repeatedly.
+    """
+
+    RESET_COOLDOWN_SECONDS = 60
+    RESET_DAILY_PER_ADDRESS = 5
+
+    def _throttle_key(self, email, suffix):
+        digest = hashlib.sha256((email or "").strip().lower().encode()).hexdigest()[:32]
+        return f"password-reset:{suffix}:{digest}"
+
+    def clean(self):
+        data = super().clean()
+        email = (data.get("email") or "").strip()
+        if email:
+            if cache.get(self._throttle_key(email, "cooldown")):
+                self.add_error("email",
+                    "A reset link was requested moments ago. Please wait a minute before trying again.")
+            elif (cache.get(self._throttle_key(email, "daily"), 0) or 0) >= self.RESET_DAILY_PER_ADDRESS:
+                self.add_error("email",
+                    "Too many reset requests for this address today. Please contact support.")
+        return data
+
+    def save(self, *args, **kwargs):
+        email = self.cleaned_data["email"]
+        cache.set(self._throttle_key(email, "cooldown"), 1, self.RESET_COOLDOWN_SECONDS)
+        key = self._throttle_key(email, "daily")
+        try:
+            cache.add(key, 0, 60 * 60 * 24)
+            cache.incr(key)
+        except ValueError:
+            cache.set(key, 1, 60 * 60 * 24)
+        return super().save(*args, **kwargs)
+
+    def send_mail(self, subject_template_name, email_template_name, context,
+                  from_email, to_email, html_email_template_name=None):
+        """Brand the message, then let the configured public origin win."""
+        from .verification import daily_quota_remaining, record_sent_message
+        remaining = daily_quota_remaining()
+        if remaining is not None and remaining <= 0:
+            logger.warning("Daily email budget is exhausted; a password reset mail was not sent.")
+            return
+        context = dict(context)
+        context["platform_name"] = getattr(settings, "PLATFORM_NAME", "PARIKSHARA")
+        context["support_email"] = getattr(settings, "PLATFORM_SUPPORT_EMAIL", "")
+        base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
+        parts = urlsplit(base) if base else None
+        if parts and parts.scheme in ("http", "https") and parts.hostname:
+            context["protocol"] = parts.scheme
+            context["domain"] = parts.netloc
+        super().send_mail(subject_template_name, email_template_name, context,
+                          from_email, to_email, html_email_template_name)
+        if remaining is not None:
+            record_sent_message()
 
 
 class UserLoginForm(BootstrapFormMixin, AuthenticationForm):

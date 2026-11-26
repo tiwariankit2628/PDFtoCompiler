@@ -14,7 +14,13 @@ from django.urls import reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.generic import View
 
-from .forms import PublicRegistrationForm, StudentRegistrationForm, UserLoginForm, UserProfileForm
+from .forms import (
+    PasswordResetRequestForm,
+    PublicRegistrationForm,
+    StudentRegistrationForm,
+    UserLoginForm,
+    UserProfileForm,
+)
 from .models import User
 
 
@@ -224,6 +230,7 @@ def verify_email_view(request, token):
 
 # Password Reset Views with custom templates
 class CustomPasswordResetView(PasswordResetView):
+    form_class = PasswordResetRequestForm
     template_name = "accounts/password_reset.html"
     email_template_name = "accounts/emails/password_reset_email.html"
     subject_template_name = "accounts/emails/password_reset_subject.txt"

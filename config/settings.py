@@ -301,6 +301,8 @@ EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
 # Never build verification links from an untrusted request Host header.
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
 EMAIL_VERIFICATION_MAX_AGE = 24 * 60 * 60
+# Password reset links are single use and expire sooner than Django's 3-day default.
+PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", str(24 * 60 * 60)))
 # Gmail allows roughly 500 recipients per rolling day on a free account (about
 # 100 per message through SMTP). A local counter stops the app from burning the
 # provider quota and silently blocking every later registration. 0 disables it.
