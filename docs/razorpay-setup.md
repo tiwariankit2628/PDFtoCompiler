@@ -138,6 +138,31 @@ missed while the server was down, reconcile:
 
 Both commands re-read the payment from Razorpay and never invent a capture.
 
+## 5a. "Razorpay shows Captured, but the student got no credit"
+
+That happens when the checkout window is closed before the browser sends its
+confirmation. The dashboard is the truth; the site still needs to verify it.
+
+```powershell
+.\venv\Scripts\python.exe manage.py pack_checkouts
+```
+
+Every recent checkout is listed with its local status and provider order. If one
+stays **Created** while the dashboard shows a **Captured** payment, finish it from
+the server - the payment is re-read from Razorpay and must pass the same order,
+amount, currency, capture and refund checks as a normal callback:
+
+```powershell
+.\venv\Scripts\python.exe manage.py recover_pack_payment <reference> pay_XXXXXXXXXXXX
+```
+
+Add `--dry-run` to see whether it would grant, and `recover_pack_payment` refuses
+to grant twice. This is a recovery tool, not a licence to skip verification: a
+payment for a different order, amount or currency is rejected.
+
+The permanent fix for this class of problem is the webhook in step 3: it records
+the capture even when the student's browser never comes back.
+
 ## 6. Going live — a decision, not a switch
 
 Before real money, all of this must be true. Until then the live key is rejected
