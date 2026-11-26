@@ -1,5 +1,9 @@
 # Taking PARIKSHARA live
 
+> Running your own Linux box (₹450-800/month, free DuckDNS subdomain, one-command
+> releases and rollback)? Use [server-setup.md](server-setup.md) instead of this
+> page, then keep [release-process.md](release-process.md) open for updates.
+
 This is the shortest honest path from "runs on my laptop" to "a student can open
 a link on their phone". Check each step; the last one is machine-checked.
 

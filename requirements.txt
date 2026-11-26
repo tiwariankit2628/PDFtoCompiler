@@ -21,3 +21,8 @@ cryptography>=44,<47
 # Optional: pure-Python, offline QR codes for classroom join links. The app
 # degrades gracefully (Copy Code / Copy Link) when this is not installed.
 segno>=1.6.0
+
+# Production WSGI server (systemd unit in deploy/systemd).
+gunicorn>=23,<24
+# Optional error reporting; active only when SENTRY_DSN is set.
+sentry-sdk[django]>=2.19,<3

@@ -372,3 +372,27 @@ AI_ANSWER_THINKING_LEVEL = os.environ.get("AI_ANSWER_THINKING_LEVEL", "").strip(
 # Optional operator-maintained estimates; blank means cost is unknown, not free.
 AI_INPUT_USD_PER_MILLION = os.environ.get("AI_INPUT_USD_PER_MILLION", "")
 AI_OUTPUT_USD_PER_MILLION = os.environ.get("AI_OUTPUT_USD_PER_MILLION", "")
+
+# ------------------------------------------------------------------------------
+# OPTIONAL ERROR REPORTING
+# ------------------------------------------------------------------------------
+# With no SENTRY_DSN nothing is imported and nothing leaves the server. Personal
+# data (emails, IPs) is deliberately not attached to events.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "").strip()
+SENTRY_ENVIRONMENT = os.environ.get("SENTRY_ENVIRONMENT", "production").strip() or "production"
+RELEASE_VERSION = os.environ.get("RELEASE_VERSION", "").strip()
+if SENTRY_DSN:
+    try:
+        import sentry_sdk
+        from sentry_sdk.integrations.django import DjangoIntegration
+    except ImportError:  # optional dependency, never break startup over it
+        pass
+    else:
+        sentry_sdk.init(
+            dsn=SENTRY_DSN,
+            integrations=[DjangoIntegration()],
+            environment=SENTRY_ENVIRONMENT,
+            release=RELEASE_VERSION or None,
+            traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.05")),
+            send_default_pii=False,
+        )

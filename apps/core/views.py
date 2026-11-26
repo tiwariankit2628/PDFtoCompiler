@@ -230,3 +230,23 @@ class StudentDashboardView(StudentRequiredMixin, TemplateView):
         context["categories"] = Category.objects.filter(is_active=True, pk__in=available.values("category_id")).order_by("display_order")
 
         return context
+
+
+class HealthCheckView(View):
+    """Tiny unauthenticated probe for uptime monitors and the deploy script.
+
+    It proves the process answers and the database round-trips, and nothing
+    else: no versions, no settings, no user data.
+    """
+
+    def get(self, request):
+        from django.db import connection
+        from django.http import JsonResponse
+
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT 1")
+                cursor.fetchone()
+        except Exception:
+            return JsonResponse({"status": "degraded", "database": "unavailable"}, status=503)
+        return JsonResponse({"status": "ok", "database": "ok"})
