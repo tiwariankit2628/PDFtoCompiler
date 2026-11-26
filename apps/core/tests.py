@@ -50,10 +50,10 @@ class CoreViewTests(TestCase):
 
     def test_about_discloses_test_only_payments_and_extraction_limits(self):
         response = self.client.get(reverse("core:about"))
-        self.assertContains(response, "Razorpay · test mode only")
-        self.assertContains(response, "real payments are not yet available")
+        self.assertContains(response, "Payments are in verification mode right now")
+        self.assertContains(response, "real transactions are not yet enabled")
         self.assertContains(response, "unsent changes can be lost")
-        self.assertContains(response, "extraction can miss or misread content")
+        self.assertContains(response, "Extraction can miss or misread content")
         self.assertContains(response, "can themselves contain printed answers")
         self.assertNotContains(response, "recurring plans, coupons")
 
@@ -223,6 +223,23 @@ class HeaderFooterTests(TestCase):
             with self.subTest(term=term):
                 self.assertIn(term, body)
         self.assertIn("the first test of every series is free", body)
+
+    def test_about_page_does_not_disclose_the_implementation_stack(self):
+        body = self.client.get(reverse("core:about")).content.decode()
+        for term in (
+            "Technology Stack",
+            "Django",
+            "PostgreSQL",
+            "Bootstrap",
+            "PyMuPDF",
+            "Tesseract",
+            "Celery",
+            "Redis",
+            "Razorpay",
+        ):
+            self.assertNotIn(term, body)
+        self.assertIn("Core Design Principles", body)
+        self.assertIn("pariksharasupport@gmail.com", body)
 
     def test_header_has_a_single_filled_call_to_action(self):
         body = self.client.get(reverse("core:home")).content.decode()
