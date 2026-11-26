@@ -32,7 +32,11 @@ def mask(value):
 
 
 class Command(BaseCommand):
-    help = "Show how Razorpay checkout is configured (no network call, no secrets)."
+    help = "Show how Razorpay checkout is configured (no secrets printed)."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--check", action="store_true",
+                            help="Also ask Razorpay whether these keys are accepted (one read-only API call).")
 
     def handle(self, *args, **options):
         from apps.payments.gateway import gateway_ready
@@ -98,6 +102,9 @@ class Command(BaseCommand):
         if settings.DEBUG and mode == "test":
             out("Note: DEBUG is on, which is correct for local test checkout.")
 
+        if options["check"]:
+            self._api_check(out)
+
         if problems:
             out("Needs attention")
             for item in problems:
@@ -108,3 +115,19 @@ class Command(BaseCommand):
             out("Checkout is ready for test payments. Card 4111 1111 1111 1111,")
             out("any future expiry, CVV 123, OTP 1234 (Razorpay test mode).")
             out("Verify one real test payment end to end before any live launch.")
+
+    def _api_check(self, out):
+        from apps.payments.gateway import client, gateway_ready
+
+        out("")
+        if not gateway_ready():
+            out("API check skipped: the checkout gate is closed, so no call was made.")
+            return
+        try:
+            orders = client().order.all({"count": 1}, timeout=10)
+        except Exception as error:  # noqa: BLE001 - report the type only, never the message
+            out(f"API check failed ({type(error).__name__}). The key pair was rejected or")
+            out("the network blocked the call. Nothing was charged; fix the keys and retry.")
+            return
+        items = orders.get("items", []) if isinstance(orders, dict) else []
+        out(f"API check passed: Razorpay accepted these keys and returned {len(items)} recent order(s).")

@@ -9,15 +9,20 @@ are refused until the checklist at the bottom is genuinely complete.
 
 ## 1. Create the account and the test keys
 
-1. Sign up at <https://dashboard.razorpay.com/signup> (email + phone).
-2. Stay in **Test Mode** (toggle at the top of the dashboard).
-3. **Account & Settings → API Keys → Generate Test Key.** You get a Key ID
-   (`rzp_test_...`) and a Key Secret that is shown **once**. Copy both.
-4. **Account & Settings → Webhooks → Add New Webhook.** URL, secret and events
-   are in step 3 below.
+1. Sign up at <https://dashboard.razorpay.com/signup> (email + phone, no KYC).
+2. At the top of the dashboard switch the toggle to **Test Mode**. Test keys
+   only exist in this mode.
+3. Left sidebar: **Account & Settings → API Keys → Generate Test Key**.
+   - **Key ID** looks like `rzp_test_XXXXXXXXXXXXXXXX`
+   - **Key Secret** is shown **once**, behind a "reveal/copy" button. Copy it now;
+     if it is lost, generate a new key pair instead of guessing.
+   - Ignore the "Key Id"/"Key Secret" fields under Live Mode - this build refuses them.
+4. Webhook: **Account & Settings → Webhooks → Add New Webhook**. URL, secret and
+   events are in step 3 below. You can skip this while testing on localhost and
+   add it when the site has a public HTTPS origin.
 
 KYC (PAN, bank account, business proof) is required only for live payments, not
-for test mode.
+for test mode. Test keys work immediately after signup.
 
 ## 2. Put the keys in `.env`
 
@@ -39,6 +44,14 @@ Then restart the server and check:
 You want `key mode: test`, `key secret: set`, `webhook secret: set`,
 `checkout gate: open`. The command also prints the exact webhook URL for your
 installation and lists the products on sale.
+
+Add `--check` to ask Razorpay whether the key pair is actually accepted. It makes
+one read-only API call, prints only the exception *type* on failure, and never
+echoes a secret:
+
+```powershell
+.\venv\Scripts\python.exe manage.py razorpay_status --check
+```
 
 ## 3. Register the webhook
 

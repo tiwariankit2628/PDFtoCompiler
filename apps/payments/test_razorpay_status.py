@@ -1,6 +1,8 @@
 """The Razorpay report must be honest, useful and free of secrets."""
 from io import StringIO
 
+from unittest.mock import MagicMock, patch
+
 from django.core.management import call_command
 from django.test import SimpleTestCase, override_settings
 
@@ -69,3 +71,39 @@ class RazorpayStatusTests(SimpleTestCase):
         # the value itself must never be echoed
         self.assertNotIn("placeholder-value", output)
         self.assertNotIn("changeme", output)
+
+
+class RazorpayApiCheckTests(SimpleTestCase):
+    @override_settings(RAZORPAY_KEY_ID=TEST_KEY, RAZORPAY_KEY_SECRET=TEST_SECRET,
+                       RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET,
+                       ALLOW_TEST_PAYMENT_CREDITS=True, DEBUG=False)
+    def test_a_good_key_pair_is_reported_without_leaking_anything(self):
+        fake = MagicMock()
+        fake.order.all.return_value = {"items": [{"id": "order_1"}]}
+        with patch("apps.payments.gateway.client", return_value=fake):
+            out = StringIO()
+            call_command("razorpay_status", check=True, stdout=out)
+        body = out.getvalue()
+        self.assertIn("API check passed", body)
+        self.assertNotIn(TEST_SECRET, body)
+
+    @override_settings(RAZORPAY_KEY_ID=TEST_KEY, RAZORPAY_KEY_SECRET=TEST_SECRET,
+                       RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET,
+                       ALLOW_TEST_PAYMENT_CREDITS=True, DEBUG=False)
+    def test_a_rejected_key_pair_is_reported_as_a_type_only(self):
+        fake = MagicMock()
+        fake.order.all.side_effect = RuntimeError(f"bad key {TEST_SECRET}")
+        with patch("apps.payments.gateway.client", return_value=fake):
+            out = StringIO()
+            call_command("razorpay_status", check=True, stdout=out)
+        body = out.getvalue()
+        self.assertIn("API check failed (RuntimeError)", body)
+        self.assertNotIn(TEST_SECRET, body)
+
+    @override_settings(RAZORPAY_KEY_ID="", RAZORPAY_KEY_SECRET="", ALLOW_TEST_PAYMENT_CREDITS=False)
+    def test_the_check_is_skipped_while_the_gate_is_closed(self):
+        with patch("apps.payments.gateway.client") as client:
+            out = StringIO()
+            call_command("razorpay_status", check=True, stdout=out)
+        client.assert_not_called()
+        self.assertIn("API check skipped", out.getvalue())
