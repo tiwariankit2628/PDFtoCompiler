@@ -93,6 +93,15 @@ def ensure_key(env_path: Path) -> None:
     os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
 
 
+def confirm(question: str) -> bool:
+    """Ask for a yes/no answer; anything but y/yes means no."""
+    try:
+        answer = input(question).strip().lower()
+    except EOFError:
+        return False
+    return answer in ("y", "yes")
+
+
 def eligible_usernames() -> list[str]:
     from apps.accounts.models import User
     from apps.core.founder_security import founder_role_eligible
@@ -107,6 +116,8 @@ def main() -> int:
     parser.add_argument("--env", default=str(DEFAULT_ENV), help="path to .env")
     parser.add_argument("--no-verify", action="store_true", help="skip the live code check")
     parser.add_argument("--no-qr-file", action="store_true", help="do not save a QR image")
+    parser.add_argument("--replace", action="store_true",
+                        help="replace an authenticator that is already linked (new phone, lost app)")
     args = parser.parse_args()
 
     env_path = Path(args.env)
@@ -160,11 +171,18 @@ def main() -> int:
     from apps.accounts.models import User
 
     if FounderAccess.objects.filter(user=User.objects.get(username=username), is_enabled=True).exists():
-        print(f"'{username}' already has an authenticator linked.")
-        print("To replace it (new phone or lost app), run these two commands:")
-        print(f"  .\\venv\\Scripts\\python.exe manage.py founder_access revoke --username {username} --confirm")
-        print(f"  .\\venv\\Scripts\\python.exe manage.py founder_access grant --username {username} --confirm --verify")
-        return 2
+        print(f"'{username}' already has an authenticator linked. Its secret is not shown again.")
+        replace = args.replace or confirm(
+            "Replace it with a new authenticator now? The old app entry stops working. [y/N] ")
+        if not replace:
+            print("Nothing was changed. To replace it later, run this again with --replace.")
+            return 2
+        try:
+            call_command("founder_access", "revoke", username=username, confirm=True)
+            print(f"Old authenticator unlinked for '{username}'. Creating a new one...\n")
+        except CommandError as error:
+            print(f"Could not unlink the old authenticator: {error}")
+            return 1
 
     kwargs = {"username": username, "confirm": True}
     if not args.no_verify:
