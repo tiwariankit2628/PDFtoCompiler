@@ -51,7 +51,10 @@ if "testforge" in PLATFORM_NAME.lower():
     # PARIKSHARA now, so the old label is ignored instead of shipping again.
     PLATFORM_NAME = "PARIKSHARA"
 PLATFORM_TAGLINE = os.environ.get("PLATFORM_TAGLINE", "Mock tests for JEE & NEET")
-PLATFORM_SUPPORT_EMAIL = os.environ.get("PLATFORM_SUPPORT_EMAIL", "pariksharasupport@gmail.com")
+PLATFORM_SUPPORT_EMAIL = os.environ.get(
+    "PLATFORM_SUPPORT_EMAIL", "pariksharasupport@gmail.com")
+if "testforge" in PLATFORM_SUPPORT_EMAIL.lower() or "testforge" in PLATFORM_NAME.lower():
+    PLATFORM_SUPPORT_EMAIL = "pariksharasupport@gmail.com"
 
 # ------------------------------------------------------------------------------
 # APPLICATION DEFINITION

@@ -272,3 +272,118 @@
   .site-footer .footer-cta__actions { width: 100%; }
   .brand-strip__inner { gap: .5rem; }
 }
+
+/* ================================================================= motion ==
+   Entrance + reveal. Without JavaScript (or with reduced motion) nothing is
+   hidden: these rules only take effect under html.has-motion / body.is-ready.
+   ========================================================================= */
+@media (prefers-reduced-motion: no-preference) {
+  html.has-motion .landing-hero .hero-copy > *,
+  html.has-motion .landing-hero .hero-art,
+  html.has-motion .landing-hero .hero-edge {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: pk-rise .62s cubic-bezier(.22, .7, .28, 1) forwards;
+  }
+  html.has-motion .landing-hero .hero-copy > *:nth-child(1) { animation-delay: .04s; }
+  html.has-motion .landing-hero .hero-copy > *:nth-child(2) { animation-delay: .1s; }
+  html.has-motion .landing-hero .hero-copy > *:nth-child(3) { animation-delay: .17s; }
+  html.has-motion .landing-hero .hero-copy > *:nth-child(4) { animation-delay: .24s; }
+  html.has-motion .landing-hero .hero-copy > *:nth-child(5) { animation-delay: .31s; }
+  html.has-motion .landing-hero .hero-art { animation-delay: .16s; transform: translateY(18px) scale(.985); }
+  html.has-motion .landing-hero .hero-edge { animation-delay: .42s; }
+}
+
+@keyframes pk-rise {
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition: opacity .55s ease, transform .55s cubic-bezier(.22, .7, .28, 1);
+    will-change: opacity, transform;
+  }
+  .reveal--in { opacity: 1; transform: none; }
+}
+
+/* ------------------------------------------------------------ nav state --- */
+.navbar-cbt { transition: box-shadow .25s ease, padding .25s ease, background-color .25s ease; }
+.navbar-cbt.is-scrolled {
+  padding: .45rem 0;
+  box-shadow: 0 14px 34px -26px rgba(24, 30, 25, .85);
+  background: rgba(250, 246, 238, .95);
+  -webkit-backdrop-filter: saturate(150%) blur(14px);
+  backdrop-filter: saturate(150%) blur(14px);
+}
+.navbar-cbt .nav-link { position: relative; transition: color .18s ease; }
+.navbar-cbt .nav-link::after {
+  content: "";
+  position: absolute;
+  left: .15rem; right: 100%; bottom: .28rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--coral);
+  transition: right .22s ease;
+}
+.navbar-cbt .nav-link:hover { color: var(--coral-strong); }
+.navbar-cbt .nav-link:hover::after,
+.navbar-cbt .nav-link.is-current::after { right: .15rem; }
+.navbar-cbt .nav-link.is-current { color: var(--ink); font-weight: 700; }
+
+/* ------------------------------------------------------- button lustre --- */
+.btn-cbt-primary, .button-primary { position: relative; overflow: hidden; }
+.btn-cbt-primary::after, .button-primary::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -60%;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .35), transparent);
+  transform: skewX(-18deg);
+  opacity: 0;
+  transition: opacity .2s ease;
+}
+.btn-cbt-primary:hover::after, .button-primary:hover::after {
+  opacity: 1;
+  animation: pk-shine .75s ease;
+}
+@keyframes pk-shine {
+  from { left: -60%; }
+  to { left: 130%; }
+}
+
+/* ------------------------------------------------------------ footer ----- */
+.site-footer a { transition: color .18s ease, transform .18s ease; }
+.site-footer .footer-grid ul a { display: inline-flex; align-items: center; gap: .3rem; }
+.site-footer .footer-grid ul a:hover { transform: translateX(2px); }
+.site-footer .footer-grid ul a::before {
+  content: "";
+  width: 0;
+  height: 1px;
+  background: currentColor;
+  transition: width .2s ease;
+}
+.site-footer .footer-grid ul a:hover::before { width: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-cbt-primary:hover::after, .button-primary:hover::after { animation: none; opacity: 0; }
+  .navbar-cbt .nav-link::after { transition: none; }
+}
+
+.brand-strip__pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7ef0b2;
+  box-shadow: 0 0 0 0 rgba(126, 240, 178, .55);
+  animation: pk-live 2.4s ease-out infinite;
+}
+@keyframes pk-live {
+  0% { box-shadow: 0 0 0 0 rgba(126, 240, 178, .55); }
+  70% { box-shadow: 0 0 0 7px rgba(126, 240, 178, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(126, 240, 178, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .brand-strip__pulse { animation: none; }
+}

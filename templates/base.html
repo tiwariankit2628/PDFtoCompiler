@@ -22,7 +22,7 @@
     <a class="skip-link" href="#main-content">Skip to content</a>
     <div class="brand-strip">
         <div class="container brand-strip__inner">
-            <span class="brand-strip__tag"><i class="bi bi-stars" aria-hidden="true"></i> NEW</span>
+            <span class="brand-strip__tag"><span class="brand-strip__pulse" aria-hidden="true"></span> LIVE</span>
             <p>JEE &amp; NEET mock series are open — <strong>the first test of every series is free</strong>.</p>
             <a class="brand-strip__link" href="{% url 'accounts:register' %}?role=STUDENT">Start free <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
         </div>
@@ -46,7 +46,7 @@
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-student">For students</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-teacher">For teachers</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#pricing">Pricing</a></li>
-                    <li class="nav-item"><a class="nav-link" href="{% url 'core:contact' %}">Contact</a></li>
+                    <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'contact' %} is-current{% endif %}" href="{% url 'core:contact' %}">Contact</a></li>
                 </ul>
                 <div class="navbar-actions d-flex align-items-center gap-2">
                     {% if user.is_authenticated %}
@@ -139,6 +139,7 @@
     </footer>
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
     <script src="{% static 'js/main.js' %}"></script>
+    <script defer src="{% static 'js/brand-motion.js' %}"></script>
     <script defer src="{% static 'js/upload-progress.js' %}"></script>
     {% block extra_js %}{% endblock %}
 </body>

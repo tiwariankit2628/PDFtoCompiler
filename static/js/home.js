@@ -44,7 +44,7 @@
       const schedule = () => {
         window.clearTimeout(timer);
         if (!pausedByUser && !hovered && !focused && !document.hidden && slides.length > 1) {
-          timer = window.setTimeout(() => { show(current + 1); schedule(); }, 6500);
+          timer = window.setTimeout(() => { show(current + 1); schedule(); }, 3800);
         }
       };
       const move = (index) => { show(index, true); schedule(); };
