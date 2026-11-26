@@ -64,6 +64,9 @@ class Command(BaseCommand):
         out(f"  DEBUG             : {settings.DEBUG}")
         out("")
 
+        if options["check"]:
+            self._api_check(out)
+
         base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
         parts = urlsplit(base) if base else None
         if parts and parts.scheme in ("http", "https") and parts.hostname:
@@ -71,6 +74,10 @@ class Command(BaseCommand):
             out(f"  URL    : {base}{reverse('payments:webhook')}")
             out(f"  secret : the same value as RAZORPAY_WEBHOOK_SECRET")
             out("  events : " + ", ".join(WEBHOOK_EVENTS))
+            if parts.scheme != "https" or parts.hostname in ("localhost", "127.0.0.1", "0.0.0.0", "::1"):
+                out("  note   : this origin is local-only, so Razorpay cannot call it.")
+                out("           Finish the local test first; set PUBLIC_BASE_URL to the public")
+                out("           HTTPS origin (tunnel or domain) before registering the webhook.")
         else:
             out("PUBLIC_BASE_URL is empty, so no webhook URL can be shown. Set the")
             out("public origin first (docs/deployment.md); Razorpay cannot reach localhost.")
@@ -102,9 +109,6 @@ class Command(BaseCommand):
         if settings.DEBUG and mode == "test":
             out("Note: DEBUG is on, which is correct for local test checkout.")
 
-        if options["check"]:
-            self._api_check(out)
-
         if problems:
             out("Needs attention")
             for item in problems:
@@ -119,7 +123,6 @@ class Command(BaseCommand):
     def _api_check(self, out):
         from apps.payments.gateway import client, gateway_ready
 
-        out("")
         if not gateway_ready():
             out("API check skipped: the checkout gate is closed, so no call was made.")
             return

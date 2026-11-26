@@ -29,6 +29,7 @@ class RazorpayStatusTests(SimpleTestCase):
         self.assertIn("webhook gate      : open", output)
         self.assertIn("https://learn.example.test/payments/razorpay/webhook/", output)
         self.assertIn("payment.captured", output)
+        self.assertNotIn("local-only", output)
         self.assertIn("rzp_test", output)
         self.assertNotIn(TEST_SECRET, output)
         self.assertNotIn(WEBHOOK_SECRET, output)
@@ -107,3 +108,15 @@ class RazorpayApiCheckTests(SimpleTestCase):
             call_command("razorpay_status", check=True, stdout=out)
         client.assert_not_called()
         self.assertIn("API check skipped", out.getvalue())
+
+
+class RazorpayStatusLocalOriginTests(SimpleTestCase):
+    @override_settings(RAZORPAY_KEY_ID=TEST_KEY, RAZORPAY_KEY_SECRET=TEST_SECRET,
+                       RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET,
+                       ALLOW_TEST_PAYMENT_CREDITS=True,
+                       PUBLIC_BASE_URL="http://127.0.0.1:8000", DEBUG=True)
+    def test_a_local_origin_is_flagged_as_unusable_by_razorpay(self):
+        output = run()
+        self.assertIn("http://127.0.0.1:8000/payments/razorpay/webhook/", output)
+        self.assertIn("local-only", output)
+        self.assertIn("Finish the local test first", output)
