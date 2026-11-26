@@ -305,7 +305,7 @@ EMAIL_VERIFICATION_MAX_AGE = 24 * 60 * 60
 # 100 per message through SMTP). A local counter stops the app from burning the
 # provider quota and silently blocking every later registration. 0 disables it.
 EMAIL_DAILY_LIMIT = int(os.environ.get("EMAIL_DAILY_LIMIT", "0") or 0)
-EMAIL_VERIFICATION_RESEND_SECONDS = 60
+EMAIL_VERIFICATION_RESEND_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_RESEND_SECONDS", "60"))
 
 # Google Sign-In is separate from Gmail sending. Enable only after creating a
 # Google OAuth web client and privately configuring its credentials and the
