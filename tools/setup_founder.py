@@ -126,18 +126,37 @@ def main() -> int:
         print("and a verified email address. Create or fix that account first, then run this again.")
         return 1
 
-    username = args.username
+    from apps.core.models import FounderAccess
+
+    linked = set(
+        FounderAccess.objects.filter(is_enabled=True).values_list("user__username", flat=True)
+    )
+
+    username = (args.username or "").strip()
     if not username:
-        print("Accounts that can be enrolled:")
-        for name in candidates:
-            print(f"  - {name}")
-        username = input("Type the exact username to enroll: ").strip()
+        if len(candidates) == 1:
+            username = candidates[0]
+            print(f"Only one eligible account found, enrolling '{username}'.")
+        else:
+            print("Accounts that can be enrolled:")
+            for name in candidates:
+                state = "already linked to an authenticator" if name in linked else "no authenticator yet"
+                print(f"  - {name}  ({state})")
+            print("\nType the username you actually sign in with - usually the one marked")
+            print("'no authenticator yet'.")
+            for attempt in range(3):
+                username = input("Exact username to enroll: ").strip()
+                if username in candidates:
+                    break
+                print(f"  '{username}' is not in the list. Try again.")
+            else:
+                print(f"Nothing was enrolled. Eligible accounts: {', '.join(candidates)}")
+                return 1
     if username not in candidates:
         print(f"'{username}' is not an eligible account. Choose one of: {', '.join(candidates)}")
         return 1
 
     # Already enrolled? Explain the one safe way to move to a new phone.
-    from apps.core.models import FounderAccess
     from apps.accounts.models import User
 
     if FounderAccess.objects.filter(user=User.objects.get(username=username), is_enabled=True).exists():
