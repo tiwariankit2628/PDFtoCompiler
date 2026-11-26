@@ -93,6 +93,12 @@ students pay.
    - Card `4111 1111 1111 1111`, any future expiry, CVV `123`, OTP `1234`
    - or UPI id `success@razorpay`
    - failure card: `4000 0000 0000 0002`
+
+   The test card sometimes stops on **"Securely saving your card"**, which is
+   Razorpay's card-on-file (tokenisation) step. That OTP goes to the **real phone
+   registered on the Razorpay account**, not to a test inbox, so `1234` fails
+   there. Press **Skip OTP** and continue - the payment still completes. To avoid
+   the screen entirely, use UPI id `success@razorpay` instead of a card.
 4. On success the credit appears on the account, and a `PackPayment` row plus an
    audit entry are written.
 5. Open the dashboard → Payments: the payment is captured and its `order_id`
