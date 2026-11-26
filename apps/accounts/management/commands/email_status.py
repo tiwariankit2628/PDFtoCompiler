@@ -29,6 +29,8 @@ class Command(BaseCommand):
             f" (password {'set' if settings.EMAIL_HOST_PASSWORD else 'missing'})")
         out(f"  PUBLIC_BASE_URL  : {base or '(empty)'}")
         out(f"  resend cooldown  : {settings.EMAIL_VERIFICATION_RESEND_SECONDS}s")
+        budget = int(getattr(settings, "EMAIL_DAILY_LIMIT", 0) or 0)
+        out(f"  daily budget     : {budget if budget > 0 else 'no local limit'}")
         out(f"  link lifetime    : {settings.EMAIL_VERIFICATION_MAX_AGE // 3600}h")
         out("")
 

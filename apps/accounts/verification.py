@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 
 from django.conf import settings
 from django.core import signing
+from django.core.cache import cache
 from django.core.mail import send_mail
 from django.db import OperationalError, connection, transaction
 from django.urls import reverse
@@ -43,6 +44,31 @@ def base_url():
         return ""
 
 
+def daily_quota_key():
+    return "verification-email-count:" + timezone.now().date().isoformat()
+
+
+def daily_quota_remaining():
+    """How many messages the configured provider budget still allows today."""
+    limit = int(getattr(settings, "EMAIL_DAILY_LIMIT", 0) or 0)
+    if limit <= 0:
+        return None
+    used = cache.get(daily_quota_key(), 0) or 0
+    return max(0, limit - used)
+
+
+def record_sent_message():
+    limit = int(getattr(settings, "EMAIL_DAILY_LIMIT", 0) or 0)
+    if limit <= 0:
+        return
+    key = daily_quota_key()
+    try:
+        cache.add(key, 0, 60 * 60 * 26)
+        cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, 60 * 60 * 26)
+
+
 def send_verification(user):
     base = base_url()
     if not base:
@@ -71,6 +97,10 @@ def send_verification(user):
             raise
         return "unavailable"
     url = base + reverse("accounts:verify_email", kwargs={"token": token})
+    remaining = daily_quota_remaining()
+    if remaining is not None and remaining <= 0:
+        logger.warning("Daily email budget is exhausted; the verification link was not sent.")
+        return "quota"
     try:
         count = send_mail(
             f"Verify your email for {settings.PLATFORM_NAME}",
@@ -80,6 +110,7 @@ def send_verification(user):
         )
         if count != 1:
             return "unavailable"
+        record_sent_message()
     except Exception:
         # Never log the URL, token, password or provider error details.
         logger.warning("Verification email could not be submitted to the configured backend.")
@@ -125,5 +156,7 @@ def status_message(request, status):
         messages.warning(request, "Development mode: the verification link was printed to the server console, not delivered by email.")
     elif status == "throttled":
         messages.warning(request, "Please wait a minute before requesting another verification email.")
+    elif status == "quota":
+        messages.error(request, "The daily verification email limit has been reached. Please contact support and try again tomorrow.")
     elif status == "unavailable":
         messages.error(request, "Verification email is not configured or could not be sent. Please contact the site administrator or retry later.")

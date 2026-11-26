@@ -24,6 +24,43 @@ Free alternatives if Gmail ever stops suiting you:
 Google Sign-In is not a mail service: it only confirms addresses hosted at
 Google. Password registrations on other domains still need the email link.
 
+## Who receives it
+
+Yes — the link goes to **any valid address** the student registers with:
+`@gmail.com`, `@yahoo.com`, `@outlook.com`, a school or college domain,
+anything. The app never asks the operator for a recipient; it mails the address
+on the account, one message per registration or resend.
+
+Two practical limits come from Gmail itself, not from this project:
+
+| Limit | Free Gmail | Notes |
+| --- | --- | --- |
+| Recipients per rolling 24h | about **500** | Counts addresses, not messages |
+| Recipients per message through SMTP | about **100** | This app always sends to one address |
+| What may be sent | transactional mail such as verification | No marketing, newsletters or cold lists |
+
+When the ceiling is crossed, Gmail blocks outbound mail for up to 24 hours —
+registration would then fail silently for everyone. To keep that from becoming
+an outage, set a local budget slightly below the provider limit:
+
+```text
+EMAIL_DAILY_LIMIT=450
+```
+
+Once the budget is used, the verification page says the limit is reached instead
+of promising a mail that will never leave; `python manage.py email_status` shows
+the budget in force. The count resets daily and is kept in the cache.
+
+Reputation rules that matter for a small project:
+
+- Send only transactional verification mail from this address. Gmail's terms
+  forbid using it for bulk or marketing mail, and one report can cost the quota.
+- Typo'd addresses bounce. A few bounces are normal; a burst is not.
+- Institutional domains filter aggressively. A student who finds the message in
+  Spam should mark it "Not spam" once; that is the single most useful action.
+- Everything above stops being a concern when the project has its own domain
+  with SPF, DKIM and DMARC, or uses a transactional provider.
+
 ## One-time setup (about five minutes)
 
 1. Open the Google account that will send the mail.
