@@ -47,6 +47,18 @@ DEFAULT_FROM_EMAIL=<same dedicated Gmail address>
 PUBLIC_BASE_URL=https://<your-verified-site-origin>
 ```
 
+Before sending anything, check the wiring with the read-only report; it prints the backend, sender, SMTP host and public origin, and names the exact problem when links cannot be built:
+
+```text
+python manage.py email_status
+```
+
+No message is sent by that command. After it reports no problem, send one real diagnostic to an inbox you control and confirm it arrives (also check Spam):
+
+```text
+python manage.py check_smtp_delivery you@gmail.com --confirm-send
+```
+
 Restart the web service after changing its environment. On that host, `python tools/provider_preflight.py` makes **anonymous** Gmail 587/465 and Razorpay HTTPS connectivity checks: it does not authenticate, send mail or create an order. It exits successfully only if at least one Gmail port and Razorpay respond; one service can still be investigated if the other fails. This sandbox's anonymous attempts failed at SMTP/TLS and HTTPS handshakes, before authentication. A different hosting provider may have different egress rules.
 
 To send exactly one diagnostic, configure SMTP as above and run on an isolated environment, substituting an inbox **you control** (not a mailing list):
