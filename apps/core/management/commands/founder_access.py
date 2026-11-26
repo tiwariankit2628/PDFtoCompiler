@@ -31,6 +31,8 @@ class Command(BaseCommand):
         )
         parser.add_argument("--no-ascii-qr", action="store_true",
                             help="Do not print the QR code in the terminal.")
+        parser.add_argument("--no-tips", action="store_true",
+                            help="Skip the closing hints when a wrapper script prints its own.")
 
     def handle(self, *args, **options):
         if not options["confirm"]:
@@ -80,7 +82,8 @@ class Command(BaseCommand):
 
         if secret:
             self._print_manual_setup(secret, options["username"], verify=options["verify"],
-                                     qr_path=options["qr"], ascii_qr=not options["no_ascii_qr"])
+                                     qr_path=options["qr"], ascii_qr=not options["no_ascii_qr"],
+                                     tips=not options["no_tips"])
         else:
             self.stdout.write(self.style.SUCCESS("Founder access revoked. Existing accounts and roles were not changed."))
 
@@ -119,7 +122,7 @@ class Command(BaseCommand):
             segno.make(uri, error="m").terminal(compact=True, out=stream)
             self.stdout.write("")
 
-    def _print_manual_setup(self, secret, username, *, verify=False, qr_path=None, ascii_qr=True):
+    def _print_manual_setup(self, secret, username, *, verify=False, qr_path=None, ascii_qr=True, tips=True):
         issuer = self._issuer()
         grouped = " ".join(secret[i:i + 4] for i in range(0, len(secret), 4))
         uri = self._setup_uri(secret, username)
@@ -146,8 +149,9 @@ class Command(BaseCommand):
         write("  the account password plus a fresh six-digit code. The role was not changed.")
 
         if not verify:
-            write("")
-            write("  Tip: run the same grant with --verify to confirm the seed before finishing.")
+            if tips:
+                write("")
+                write("  Tip: run the same grant with --verify to confirm the seed before finishing.")
             return
 
         if not sys.stdin or not sys.stdin.isatty():

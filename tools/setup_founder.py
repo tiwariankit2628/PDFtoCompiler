@@ -93,6 +93,40 @@ def ensure_key(env_path: Path) -> None:
     os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
 
 
+def check_code(username: str) -> bool:
+    """Read one live code and compare it with the seed stored for this account."""
+    if not sys.stdin or not sys.stdin.isatty():
+        print("  Skipped the code check (no interactive terminal).")
+        return False
+    print()
+    print("  Open the app entry for this account and type the 6 digits it shows.")
+    try:
+        code = input("  6-digit code (blank to skip): ").strip().replace(" ", "")
+    except EOFError:
+        return False
+    if not code:
+        print("  No code entered; enrollment is active but unconfirmed.")
+        return False
+
+    import pyotp
+    from apps.core.founder_security import decrypt_secret
+    from apps.core.models import FounderAccess
+
+    access = FounderAccess.objects.filter(user__username=username, is_enabled=True).first()
+    if not access:
+        print("  Could not read the stored seed; try opening /founder/ directly.")
+        return False
+    secret = decrypt_secret(access)
+    totp = pyotp.TOTP(secret, digits=6, interval=30)
+    if totp.verify(code, valid_window=1):
+        print("  Code accepted. The authenticator is set up correctly.")
+        return True
+    print("  That code does not match.")
+    print("  Check that the app shows 6 digits, a 30-second period, and that the phone")
+    print("  clock is set to automatic. Delete the entry and scan the QR again if needed.")
+    return False
+
+
 def confirm(question: str) -> bool:
     """Ask for a yes/no answer; anything but y/yes means no."""
     try:
@@ -184,9 +218,7 @@ def main() -> int:
             print(f"Could not unlink the old authenticator: {error}")
             return 1
 
-    kwargs = {"username": username, "confirm": True}
-    if not args.no_verify:
-        kwargs["verify"] = True
+    kwargs = {"username": username, "confirm": True, "no_tips": True}
     if not args.no_qr_file:
         kwargs["qr"] = str(QR_FILE)
 
@@ -196,13 +228,24 @@ def main() -> int:
         print(f"\nNothing was enrolled: {error}")
         return 1
 
+    confirmed = False
+    if not args.no_verify:
+        confirmed = check_code(username)
+
     print("\nNext:")
-    print("  1. Scan the QR code above (or the saved image) with Google Authenticator,")
-    print("     Authy or Microsoft Authenticator and keep the new 6-digit entry.")
-    print("  2. Sign in at /auth/login/ , then open /founder/ and enter the account")
-    print("     password plus a fresh code from that app.")
-    if not args.no_qr_file:
-        print(f"  3. Delete {QR_FILE.name} - it contains your setup secret.")
+    if confirmed:
+        print("  1. Sign in at /auth/login/ , then open /founder/ and enter the account")
+        print("     password plus a fresh code from the app you just linked.")
+        if not args.no_qr_file:
+            print(f"  2. Delete {QR_FILE.name} - it contains your setup secret.")
+    else:
+        print("  1. Scan the QR code above (or the saved image) with Google Authenticator,")
+        print("     Authy or Microsoft Authenticator and keep the new 6-digit entry.")
+        print("  2. Sign in at /auth/login/ , then open /founder/ and enter the account")
+        print("     password plus a fresh code from that app.")
+        if not args.no_qr_file:
+            print(f"  3. Delete {QR_FILE.name} - it contains your setup secret.")
+        print("\n  Not confirmed yet: run with --verify after scanning, or just try /founder/.")
     return 0
 
 

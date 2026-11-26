@@ -65,6 +65,12 @@ class FounderEnrollmentSetupTests(TestCase):
         self.assertIn("already enrolled", str(ctx.exception))
         self.assertIn("revoke", str(ctx.exception))
 
+    def test_no_tips_keeps_the_output_for_wrapper_scripts(self):
+        out = StringIO()
+        call_command("founder_access", "grant", username="localfounder", confirm=True,
+                     no_ascii_qr=True, no_tips=True, stdout=out)
+        self.assertNotIn("Tip: run the same grant", out.getvalue())
+
     def test_qr_image_is_written_for_scanning(self):
         with tempfile.TemporaryDirectory() as folder:
             target = Path(folder) / "founder-2fa.png"
