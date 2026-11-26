@@ -94,6 +94,8 @@ students pay.
    - or UPI id `success@razorpay`
    - failure card: `4000 0000 0000 0002`
 
+| `International cards are not supported` | `4111 1111 1111 1111` has a US BIN and the account has international payments off | use UPI `success@razorpay`, or the domestic Mastercard `5267 3181 8797 5449` |
+
    The test card sometimes stops on **"Securely saving your card"**, which is
    Razorpay's card-on-file (tokenisation) step. That OTP goes to the **real phone
    registered on the Razorpay account**, not to a test inbox, so `1234` fails
@@ -158,4 +160,5 @@ behaviour.
 | Webhook returns 400 | secret mismatch, or a proxy rewrote the body | copy the secret exactly; disable body rewrite |
 | Order created, payment captured, no credit | verification failed on amount/currency, or the user's account is unverified | read the audit log; the pack requires a verified account |
 | Credit given twice | should be impossible: webhook event ids and payments are idempotent | check `WebhookEvent` rows before assuming a bug |
+| Razorpay window goes blank, then "Payment could not be completed" | a failed attempt inside the same order; the window kept a dead frame | close it, then either Retry (the order lives ~15 minutes) or start a fresh checkout |
 | Live key pasted | refused by design | use test keys until the live checklist is done |
