@@ -66,6 +66,24 @@ class PasswordResetTests(TestCase):
         spent = self.client.get(confirm_path)
         self.assertFalse(spent.context["validlink"])
 
+    def test_every_reset_page_uses_the_branded_shell(self):
+        pages = {
+            "accounts:password_reset": None,
+            "accounts:password_reset_done": None,
+            "accounts:password_reset_complete": None,
+        }
+        for name in pages:
+            with self.subTest(page=name):
+                body = self.client.get(reverse(name)).content.decode()
+                self.assertIn("auth-shell", body)
+                self.assertIn("auth-aside--reset", body)
+                self.assertIn("PARIKSHARA", body)
+        # The confirmation page renders the shell even for a dead token.
+        invalid = self.client.get(reverse("accounts:password_reset_confirm",
+                                           kwargs={"uidb64": "MQ", "token": "bad-token"}))
+        self.assertContains(invalid, "auth-aside--reset")
+        self.assertContains(invalid, "expired")
+
     def test_a_second_request_is_throttled_for_a_minute(self):
         self.request_reset()
         second = self.request_reset()
