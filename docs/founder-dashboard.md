@@ -29,7 +29,29 @@ Only an existing active account with the stored `SUPER_ADMIN` role, a usable pas
    python manage.py founder_access grant --username EXACT_EXISTING_USERNAME --confirm
    ```
 
-   The command prints a new authenticator setup secret **once**. Treat the terminal output like a password: do not capture it in logs, screenshots or chat. Enter it manually into a time-based authenticator app (six digits, 30-second period). The server stores the seed encrypted with the separate Fernet key. The command refuses to overwrite an already enabled founder.
+   The command prints a complete **manual setup block once**: account name, issuer, the secret in
+   readable groups of four, and the exact TOTP parameters. Treat that terminal output like a
+   password: do not capture it in logs, screenshots or chat. The server stores the seed encrypted
+   with the separate Fernet key, and the command refuses to overwrite an already enabled founder.
+
+   In the phone app choose **"Enter a setup key"** (not "Scan QR code") and copy these values
+   exactly:
+
+   | Field in the app | Value |
+   | --- | --- |
+   | Account name | the exact username, e.g. `localfounder` |
+   | Issuer / key name | `PARIKSHARA` |
+   | Secret / setup key | the printed 32 characters, spaces removed |
+   | Key type | Time based (TOTP) |
+   | Digits | 6 |
+   | Period | 30 seconds |
+   | Algorithm | SHA1 |
+
+   The command also prints an `otpauth://` link for apps that accept a setup URI, and
+   `--verify` asks for one live code so a mistyped secret is caught immediately. If the code is
+   rejected, check the digits/period/algorithm, that the phone clock is automatic, and that the
+   secret was copied without spaces. If the app added the account with the wrong parameters,
+   delete it there, then revoke and grant again.
 3. Sign in normally at `/auth/login/`, open `/founder/`, then enter the account password and a fresh authenticator code. The successful founder session lasts at most 15 minutes. Accepted TOTP time steps cannot be reused across browsers; wait for the next code when unlocking again. Five unsuccessful checks lock founder verification for 15 minutes across workers. The lock is not a global login lockout. The server clock must be synchronized; one adjacent 30-second TOTP step is allowed for clock drift.
 4. Use **Lock** to close the founder session without changing the normal site login. Normal logout also closes it. These controls protect the founder pages only; they do **not** add 2FA to existing Django admin, the ordinary operations dashboard, or other services. Existing Django-superuser billing and role-management permissions remain as before and must be secured separately.
 

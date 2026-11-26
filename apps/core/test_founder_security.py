@@ -106,8 +106,11 @@ class FounderSecurityTests(TestCase):
         out = StringIO()
         call_command("founder_access", "grant", username=self.owner.username, confirm=True, stdout=out)
         access = FounderAccess.objects.get(user=self.owner)
-        lines = out.getvalue().splitlines()
-        secret = lines[1]
+        import re as _re
+        printed = out.getvalue()
+        match = _re.search(r"Secret key\s*:\s*([A-Z2-7 ]+)", printed)
+        self.assertIsNotNone(match, printed)
+        secret = _re.sub(r"\s+", "", match.group(1))
         self.assertEqual(len(secret), 32)
         self.assertNotIn(secret, access.encrypted_totp_secret)
         self.assertNotIn(secret, " ".join(AuditLog.objects.values_list("description", flat=True)))
