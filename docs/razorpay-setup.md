@@ -78,6 +78,13 @@ A wrong secret is not a silent failure: the endpoint checks the signature over
 the raw body and answers **400**, and it answers **503** when the webhook gate is
 closed.
 
+**A local test does not need the webhook.** When the Razorpay window closes, the
+browser posts the payment id, order id and signature to `/payments/packs/checkout/<ref>/verify/`,
+which verifies the signature and re-reads the payment from Razorpay before granting
+anything. The webhook matters for the cases the browser cannot cover: a closed tab,
+a refund issued from the dashboard, or a subscription charge. Add it before real
+students pay.
+
 ## 4. Test one payment end to end
 
 1. Sign in as a student who has used the free allowance.
