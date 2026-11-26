@@ -37,6 +37,37 @@ sudo adduser --disabled-password --gecos "" parikshara
 sudo usermod -aG www-data parikshara
 ```
 
+## 2a. Buying a domain (and what HTTPS actually is)
+
+A domain gives you the **name**; HTTPS comes from a **certificate** on the server.
+Nothing about buying a domain creates HTTPS by itself, and no registrar's paid
+"SSL certificate" is needed: Let's Encrypt (via `certbot` or Caddy) is free,
+trusted by every browser, and renews automatically.
+
+What a domain does buy you: a stable address for Razorpay KYC, SPF/DKIM email
+sender reputation, and a link students can trust.
+
+Practical buying notes:
+
+- Watch the **renewal** price, not the first-year teaser. GoDaddy-style offers of
+  EUR 4-5 for year one often renew at 3-5x that.
+- Cloudflare Registrar or Porkbun/Namecheap sell at close to cost; a `.in` is
+  usually cheaper than a `.com` for an Indian audience.
+- Decline the upsells: "SSL certificate", "website builder", "site lock".
+  You need only the registration (domain privacy is free at most registrars and
+  paid at some).
+- After buying, either point the domain's nameservers at Cloudflare (free plan:
+  CDN, WAF, DNS, hides the server IP) or add a plain `A` record to the VPS IP.
+- On the server, one command issues and renews the certificate:
+
+```bash
+sudo certbot --nginx -d parikshara.com -d www.parikshara.com
+sudo certbot renew --dry-run        # proves auto-renewal works
+```
+
+Then change three values in `shared/.env` and restart: `ALLOWED_HOSTS`,
+`CSRF_TRUSTED_ORIGINS`, `PUBLIC_BASE_URL`. No code change, no redeploy.
+
 ## 3. Free HTTPS name
 
 Create `yourname.duckdns.org` at <https://www.duckdns.org>, point it at the VPS
