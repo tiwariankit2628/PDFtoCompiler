@@ -98,6 +98,32 @@ The migration creates 16 empty slots for each track, **not 32 real tests**. An a
 
 The operator page shows readiness and allows one-way key release. Normal public question-bank, exam-edit, export and teacher views cannot be used to expose or alter a series snapshot. Students see only their own track and attempt-scoped assets; administrators and infrastructure operators remain trusted. Regularly back up private storage and check files, because losing a crop can make a slot unavailable. No automated check can guarantee a crop is free of printed answers or extraction mistakes.
 
+### "Published, priced, but students still cannot buy"
+
+A paid series is offered only when at least one **paid** slot passes every check,
+or - under the all-at-once policy - when every slot does. Ask the code instead of
+guessing:
+
+```powershell
+.\venv\Scripts\python.exe manage.py series_sale_status
+```
+
+The report lists each slot and the exact blocker, for example:
+
+- the test is still a draft, classroom-only or targeted at the other track;
+- its questions are ordinary question-bank copies instead of the exclusive
+  private snapshot created by the review/publish step (a public image URL cannot
+  be made private afterwards, so a sold series never reuses bank questions);
+- an answer key is not manually verified, or its type cannot be graded;
+- a private image file is missing from storage, or the question also belongs to
+  another test;
+- the publishing policy is all-at-once while the remaining slots are still empty.
+
+The same reasons are now printed on the founder series page. Publishing a test
+from the founder series workspace (PDF upload -> review -> publish) creates the
+private snapshot; attaching an exam any other way leaves the series unsellable
+by design.
+
 ## Expiry and failed extraction recovery
 
 For unattended finalization, run a supervised Celery worker **and** beat against shared persistent resources (`CELERY_ALWAYS_EAGER=False`); schedules cover private practice, classroom and series attempts every 30 seconds. Alternatively run `python manage.py expire_practice_attempts`, `python manage.py expire_classroom_attempts`, and `python manage.py expire_series_attempts` from cron. Requests also enforce the stored expiry; worker/broker failures can delay background scoring but do not extend the timer. Monitor lock contention and test PostgreSQL concurrency and hosting capacity before launch.

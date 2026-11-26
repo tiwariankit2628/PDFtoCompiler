@@ -23,6 +23,7 @@ from apps.core.exam_targets import ExamTarget, ExamTrack, track_for_target
 from apps.exams.models import Category, Exam, ExamAttempt, SeriesSlot, TestSeries
 from apps.exams.series import (series_content_complete, series_keys_confirmed,
                                series_on_sale, slot_content_ready, slot_is_free)
+from apps.exams.series_diagnostics import explain_series, slot_blockers
 from apps.payments.models import PackCheckout, PackPayment
 from apps.questions.classroom_forms import ClassroomPaperUploadForm, SeriesCreateForm
 from apps.questions import classroom_views
@@ -171,13 +172,16 @@ class FounderSeriesDetailView(FounderRequiredMixin, View):
         for slot in series.slots.select_related("series", "exam", "source_paper", "source_paper__uploaded_by"):
             content = slot_content_ready(slot) if slot.exam_id else False
             ready = bool(content and series_keys_confirmed(slot.exam))
-            rows.append({"slot": slot, "ready": ready, "own_source": bool(slot.source_paper_id and slot.source_paper.uploaded_by_id == request.user.pk)})
+            problems = slot_blockers(slot) if slot.exam_id else []
+            rows.append({"slot": slot, "ready": ready, "problems": problems,
+                         "own_source": bool(slot.source_paper_id and slot.source_paper.uploaded_by_id == request.user.pk)})
         purchases = PackPayment.objects.filter(status__in=CAPTURED, checkout__series=series)
         if series.legacy_product:
             purchases = PackPayment.objects.filter(Q(checkout__series=series) | Q(checkout__series__isnull=True, checkout__product=series.legacy_product), status__in=CAPTURED)
         return render(request, "founder/series_detail.html", context(series=series, rows=rows,
             assigned=sum(bool(r["slot"].exam_id) for r in rows), ready_count=sum(r["ready"] for r in rows),
             complete=series_content_complete(series), on_sale=series_on_sale(series),
+            sale_blockers=explain_series(series)["blockers"],
             attempts=ExamAttempt.objects.filter(exam__series_slot__series=series).count(),
             buyers=purchases.values("checkout__user_id").distinct().count()))
 
