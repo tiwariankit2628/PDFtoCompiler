@@ -100,6 +100,14 @@ students pay.
    there. Press **Skip OTP** and continue - the payment still completes. To avoid
    the screen entirely, use UPI id `success@razorpay` instead of a card.
 
+   The surest route in test mode is **Netbanking** or **Wallet**: pick any bank or
+   wallet and Razorpay shows its mock page with **Success** and **Failure**
+   buttons - no card, no OTP, no international-card check. Choose Success.
+
+   If the UPI tab shows only a QR code, the "Enter UPI ID" field is hidden at high
+   browser zoom: press `Ctrl + 0` (or `Ctrl + -`). Never scan that QR with a real
+   UPI app - test QR codes only work inside the test checkout.
+
    If Razorpay answers **"International cards are not supported"**, the `4111`
    test card has a US BIN and your account has international payments off. Use UPI
    `success@razorpay`, or the domestic Mastercard `5267 3181 8797 5449` (any future
