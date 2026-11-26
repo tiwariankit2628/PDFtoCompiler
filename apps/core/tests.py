@@ -224,6 +224,13 @@ class HeaderFooterTests(TestCase):
                 self.assertIn(term, body)
         self.assertIn("the first test of every series is free", body)
 
+    def test_header_has_a_single_filled_call_to_action(self):
+        body = self.client.get(reverse("core:home")).content.decode()
+        self.assertIn("pk-nav__links", body)
+        self.assertIn("pk-signin", body)
+        self.assertIn("pk-cta", body)
+        self.assertIn("pk-nav__actions", body)
+
     def test_footer_has_the_call_to_action_and_business_line(self):
         body = self.client.get(reverse("core:home")).content.decode()
         self.assertIn("footer-cta", body)

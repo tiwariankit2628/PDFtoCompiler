@@ -387,3 +387,165 @@
 @media (prefers-reduced-motion: reduce) {
   .brand-strip__pulse { animation: none; }
 }
+
+/* ===================================================== header, refined ====
+   A calmer, better-balanced bar: bigger mark, evenly spaced terms, a quiet
+   text sign-in and one filled call to action.
+   ======================================================================== */
+.navbar-cbt {
+  padding: .8rem 0;
+}
+.pk-nav { gap: 1.1rem; }
+
+/* brand -------------------------------------------------------------- */
+.pk-nav .navbar-brand {
+  gap: .8rem;
+  padding: .1rem 0;
+  margin-right: .4rem;
+}
+.pk-nav .brand-logo {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  border-radius: 13px;
+}
+.pk-nav .navbar-brand-name {
+  font-size: 1.06rem;
+  font-weight: 700;
+  letter-spacing: .145em;
+  line-height: 1;
+}
+.pk-nav .brand-caption {
+  margin-top: .35rem;
+  font-size: .455rem;
+  letter-spacing: .21em;
+  color: #909a90;
+}
+
+/* terms -------------------------------------------------------------- */
+.pk-nav__links {
+  align-items: center;
+  gap: clamp(.35rem, 1.5vw, 1.55rem);
+  margin: 0 auto;
+}
+.pk-nav__links .nav-link {
+  padding: .45rem .1rem;
+  font-size: .845rem;
+  font-weight: 600;
+  letter-spacing: .002em;
+  color: #5f6960;
+  white-space: nowrap;
+}
+.pk-nav__links .nav-link::after {
+  bottom: .12rem;
+  height: 2px;
+  border-radius: 2px;
+}
+.pk-nav__links .nav-link:hover { color: #1a201c; }
+.pk-nav__links .nav-link.is-current { color: #1a201c; font-weight: 700; }
+
+/* actions ------------------------------------------------------------ */
+.pk-nav__actions { gap: .5rem; margin-left: .6rem; }
+
+.pk-signin {
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 .85rem;
+  border-radius: 10px;
+  font-size: .845rem;
+  font-weight: 700;
+  color: #47504a;
+  text-decoration: none;
+  transition: color .18s ease, background-color .18s ease;
+}
+.pk-signin:hover { color: #1a201c; background: rgba(26, 32, 28, .05); }
+
+.pk-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  height: 40px;
+  padding: 0 1.05rem;
+  border-radius: 10px;
+  background: var(--coral);
+  color: #fff;
+  font-size: .845rem;
+  font-weight: 800;
+  text-decoration: none;
+  box-shadow: 0 12px 22px -14px rgba(226, 75, 35, .95);
+  transition: transform .18s ease, box-shadow .28s ease, background-color .18s ease;
+}
+.pk-cta:hover {
+  color: #fff;
+  background: #f0603a;
+  transform: translateY(-1px);
+  box-shadow: 0 16px 26px -14px rgba(226, 75, 35, 1);
+}
+.pk-cta i { font-size: .82rem; transition: transform .18s ease; }
+.pk-cta:hover i { transform: translate(2px, -2px); }
+
+.pk-account-toggle {
+  height: 40px;
+  padding: 0 .8rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: #29302b;
+  font-size: .845rem;
+  font-weight: 700;
+  box-shadow: 0 6px 16px -14px rgba(24, 30, 25, .9);
+}
+.pk-account-toggle:hover, .pk-account-toggle[aria-expanded="true"] {
+  border-color: #c9c0b1;
+  background: #fff;
+  color: #1a201c;
+}
+.pk-account-toggle .navbar-account-name { max-width: 9.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-role-badge {
+  font-size: .55rem;
+  font-weight: 800;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  padding: .14rem .38rem;
+  border-radius: 5px;
+  background: var(--coral-soft);
+  color: var(--coral-strong);
+}
+
+/* mobile ------------------------------------------------------------- */
+@media (max-width: 991.98px) {
+  .navbar-cbt { padding: .6rem 0; }
+  .pk-nav .brand-logo { width: 38px; height: 38px; flex-basis: 38px; border-radius: 11px; }
+  .pk-nav .navbar-brand-name { font-size: .97rem; letter-spacing: .12em; }
+  .pk-nav .brand-caption { font-size: .43rem; letter-spacing: .18em; }
+
+  .pk-nav__links {
+    margin: .7rem 0 0;
+    gap: 0;
+    align-items: stretch;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .pk-nav__links .nav-item + .nav-item { border-top: 1px dashed var(--line); }
+  .pk-nav__links .nav-link { padding: .68rem 0; font-size: .9rem; }
+  .pk-nav__links .nav-link::after { display: none; }
+
+  .pk-nav__actions {
+    margin: .85rem 0 .25rem;
+    gap: .5rem;
+    flex-wrap: wrap;
+  }
+  .pk-signin, .pk-cta { flex: 1 1 auto; justify-content: center; }
+  .pk-account-toggle { width: 100%; justify-content: center; }
+}
+
+@media (max-width: 575.98px) {
+  .pk-nav .navbar-brand-name { font-size: .9rem; }
+  .pk-nav .brand-caption { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pk-cta, .pk-cta i, .pk-signin { transition: none; }
+  .pk-cta:hover { transform: none; }
+}
