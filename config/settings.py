@@ -324,6 +324,14 @@ FOUNDER_TOTP_ENCRYPTION_KEY = os.environ.get("FOUNDER_TOTP_ENCRYPTION_KEY", "").
 # ------------------------------------------------------------------------------
 # SECURITY ENHANCEMENTS
 # ------------------------------------------------------------------------------
+# Razorpay's card and bank pages run in a popup that talks back to the checkout
+# window. Django sends Cross-Origin-Opener-Policy: same-origin by default, which
+# severs window.opener and leaves that popup stuck on about:blank. Keep the header
+# in production (no popup is opened there) and drop it on a local sandbox so a
+# test payment can actually finish.
+if DEBUG:
+    SECURE_CROSS_ORIGIN_OPENER_POLICY = None
+
 if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True
     SECURE_CONTENT_TYPE_NOSNIFF = True

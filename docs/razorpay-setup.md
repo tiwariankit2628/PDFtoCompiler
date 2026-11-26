@@ -173,4 +173,5 @@ behaviour.
 | Order created, payment captured, no credit | verification failed on amount/currency, or the user's account is unverified | read the audit log; the pack requires a verified account |
 | Credit given twice | should be impossible: webhook event ids and payments are idempotent | check `WebhookEvent` rows before assuming a bug |
 | Razorpay window goes blank, then "Payment could not be completed" | a failed attempt inside the same order; the window kept a dead frame | close it, then either Retry (the order lives ~15 minutes) or start a fresh checkout |
+| A blank `about:blank` window opens for **every** payment method | the card/bank page is a popup that Razorpay opens and then navigates; an extension, a popup blocker or `Cross-Origin-Opener-Policy` stops it | on a sandbox `DEBUG=True` already drops that header; still blank in Incognito means an extension/network block - allow popups for the site, disable the blocker, or check that `https://checkout.razorpay.com/v1/checkout.js` opens in a tab |
 | Live key pasted | refused by design | use test keys until the live checklist is done |
