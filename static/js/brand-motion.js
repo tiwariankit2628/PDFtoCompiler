@@ -62,11 +62,21 @@
   function initHeaderState() {
     var nav = document.querySelector(".navbar-cbt");
     if (!nav) return;
+    var frame = 0;
     var update = function () {
-      nav.classList.toggle("is-scrolled", window.scrollY > 12);
+      var y = window.scrollY;
+      nav.classList.toggle("is-scrolled", y > 12);
+      var span = document.documentElement.scrollHeight - window.innerHeight;
+      var share = span > 0 ? Math.min(1, Math.max(0, y / span)) : 0;
+      nav.style.setProperty("--pk-progress", share.toFixed(4));
+    };
+    var onScroll = function () {
+      if (frame) return;
+      frame = requestAnimationFrame(function () { frame = 0; update(); });
     };
     update();
-    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
   }
 
   function initCounters() {
