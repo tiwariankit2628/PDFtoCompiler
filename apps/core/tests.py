@@ -204,6 +204,19 @@ class BrandIdentityTests(TestCase):
         self.assertIn("proprietorship", body)
         self.assertIn("brand/parikshara-mark.svg", body)
 
+    def test_support_buttons_open_a_gmail_draft(self):
+        """Students rarely have a desktop mail client, so links go to Gmail."""
+        gmail = "https://mail.google.com/mail/?view=cm"
+        recipient = "to=" + settings.PLATFORM_SUPPORT_EMAIL.replace("@", "%40")
+        for route in ("core:home", "core:about", "core:contact"):
+            with self.subTest(route=route):
+                body = self.client.get(reverse(route)).content.decode()
+                self.assertIn(gmail, body)
+                self.assertIn(recipient, body)
+                self.assertIn('rel="noopener"', body)
+                # a mail-app fallback stays available next to the Gmail action
+                self.assertIn("mailto:" + settings.PLATFORM_SUPPORT_EMAIL, body)
+
     def test_brand_files_and_favicon_exist(self):
         from pathlib import Path
         root = Path(settings.BASE_DIR) / "static"

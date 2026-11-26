@@ -663,3 +663,30 @@
 @media (prefers-reduced-motion: reduce) {
   .navbar-cbt::after { transition: none; }
 }
+
+/* ------------------------------------------------------ support details --- */
+.footer-mail-note {
+  margin: .45rem 0 0;
+  font-size: .72rem;
+  color: rgba(233, 238, 231, .62);
+}
+.footer-mail-note a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.footer-mail-note a:hover { color: #f0a88f; }
+
+.contact-tile {
+  background: #fff;
+  transition: border-color .18s ease, box-shadow .25s ease, transform .18s ease;
+}
+.contact-tile:hover {
+  border-color: rgba(226, 75, 35, .35) !important;
+  box-shadow: 0 18px 34px -28px rgba(36, 31, 29, .9);
+  transform: translateY(-2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .contact-tile { transition: none; }
+  .contact-tile:hover { transform: none; }
+}

@@ -87,7 +87,7 @@
                 </div>
                 <div class="footer-cta__actions">
                     <a class="button-primary" href="{% url 'accounts:register' %}?role=STUDENT">Create a free account <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
-                    <a class="footer-cta__alt" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Ask a question first</a>
+                    <a class="footer-cta__alt" href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Question%20about%20{{ PLATFORM_NAME|urlencode }}" target="_blank" rel="noopener">Ask a question first</a>
                 </div>
             </div>
 
@@ -123,9 +123,10 @@
                 <div class="col-lg-4">
                     <h2 class="footer-heading">Need help?</h2>
                     <p class="footer-contact">Stuck on a test, a payment or your account? Write to us — a person replies, usually within a working day.</p>
-                    <a class="footer-email" href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}" aria-label="Email support at {{ PLATFORM_SUPPORT_EMAIL }}">
+                    <a class="footer-email" href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Help%20with%20{{ PLATFORM_NAME|urlencode }}" target="_blank" rel="noopener" aria-label="Write to support at {{ PLATFORM_SUPPORT_EMAIL }} in Gmail">
                         <i class="bi bi-envelope-open" aria-hidden="true"></i><span>{{ PLATFORM_SUPPORT_EMAIL }}</span>
                     </a>
+                    <p class="footer-mail-note">Opens Gmail &middot; <a href="{{ PLATFORM_SUPPORT_MAILTO }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}">use your mail app instead</a></p>
                     <ul class="list-unstyled footer-support-list">
                         <li><a href="{% url 'core:contact' %}">Contact page <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></li>
                         <li><span>Payments run in test mode during verification</span></li>
@@ -134,7 +135,7 @@
             </div>
             <div class="footer-bottom">
                 <span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }} · ALL RIGHTS RESERVED</span>
-                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}">Support</a><span>MADE IN INDIA</span></span>
+                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="{{ PLATFORM_SUPPORT_GMAIL }}" target="_blank" rel="noopener">Support</a><span>MADE IN INDIA</span></span>
             </div>
         </div>
     </footer>
