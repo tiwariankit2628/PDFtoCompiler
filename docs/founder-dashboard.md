@@ -34,6 +34,19 @@ Only an existing active account with the stored `SUPER_ADMIN` role, a usable pas
    password: do not capture it in logs, screenshots or chat. The server stores the seed encrypted
    with the separate Fernet key, and the command refuses to overwrite an already enabled founder.
 
+   **Easiest path: one command does everything.** It creates the encryption key if it is
+   missing, enrolls the account, prints a scannable QR code in the terminal, saves the same code
+   as `founder-2fa.png`, and offers to check a live code:
+
+   ```text
+   python tools/setup_founder.py
+   ```
+
+   Scan the QR with Google Authenticator / Authy / Microsoft Authenticator ("Scan QR code"),
+   then sign in and open `/founder/`. Delete `founder-2fa.png` afterwards. If the account already
+   has an authenticator, the script explains the revoke-then-grant pair instead of silently
+   replacing it. The manual block below is still printed for apps without a camera.
+
    In the phone app choose **"Enter a setup key"** (not "Scan QR code") and copy these values
    exactly:
 

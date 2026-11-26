@@ -1,6 +1,8 @@
 """The enrollment command must print a complete manual authenticator setup."""
 import re
+import tempfile
 from io import StringIO
+from pathlib import Path
 
 import pyotp
 from cryptography.fernet import Fernet
@@ -62,6 +64,24 @@ class FounderEnrollmentSetupTests(TestCase):
             call_command("founder_access", "grant", username="localfounder", confirm=True, stdout=StringIO())
         self.assertIn("already enrolled", str(ctx.exception))
         self.assertIn("revoke", str(ctx.exception))
+
+    def test_qr_image_is_written_for_scanning(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "founder-2fa.png"
+            out = StringIO()
+            call_command("founder_access", "grant", username="localfounder", confirm=True,
+                         qr=str(target), no_ascii_qr=True, stdout=out)
+            self.assertTrue(target.is_file())
+            self.assertEqual(target.read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertIn("QR image saved", out.getvalue())
+            # the terminal stays readable when the ASCII code is suppressed
+            self.assertNotIn("\u2588", out.getvalue())
+
+    def test_ascii_qr_is_printed_by_default(self):
+        out = StringIO()
+        call_command("founder_access", "grant", username="localfounder", confirm=True, stdout=out)
+        self.assertIn("Scan this with the authenticator app", out.getvalue())
+        self.assertIn("\u2588", out.getvalue())
 
     def test_verify_flag_accepts_a_correct_code(self):
         # --verify asks on a terminal; simulate the answer through input().

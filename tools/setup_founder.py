@@ -1,0 +1,173 @@
+"""One command that connects the founder account to an authenticator app.
+
+    .\\venv\\Scripts\\python.exe tools\\setup_founder.py
+
+It does three things, in order:
+
+1. makes sure FOUNDER_TOTP_ENCRYPTION_KEY exists in .env (and restarts itself
+   so Django picks it up),
+2. enrolls the chosen account and prints a QR code plus the setup key,
+3. offers to check one live code so a mistake is caught immediately.
+
+No secret is written to logs; the QR image it saves is meant to be deleted after
+the phone has scanned it.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import sys
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_ENV = ROOT / ".env"
+QR_FILE = ROOT / "founder-2fa.png"
+ENV_KEY = "FOUNDER_TOTP_ENCRYPTION_KEY"
+
+
+def read_env(path: Path) -> dict[str, str]:
+    values: dict[str, str] = {}
+    if not path.exists():
+        return values
+    for line in path.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        values[key.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def write_key(path: Path, key: str) -> None:
+    from cryptography.fernet import Fernet  # local import: only needed here
+
+    if path.exists():
+        backup = path.with_name(path.name + ".bak-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
+        shutil.copy2(path, backup)
+        print(f"Backup written to {backup.name}")
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+    lines = []
+    replaced = False
+    for line in text.splitlines():
+        if line.strip().startswith(ENV_KEY + "="):
+            lines.append(f"{ENV_KEY}={key}")
+            replaced = True
+        else:
+            lines.append(line)
+    if not replaced:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.append(f"{ENV_KEY}={key}")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def valid_key(value: str) -> bool:
+    try:
+        from cryptography.fernet import Fernet
+        Fernet(value.encode())
+        return True
+    except Exception:
+        return False
+
+
+def ensure_key(env_path: Path) -> None:
+    """Create the key if it is missing or malformed, then restart this script."""
+    from cryptography.fernet import Fernet
+
+    current = read_env(env_path).get(ENV_KEY, "")
+    if current and valid_key(current):
+        os.environ[ENV_KEY] = current
+        return
+    key = Fernet.generate_key().decode()
+    write_key(env_path, key)
+    reason = "was missing" if not current else "was not a valid Fernet key"
+    print(f"FOUNDER_TOTP_ENCRYPTION_KEY {reason}; a new one was written to {env_path.name}.")
+    print("Keep that file private - losing this key means re-enrolling every authenticator.\n")
+    # Reload the process so Django reads the new value.
+    os.execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]])
+
+
+def eligible_usernames() -> list[str]:
+    from apps.accounts.models import User
+    from apps.core.founder_security import founder_role_eligible
+
+    people = User.objects.filter(is_active=True).order_by("username")
+    return [person.username for person in people if founder_role_eligible(person)]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--username", help="the SUPER_ADMIN account to enroll")
+    parser.add_argument("--env", default=str(DEFAULT_ENV), help="path to .env")
+    parser.add_argument("--no-verify", action="store_true", help="skip the live code check")
+    parser.add_argument("--no-qr-file", action="store_true", help="do not save a QR image")
+    args = parser.parse_args()
+
+    env_path = Path(args.env)
+    ensure_key(env_path)
+
+    sys.path.insert(0, str(ROOT))
+    os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+    import django
+    django.setup()
+
+    from django.core.management import CommandError, call_command
+
+    candidates = eligible_usernames()
+    if not candidates:
+        print("No account is eligible yet.")
+        print("Founder access needs an active SUPER_ADMIN account with a usable password")
+        print("and a verified email address. Create or fix that account first, then run this again.")
+        return 1
+
+    username = args.username
+    if not username:
+        print("Accounts that can be enrolled:")
+        for name in candidates:
+            print(f"  - {name}")
+        username = input("Type the exact username to enroll: ").strip()
+    if username not in candidates:
+        print(f"'{username}' is not an eligible account. Choose one of: {', '.join(candidates)}")
+        return 1
+
+    # Already enrolled? Explain the one safe way to move to a new phone.
+    from apps.core.models import FounderAccess
+    from apps.accounts.models import User
+
+    if FounderAccess.objects.filter(user=User.objects.get(username=username), is_enabled=True).exists():
+        print(f"'{username}' already has an authenticator linked.")
+        print("To replace it (new phone or lost app), run these two commands:")
+        print(f"  .\\venv\\Scripts\\python.exe manage.py founder_access revoke --username {username} --confirm")
+        print(f"  .\\venv\\Scripts\\python.exe manage.py founder_access grant --username {username} --confirm --verify")
+        return 2
+
+    kwargs = {"username": username, "confirm": True}
+    if not args.no_verify:
+        kwargs["verify"] = True
+    if not args.no_qr_file:
+        kwargs["qr"] = str(QR_FILE)
+
+    try:
+        call_command("founder_access", "grant", **kwargs)
+    except CommandError as error:
+        print(f"\nNothing was enrolled: {error}")
+        return 1
+
+    print("\nNext:")
+    print("  1. Scan the QR code above (or the saved image) with Google Authenticator,")
+    print("     Authy or Microsoft Authenticator and keep the new 6-digit entry.")
+    print("  2. Sign in at /auth/login/ , then open /founder/ and enter the account")
+    print("     password plus a fresh code from that app.")
+    if not args.no_qr_file:
+        print(f"  3. Delete {QR_FILE.name} - it contains your setup secret.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

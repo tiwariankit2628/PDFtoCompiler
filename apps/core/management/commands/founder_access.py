@@ -25,6 +25,12 @@ class Command(BaseCommand):
             "--verify", action="store_true",
             help="Ask for one code from the authenticator app and confirm the seed before finishing.",
         )
+        parser.add_argument(
+            "--qr", metavar="PATH",
+            help="Also save a scannable QR code PNG so the app can be linked without typing the seed.",
+        )
+        parser.add_argument("--no-ascii-qr", action="store_true",
+                            help="Do not print the QR code in the terminal.")
 
     def handle(self, *args, **options):
         if not options["confirm"]:
@@ -73,7 +79,8 @@ class Command(BaseCommand):
                 founder_audit(None, "FOUNDER_ACCESS_REVOKED", f"Server operator revoked founder access for account #{user.pk}.")
 
         if secret:
-            self._print_manual_setup(secret, options["username"], verify=options["verify"])
+            self._print_manual_setup(secret, options["username"], verify=options["verify"],
+                                     qr_path=options["qr"], ascii_qr=not options["no_ascii_qr"])
         else:
             self.stdout.write(self.style.SUCCESS("Founder access revoked. Existing accounts and roles were not changed."))
 
@@ -81,18 +88,48 @@ class Command(BaseCommand):
     def _issuer(self):
         return (getattr(settings, "PLATFORM_NAME", "PARIKSHARA") or "PARIKSHARA").strip()
 
-    def _print_manual_setup(self, secret, username, *, verify=False):
+    def _setup_uri(self, secret, username):
+        issuer = self._issuer()
+        label = quote(f"{issuer}:{username}")
+        return (f"otpauth://totp/{label}?secret={secret}"
+                f"&issuer={quote(issuer)}&algorithm=SHA1&digits=6&period=30")
+
+    def _print_qr(self, uri, qr_path=None, ascii_qr=True):
+        """Link the app without typing: scannable code in the terminal and/or a PNG."""
+        try:
+            import segno
+        except ImportError:
+            self.stdout.write(self.style.WARNING(
+                "  QR codes need the 'segno' package (installed with requirements.txt). "
+                "Manual entry below still works."))
+            return
+        if qr_path:
+            from pathlib import Path
+            target = Path(qr_path).expanduser().resolve()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            segno.make(uri, error="m").save(target, scale=7, border=2)
+            self.stdout.write("")
+            self.stdout.write(self.style.SUCCESS(f"  QR image saved: {target}"))
+            self.stdout.write("  Open the image, scan it with the authenticator app, then delete the file.")
+        if ascii_qr:
+            self.stdout.write("")
+            self.stdout.write("  Scan this with the authenticator app (Camera / + / Scan QR code):")
+            self.stdout.write("")
+            stream = getattr(self.stdout, "_out", None) or sys.stdout
+            segno.make(uri, error="m").terminal(compact=True, out=stream)
+            self.stdout.write("")
+
+    def _print_manual_setup(self, secret, username, *, verify=False, qr_path=None, ascii_qr=True):
         issuer = self._issuer()
         grouped = " ".join(secret[i:i + 4] for i in range(0, len(secret), 4))
-        label = quote(f"{issuer}:{username}")
-        uri = (f"otpauth://totp/{label}?secret={secret}"
-               f"&issuer={quote(issuer)}&algorithm=SHA1&digits=6&period=30")
+        uri = self._setup_uri(secret, username)
         write = self.stdout.write
 
         write(self.style.WARNING(
             "Authenticator setup for this account. Shown once - treat it like a password."))
+        self._print_qr(uri, qr_path=qr_path, ascii_qr=ascii_qr)
         write("")
-        write("  Choose \"Enter a setup key\" (not \"Scan QR code\") in your authenticator app:")
+        write("  Prefer typing? Choose \"Enter a setup key\" in the app and use these values:")
         write("")
         write(f"    Account name : {username}")
         write(f"    Issuer       : {issuer}")
