@@ -154,8 +154,18 @@ def verification_pending(request):
     if request.user.is_verified or not request.user.verification_required:
         return redirect("core:dashboard_router")
     from apps.exams.models import ExamAttempt
+    from django.conf import settings
+    from django.utils import timezone
     active = ExamAttempt.objects.filter(student=request.user, status=ExamAttempt.AttemptStatus.IN_PROGRESS).select_related("exam")
-    return render(request, "accounts/verification_pending.html", {"active_attempts": active})
+    resend_wait = 0
+    if request.user.verification_sent_at:
+        elapsed = (timezone.now() - request.user.verification_sent_at).total_seconds()
+        resend_wait = int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - elapsed))
+    return render(request, "accounts/verification_pending.html", {
+        "active_attempts": active,
+        "resend_wait": resend_wait,
+        "resend_window": settings.EMAIL_VERIFICATION_RESEND_SECONDS,
+    })
 
 
 @login_required

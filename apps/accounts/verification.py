@@ -155,7 +155,15 @@ def status_message(request, status):
     elif status == "console":
         messages.warning(request, "Development mode: the verification link was printed to the server console, not delivered by email.")
     elif status == "throttled":
-        messages.warning(request, "Please wait a minute before requesting another verification email.")
+        user = getattr(request, "user", None)
+        wait = 0
+        if user is not None and getattr(user, "verification_sent_at", None):
+            elapsed = (timezone.now() - user.verification_sent_at).total_seconds()
+            wait = int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - elapsed))
+        if wait > 0:
+            messages.warning(request, f"A link was sent {int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - wait))} seconds ago. You can request another one in {wait} seconds.")
+        else:
+            messages.warning(request, "A verification email was requested moments ago. Please wait before requesting another one.")
     elif status == "quota":
         messages.error(request, "The daily verification email limit has been reached. Please contact support and try again tomorrow.")
     elif status == "unavailable":
