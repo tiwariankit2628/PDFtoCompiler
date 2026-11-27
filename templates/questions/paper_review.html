@@ -255,9 +255,14 @@ document.addEventListener("DOMContentLoaded", function() {
             {% if q.primary_crops %}</details>{% endif %}
             {% if q.image_notice %}<div class="small text-danger mb-2" role="note">{{ q.image_notice }}</div>{% endif %}
             {% if q.extraction_issues %}<details class="small text-muted mb-2"><summary>Original extraction notes</summary><ul class="mb-0">{% for issue in q.extraction_issues %}<li>{{ issue }}</li>{% endfor %}</ul></details>{% endif %}
+            {% if q.solution_image %}
+            <div class="p-2 border-start border-3 border-success bg-light small mb-3">
+                <strong>Solution picture saved.</strong> Students see this picture under “Step-by-Step Solution &amp; Explanation” once the test is published.
+            </div>
+            {% endif %}
             {% if q.explanation %}
             <div class="p-2 border-start border-3 border-info bg-light small mb-3">
-                <strong>Solution / Explanation:</strong> {{ q.explanation }}
+                <strong>Solution caption:</strong> {{ q.explanation }}
             </div>
             {% endif %}
 

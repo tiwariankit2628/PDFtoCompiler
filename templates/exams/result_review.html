@@ -215,10 +215,19 @@
                 <h6 class="fw-bold text-dark mb-2">
                     <i class="bi bi-lightbulb-fill text-warning me-1"></i> Step-by-Step Solution & Explanation:
                 </h6>
-                <div class="text-secondary small lh-base">
+                {% if q_data.solution_image_url %}
+                    <a href="{{ q_data.solution_image_url }}" target="_blank" rel="noopener"
+                       title="Open the solution at full size">
+                        <img src="{{ q_data.solution_image_url }}" alt="Worked solution for question {{ q_data.order }}"
+                             class="img-fluid rounded border bg-white" loading="lazy"
+                             style="max-width: 100%;">
+                    </a>
+                    <p class="text-muted small mb-0 mt-1">Tap the picture to open it at full size.</p>
+                {% endif %}
+                <div class="text-secondary small lh-base{% if q_data.solution_image_url and q_data.explanation %} mt-2{% endif %}">
                     {% if q_data.explanation %}
                         {{ q_data.explanation|linebreaksbr }}
-                    {% else %}
+                    {% elif not q_data.solution_image_url %}
                         <span class="text-muted fst-italic">No confirmed explanation is available.</span>
                     {% endif %}
                 </div>

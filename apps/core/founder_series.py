@@ -13,7 +13,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -30,6 +30,7 @@ from apps.questions import classroom_views
 from apps.questions.extractor import PDFQuestionExtractor
 from apps.questions.models import AnswerStatus, ExtractedFigure, ExtractedQuestion, QuestionPaperUpload
 from apps.questions.presentation import decorate_staged_question
+from apps.questions import solutions as solution_service
 from apps.questions.solutions import solution_rows
 from apps.questions.private_storage import private_practice_storage
 from .founder_metrics import CAPTURED
@@ -1083,11 +1084,12 @@ class FounderQuickPublishView(FounderRequiredMixin, View):
 
 
 class FounderPaperSolutionsView(FounderRequiredMixin, View):
-    """Attach a separate solutions PDF and review the extracted text.
+    """Attach a separate solutions PDF and review the cuts taken from it.
 
-    Extraction is local and rule-based; nothing reaches a published test from
-    here. The founder edits what is wrong and applies it to the staged paper,
-    and the ordinary publish step copies the text into the snapshot.
+    A printed solution is full of stacked maths, so what students see is the
+    exact region of the solutions PDF — the same idea as the question crops —
+    and not a lossy transcription. The founder reviews each cut, may add an
+    optional caption, and nothing reaches a published test from here.
     """
 
     template_name = "founder/paper_solutions.html"
@@ -1096,7 +1098,8 @@ class FounderPaperSolutionsView(FounderRequiredMixin, View):
         slot = SeriesSlot.objects.filter(source_paper=paper).select_related("series").first()
         last = last or paper.solution_uploads.first()
         if rows is None:
-            rows, unmatched = solution_rows(paper, last.parsed if last else {})
+            blocks = solution_service.blocks_from_record(last.parsed, last.segments) if last else {}
+            rows, unmatched = solution_rows(paper, blocks)
         return context(slot=slot, paper=paper, last=last, rows=rows, unmatched=unmatched,
                        already_published=bool(slot and slot.exam_id),
                        back_url=(reverse("founder:paper_review", args=[paper.pk]) if slot else
@@ -1107,7 +1110,6 @@ class FounderPaperSolutionsView(FounderRequiredMixin, View):
         return render(request, self.template_name, self._context(request, paper))
 
     def post(self, request, pk):
-        from apps.questions import solutions as solution_service
         from apps.questions.models import SolutionUpload
 
         paper = _owned_private_paper(request.user, pk=pk)
@@ -1117,61 +1119,136 @@ class FounderPaperSolutionsView(FounderRequiredMixin, View):
             return redirect("founder:paper_solutions", pk=paper.pk)
         data = upload.read()
         try:
-            parsed, pages = solution_service.extract(data)
+            blocks, pages = solution_service.extract_blocks(data)
         except solution_service.SolutionExtractionError as error:
             messages.error(request, str(error))
             return redirect("founder:paper_solutions", pk=paper.pk)
         except Exception:
             messages.error(request, "That PDF could not be read. Nothing was changed.")
             return redirect("founder:paper_solutions", pk=paper.pk)
-        rows, unmatched = solution_rows(paper, parsed)
-        matched = len(rows) - sum(1 for row in rows if row["source"] == "missing")
+        rows, unmatched = solution_rows(paper, blocks)
+        cut_count = sum(1 for block in blocks.values() if block.segments)
+        matched = sum(1 for row in rows if row["has_crop"])
         with transaction.atomic():
             user = lock_founder_for_write(request)
             record = SolutionUpload(paper=paper, uploaded_by=user,
-                                    parsed={str(number): text for number, text in parsed.items()},
+                                    parsed={str(number): block.text for number, block in blocks.items()},
+                                    segments={str(number): block.as_segments_json() for number, block in blocks.items()},
                                     matched=matched)
             record.file.save(upload.name or "solutions.pdf", ContentFile(data), save=False)
             record.save()
             founder_audit(user, "FOUNDER_SOLUTIONS_UPLOADED",
-                          f"Read {len(parsed)} solutions from {pages} page(s) for paper #{paper.pk}.")
-        messages.success(request, f"Read {len(parsed)} solution(s) from {pages} page(s). "
-                                  "Review the text below, then apply it.")
+                          f"Cut {cut_count} solution(s) from {pages} page(s) for paper #{paper.pk}.")
+        if not matched:
+            messages.warning(request, f"Read {len(blocks)} solution(s), but none match the question numbers on "
+                                      "this paper. Check the numbering in the solutions PDF.")
+        else:
+            messages.success(request, f"Found {cut_count} solution(s) in {pages} page(s); {matched} match this "
+                                      "paper. Check each picture below, then apply.")
         return render(request, self.template_name, self._context(request, paper, last=record,
                                                                  rows=rows, unmatched=unmatched))
 
 
+class FounderSolutionCropView(FounderRequiredMixin, View):
+    """Stream one reviewed solution cut from the founder's own solutions PDF."""
+
+    def get(self, request, pk, number):
+        paper = _owned_private_paper(request.user, pk=pk)
+        record = paper.solution_uploads.first()
+        if record is None:
+            raise Http404("Upload a solutions PDF first.")
+        try:
+            segments = (record.segments or {}).get(str(int(number)), [])
+        except (TypeError, ValueError):
+            raise Http404() from None
+        if not segments:
+            raise Http404("No cut was saved for this question.")
+        try:
+            with record.file.open("rb") as handle:
+                data = handle.read()
+        except (FileNotFoundError, OSError):
+            raise Http404("The solutions PDF is no longer stored.") from None
+        try:
+            png = solution_service.render_crop(data, segments)
+        except Exception:
+            raise Http404("This cut could not be rendered.") from None
+        if not png:
+            raise Http404("This cut is empty.")
+        response = HttpResponse(png, content_type="image/png")
+        response["Cache-Control"] = "private, max-age=300"
+        return response
+
+
 class FounderPaperSolutionsApplyView(FounderRequiredMixin, View):
-    """Save the reviewed explanation text onto the staged questions."""
+    """Save the reviewed cuts and optional captions on the staged questions."""
 
     def post(self, request, pk):
-        from apps.questions import solutions as solution_service
-        from apps.questions.models import SolutionUpload
-
         paper = _owned_private_paper(request.user, pk=pk)
         entries = []
-        for question in paper.extracted_questions.filter(include_in_practice=True):
+        staged = list(paper.extracted_questions.filter(include_in_practice=True))
+        for question in staged:
             key = f"solution_{question.pk}"
             if key in request.POST:
                 entries.append((question.pk, request.POST.get(key, "")))
         overwrite = request.POST.get("overwrite") == "yes"
+        update_live = request.POST.get("update_live") == "yes"
+        record = paper.solution_uploads.first()
+        blocks = solution_service.blocks_from_record(record.parsed, record.segments) if record else {}
+        crops, render_failed = {}, 0
+        if blocks:
+            try:
+                with record.file.open("rb") as handle:
+                    data = handle.read()
+            except (FileNotFoundError, OSError):
+                data = b""
+            if data:
+                for question in staged:
+                    block = blocks.get(question.question_number)
+                    if not block or not block.segments:
+                        continue
+                    try:
+                        png = solution_service.render_crop(data, block.segments)
+                    except Exception:
+                        png = b""
+                    if png:
+                        crops[question.pk] = png
+                    else:
+                        render_failed += 1
+        live_result = None
+        slot = SeriesSlot.objects.filter(source_paper=paper).select_related("exam").first() if update_live else None
         with transaction.atomic():
             user = lock_founder_for_write(request)
-            result = solution_service.apply_explanations(paper, entries, overwrite=overwrite)
-            latest = paper.solution_uploads.first()
-            if latest:
-                latest.applied = result["updated"]
-                latest.applied_at = timezone.now()
-                latest.save(update_fields=["applied", "applied_at"])
+            result = solution_service.apply_solutions(paper, entries, crops, overwrite=overwrite)
+            if slot and slot.exam_id:
+                live_result = solution_service.attach_to_published(slot.exam, paper, overwrite=overwrite)
+            if record:
+                record.applied = result["crops"] + result["updated"]
+                record.applied_at = timezone.now()
+                record.save(update_fields=["applied", "applied_at"])
             founder_audit(user, "FOUNDER_SOLUTIONS_APPLIED",
-                          f"Saved {result['updated']} explanation(s) on paper #{paper.pk}"
-                          + (f", skipped {result['skipped']} with existing text." if result["skipped"] else "."))
+                          f"Saved {result['crops']} solution image(s) and {result['updated']} caption(s) "
+                          f"on paper #{paper.pk}"
+                          + (f", cleared {result['cleared']} stale caption(s)." if result["cleared"] else "")
+                          + (f", skipped {result['skipped']} that already existed." if result["skipped"] else "."))
+        if result["crops"]:
+            messages.success(request, f"Saved {result['crops']} solution image(s). They reach students only "
+                                      "when the test is published.")
         if result["updated"]:
-            messages.success(request, f"Saved {result['updated']} explanation(s). "
-                                      "They reach students only when the test is published.")
+            messages.success(request, f"Saved {result['updated']} caption(s) to show under the solution.")
         if result["skipped"]:
-            messages.warning(request, f"{result['skipped']} question(s) already had an explanation and were "
-                                      "kept. Tick the overwrite box to replace them.")
-        if not result["updated"] and not result["skipped"]:
-            messages.info(request, "No explanation text was submitted.")
+            messages.warning(request, f"{result['skipped']} question(s) already had a solution saved and were "
+                                      "kept. Tick the replace box to overwrite them.")
+        if update_live and not (slot and slot.exam_id):
+            messages.warning(request, "This paper has no published test to update.")
+        if live_result and (live_result["images"] or live_result["captions"]):
+            messages.success(request, f"Updated the published test: {live_result['images']} solution image(s) "
+                                      f"and {live_result['captions']} caption(s). Students see them immediately.")
+        if result["cleared"]:
+            messages.success(request, f"Removed {result['cleared']} stale caption(s) — the picture is the "
+                                      "solution now.")
+        if render_failed:
+            messages.warning(request, f"{render_failed} solution cut(s) could not be rendered and were skipped. "
+                                      "The rest were saved.")
+        if not result["crops"] and not result["updated"] and not result["skipped"]:
+            messages.info(request, "Nothing changed — upload a solutions PDF first or write a caption.")
         return redirect("founder:paper_review", pk=paper.pk)

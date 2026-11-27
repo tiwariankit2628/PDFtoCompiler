@@ -21,6 +21,7 @@ urlpatterns = [
     path("classroom/take/<int:pk>/", classroom.ClassroomTakeView.as_view(), name="classroom_take"),
     path("classroom/attempts/<uuid:attempt_uuid>/figures/<int:pk>/", classroom_assets.ClassroomAttemptFigureView.as_view(), name="classroom_attempt_figure"),
     path("classroom/attempts/<uuid:attempt_uuid>/images/<int:pk>/", classroom_assets.ClassroomAttemptImageView.as_view(), name="classroom_attempt_image"),
+    path("classroom/attempts/<uuid:attempt_uuid>/solutions/<int:pk>/", classroom_assets.ClassroomAttemptSolutionView.as_view(), name="classroom_attempt_solution"),
 
     # A student sees only the series for their selected track.
     path("series/", series.SeriesView.as_view(), name="series"),
@@ -29,6 +30,7 @@ urlpatterns = [
     path("series/administration/<int:pk>/release-keys/", series.SeriesReleaseKeysView.as_view(), name="series_release_keys"),
     path("series/attempts/<uuid:attempt_uuid>/figures/<int:pk>/", series_assets.SeriesAttemptFigureView.as_view(), name="series_attempt_figure"),
     path("series/attempts/<uuid:attempt_uuid>/images/<int:pk>/", series_assets.SeriesAttemptImageView.as_view(), name="series_attempt_image"),
+    path("series/attempts/<uuid:attempt_uuid>/solutions/<int:pk>/", series_assets.SeriesAttemptSolutionView.as_view(), name="series_attempt_solution"),
 
     # Candidate CBT Examination Interface
     path("catalog/", views_candidate.ExamCatalogView.as_view(), name="exam_catalog"),

@@ -186,6 +186,28 @@ class StudentResultDetailView(ActiveUserRequiredMixin, PrivateResultRedirectMixi
         return context
 
 
+def _solution_image_url(question, attempt):
+    """Attempt-scoped URL of the reviewed solution picture, when one exists.
+
+    The image lives in private storage and is served through the same
+    attempt-scoped views as the question crops, never as a public MEDIA file.
+    """
+    if not question.solution_image:
+        return None
+    try:
+        if not question.solution_image.storage.exists(question.solution_image.name):
+            return None
+    except (OSError, ValueError):
+        return None
+    if attempt.classroom_session_id:
+        if not attempt.exam.is_classroom_only:
+            return None
+        return reverse("exams:classroom_attempt_solution", args=[attempt.attempt_uuid, question.pk])
+    if hasattr(attempt.exam, "series_slot"):
+        return reverse("exams:series_attempt_solution", args=[attempt.attempt_uuid, question.pk])
+    return None
+
+
 class StudentResultReviewView(ActiveUserRequiredMixin, PrivateResultRedirectMixin, DetailView):
     """
     Question-by-Question Solution & Answer Review Workspace.
@@ -306,6 +328,7 @@ class StudentResultReviewView(ActiveUserRequiredMixin, PrivateResultRedirectMixi
             wants_crop = use_original_image(q, image_first=exam.image_first_mode, private=private_images)
             primary_crops = primary_question_crops(q, image_first=wants_crop, private=private_images)
             incomplete_pages = missing_crop_pages(q, primary_crops) if primary_crops else []
+            solution_image_url = _solution_image_url(q, attempt)
             reviewed_questions.append({
                 "response": r,
                 "order": r.order,
@@ -329,6 +352,7 @@ class StudentResultReviewView(ActiveUserRequiredMixin, PrivateResultRedirectMixi
                 "positive_marks": eq.positive_marks,
                 "negative_marks": eq.negative_marks,
                 "explanation": explanation,
+                "solution_image_url": solution_image_url,
             })
 
         context["reviewed_questions"] = reviewed_questions

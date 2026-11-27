@@ -19,6 +19,8 @@ urlpatterns = [
     path("series/tests/<int:pk>/release-keys/", founder_series.FounderSeriesReleaseKeysView.as_view(), name="series_release_keys"),
     path("papers/<int:pk>/review/", founder_series.FounderPaperReviewView.as_view(), name="paper_review"),
     path("papers/<int:pk>/solutions/", founder_series.FounderPaperSolutionsView.as_view(), name="paper_solutions"),
+    path("papers/<int:pk>/solutions/crop/<int:number>/", founder_series.FounderSolutionCropView.as_view(),
+         name="paper_solution_crop"),
     path("papers/<int:pk>/solutions/apply/", founder_series.FounderPaperSolutionsApplyView.as_view(), name="paper_solutions_apply"),
     path("papers/<int:pk>/pdf/", founder_series.FounderPdfView.as_view(), name="paper_pdf"),
     path("papers/<int:pk>/questions/add/", founder_series.FounderQuestionAddView.as_view(), name="question_add"),

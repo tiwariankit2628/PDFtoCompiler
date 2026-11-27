@@ -158,6 +158,11 @@ class Question(models.Model):
     private_image = models.ImageField(
         upload_to="question_images/%Y/%m/", storage=private_practice_storage, blank=True
     )
+    # Optional worked solution cut out of a separate solutions PDF. Copied into
+    # the exam snapshot at publish, so it is frozen exactly like the question.
+    solution_image = models.ImageField(
+        upload_to="question_solutions/%Y/%m/", storage=private_practice_storage, blank=True
+    )
     category = models.ForeignKey(
         "exams.Category",
         on_delete=models.CASCADE,
@@ -347,6 +352,12 @@ class ExtractedQuestion(models.Model):
     private_image = models.ImageField(
         upload_to="extracted_images/%Y/%m/", storage=private_practice_storage, blank=True
     )
+    # The exact solution block cut from the solutions PDF (reviewed by the
+    # founder before it is applied). This is what students see, not a
+    # lossy transcription of printed maths.
+    solution_image = models.ImageField(
+        upload_to="extracted_solutions/%Y/%m/", storage=private_practice_storage, blank=True
+    )
     include_in_practice = models.BooleanField(default=True)
     page_number = models.PositiveIntegerField("Source Page", default=1)
     source_pages = models.JSONField(default=list, blank=True, help_text="Pages containing this question, including continuations.")
@@ -494,6 +505,8 @@ class SolutionUpload(models.Model):
     file = models.FileField(upload_to="solutions/%Y/%m/", storage=private_practice_storage)
     parsed = models.JSONField(default=dict, blank=True,
                               help_text="Question number -> extracted solution text.")
+    segments = models.JSONField(default=dict, blank=True,
+                                help_text="Question number -> page cuts used for the solution image.")
     matched = models.PositiveIntegerField(default=0)
     applied = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)

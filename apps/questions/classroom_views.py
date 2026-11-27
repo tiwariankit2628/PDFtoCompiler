@@ -218,6 +218,9 @@ def _copy_reviewed_questions(exam, paper, included, answer_keys, created_files, 
             negative_marks=staged.negative_marks,
         )
         _copy_private_image(staged.private_image, snapshot.private_image, created_files)
+        # The reviewed solution cut travels with the question: it becomes part of
+        # the immutable snapshot students read after the test is published.
+        _copy_private_image(staged.solution_image, snapshot.solution_image, created_files)
         snapshot.save()
         options = {}
         for index, option in enumerate(staged.options):

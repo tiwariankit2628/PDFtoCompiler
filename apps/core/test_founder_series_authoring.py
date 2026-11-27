@@ -19,7 +19,8 @@ from django.urls import reverse
 from apps.accounts.models import User
 from apps.core.founder_security import encrypt_secret
 from apps.core.models import FounderAccess
-from apps.exams.models import Category, Exam, ExamAttempt, ExamQuestion, SeriesSlot, TestSeries
+from apps.exams.models import (Category, Exam, ExamAttempt, ExamQuestion, ExamResponse, SeriesSlot,
+                               TestSeries)
 from apps.exams.series import series_on_sale, series_start_allowed
 from apps.payments import pack_gateway
 from apps.payments.models import CreditGrant, CreditUse, PackCheckout, PackPayment, PackRefund
@@ -94,7 +95,7 @@ class FounderSeriesAuthoringTests(TestCase):
                 y += 26
             return doc.write()
 
-    def test_a_separate_solutions_pdf_reaches_the_published_snapshot(self):
+    def test_a_separate_solutions_pdf_is_cut_into_the_published_snapshot(self):
         series = self.create_series(count=2, price="299.00", free=1)
         slot = self.upload(series, position=2)
         paper = slot.source_paper
@@ -108,20 +109,117 @@ class FounderSeriesAuthoringTests(TestCase):
             {"solutions_pdf": SimpleUploadedFile("solutions.pdf", data, content_type="application/pdf")})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Worked solution for question 1")
-        self.assertTrue(paper.solution_uploads.exists())
+        record = paper.solution_uploads.get()
+        self.assertEqual(record.matched, len(staged))
+        self.assertTrue(record.segments)
 
-        payload = {"overwrite": "yes"}
-        for question in staged:
-            payload[f"solution_{question.pk}"] = f"Explained answer {question.question_number}."
-        response = self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]), payload)
+        # The founder previews the exact cut before anything is applied.
+        crop = self.founder.get(reverse("founder:paper_solution_crop",
+                                        args=[paper.pk, staged[0].question_number]))
+        self.assertEqual(crop.status_code, 200)
+        self.assertEqual(crop["Content-Type"], "image/png")
+        self.assertTrue(crop.content.startswith(b"\x89PNG"))
+
+        response = self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]), {})
         self.assertEqual(response.status_code, 302)
-        self.assertEqual(paper.extracted_questions.filter(explanation="").count(), 0)
+        for question in staged:
+            question.refresh_from_db()
+            self.assertTrue(question.solution_image, f"Q{question.question_number} has no solution cut")
+            self.assertEqual(question.explanation, "")
 
         exam = self.publish_test(slot)
         snapshots = list(exam.exam_questions.select_related("question").order_by("order"))
         self.assertTrue(snapshots)
-        self.assertTrue(all(item.question.explanation for item in snapshots),
-                        [item.question.explanation for item in snapshots])
+        self.assertTrue(all(item.question.solution_image for item in snapshots))
+
+        # A caption is optional and is shown under the cut.
+        first = staged[0]
+        self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]),
+                          {"overwrite": "yes", f"solution_{first.pk}": "Always subtract the zero error."})
+        first.refresh_from_db()
+        self.assertEqual(first.explanation, "Always subtract the zero error.")
+
+    def test_an_already_published_test_can_receive_solution_cuts(self):
+        series = self.create_series(count=2, price="299.00", free=1)
+        slot = self.upload(series, position=2)
+        paper = slot.source_paper
+        # Simulate the old, wrong state: a published test holding a mangled
+        # text transcription and no picture.
+        for question in paper.extracted_questions.all():
+            question.explanation = f"mangled transcription {question.question_number}"
+            question.save(update_fields=["explanation"])
+        exam = self.publish_test(slot)
+        self.assertTrue(exam.exam_questions.exists())
+        self.assertFalse(exam.questions.exclude(solution_image="").exists())
+        self.assertTrue(exam.questions.exclude(explanation="").exists())
+        # A typed question keeps a grading-time copy of the text; the update has
+        # to reach that copy too, or the wrong text stays on screen.
+        reader = User.objects.create_user("stale_snapshot_reader", email="stale@example.test",
+                                          role="STUDENT", exam_track="jee")
+        typed_question = exam.questions.filter(question_type="numerical").first()
+        self.assertIsNotNone(typed_question)
+        attempt = ExamAttempt.objects.create(exam=exam, student=reader,
+                                             status=ExamAttempt.AttemptStatus.SUBMITTED)
+        ExamResponse.objects.create(
+            attempt=attempt, order=1,
+            exam_question=exam.exam_questions.get(question=typed_question),
+            typed_grading_snapshot={"explanation": "mangled transcription", "key": "5"})
+
+        staged = list(paper.extracted_questions.order_by("question_number", "id"))
+        data = self.solutions_pdf([(q.question_number, f"Solution {q.question_number}.") for q in staged])
+        self.founder.post(reverse("founder:paper_solutions", args=[paper.pk]),
+                          {"solutions_pdf": SimpleUploadedFile("solutions.pdf", data, content_type="application/pdf")})
+        response = self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]),
+                                     {"update_live": "yes", "overwrite": "yes"})
+        self.assertEqual(response.status_code, 302)
+
+        live = list(exam.questions.all())
+        self.assertTrue(live)
+        self.assertTrue(all(question.solution_image for question in live))
+        # With "replace" chosen and an empty caption, the wrong text is removed
+        # instead of sitting under the correct picture — in the snapshot and in
+        # the grading-time copy the student's result page reads.
+        self.assertFalse(exam.questions.exclude(explanation="").exists())
+        attempt.responses.first().refresh_from_db()
+        self.assertEqual(attempt.responses.first().typed_grading_snapshot["explanation"], "")
+        # Questions, keys and marks of the published snapshot are untouched.
+        self.assertEqual(exam.exam_questions.count(), len(staged))
+
+    def test_a_student_can_read_only_their_own_solution_cut(self):
+        series = self.create_series(count=2, price="299.00", free=1)
+        slot = self.upload(series, position=2)
+        paper = slot.source_paper
+        staged = list(paper.extracted_questions.order_by("question_number", "id"))
+        data = self.solutions_pdf([(q.question_number, f"Solution {q.question_number}.") for q in staged])
+        self.founder.post(reverse("founder:paper_solutions", args=[paper.pk]),
+                          {"solutions_pdf": SimpleUploadedFile("solutions.pdf", data, content_type="application/pdf")})
+        self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]), {})
+        exam = self.publish_test(slot)
+        exam_question = exam.exam_questions.select_related("question").order_by("order").first()
+        student = User.objects.create_user("series_solution_reader", email="reader@example.test",
+                                           role="STUDENT", exam_track="jee")
+        stranger = User.objects.create_user("series_solution_stranger", email="stranger@example.test",
+                                            role="STUDENT", exam_track="jee")
+        attempt = ExamAttempt.objects.create(exam=exam, student=student,
+                                             status=ExamAttempt.AttemptStatus.SUBMITTED)
+        ExamResponse.objects.create(attempt=attempt, exam_question=exam_question, order=1)
+        url = reverse("exams:series_attempt_solution", args=[attempt.attempt_uuid, exam_question.question_id])
+        self.student_client = self.client_class()
+        self.student_client.force_login(student)
+        response = self.student_client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "image/png")
+        other = self.client_class()
+        other.force_login(stranger)
+        self.assertEqual(other.get(url).status_code, 404)
+
+        # Solutions are part of the released review, exactly like the answer key.
+        exam.allow_review_answers = True
+        exam.save(update_fields=["allow_review_answers"])
+        review = self.student_client.get(reverse("exams:student_result_review", args=[attempt.attempt_uuid]))
+        self.assertEqual(review.status_code, 200)
+        self.assertContains(review, url)
+        self.assertNotContains(review, "No confirmed explanation is available")
 
     def test_solutions_apply_never_overwrites_without_permission(self):
         series = self.create_series(count=2, price="299.00", free=1)

@@ -51,3 +51,13 @@ class SeriesAttemptImageView(ActiveUserRequiredMixin, View):
         question = get_object_or_404(Question, pk=pk, is_classroom_snapshot=True, is_private_practice=False,
                                     exam_instances__candidate_responses__attempt=attempt)
         return _private_file_response(question.private_image, "image/png")
+
+
+class SeriesAttemptSolutionView(ActiveUserRequiredMixin, View):
+    """The reviewed solution cut of one question, for this attempt only."""
+
+    def get(self, request, attempt_uuid, pk):
+        attempt = _authorized_series_attempt(request, attempt_uuid)
+        question = get_object_or_404(Question, pk=pk, is_classroom_snapshot=True, is_private_practice=False,
+                                     exam_instances__candidate_responses__attempt=attempt)
+        return _private_file_response(question.solution_image, "image/png")
