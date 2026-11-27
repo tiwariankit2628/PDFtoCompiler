@@ -1,4 +1,5 @@
 """Read-only, local configuration check for the optional Google sign-in flow."""
+import re
 from urllib.parse import unquote
 
 from django.conf import settings
@@ -50,6 +51,15 @@ class Command(BaseCommand):
         else:
             self.stdout.write("Set a valid PUBLIC_BASE_URL to determine the callback URL.")
 
+        project_number = self._project_number()
+        if project_number:
+            self.stdout.write(
+                f"This client ID belongs to Google Cloud project number {project_number}.")
+            self.stdout.write(
+                "Find that project at https://console.cloud.google.com/cloud-resource-manager "
+                "(the number column), then open its Clients page; a client never lives outside "
+                "the project it was created in.")
+
         self.stdout.write(
             "Local format check only: Google credentials, consent, network access and database migrations "
             "were not verified. Restart the site after changes and test with a Google account you control."
@@ -57,3 +67,12 @@ class Command(BaseCommand):
         self.stdout.write("Existing process environment variables take precedence over values in .env.")
         if issues:
             raise CommandError("Google Sign-In is not configured; correct the settings listed above.")
+
+    @staticmethod
+    def _project_number():
+        """Google prefixes every OAuth client ID with the owning project number."""
+        client_id = settings.GOOGLE_OAUTH_CLIENT_ID
+        if not isinstance(client_id, str):
+            return ""
+        match = re.fullmatch(r"(\d{6,20})-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id)
+        return match.group(1) if match else ""

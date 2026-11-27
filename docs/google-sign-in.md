@@ -81,6 +81,17 @@ When TLS terminates at a reverse proxy, set `TRUST_PROXY_HTTPS=True` **only** if
 
 The application uses a one-time, session-bound state, nonce, PKCE and Google's maintained verifier for signature, issuer, audience and token time checks. It stores only the linked Google subject and timestamps, not Google passwords, access tokens or refresh tokens. Expired state markers are cleaned opportunistically on later sign-in starts. There is no special scheduled cleanup or provider uptime guarantee. Protect session data and database backups. The callback URL carries a short-lived authorization code and state in its query string: configure application/server/reverse-proxy access logs **not** to record callback query strings, restrict logs and never post them publicly. The callback response uses `Referrer-Policy: no-referrer`; onboarding/password forms use `same-origin` so HTTPS CSRF checks work without sending referrers to third parties.
 
+**Finding a client you created earlier.** Every OAuth client ID starts with the
+numeric ID of the project that owns it (`123456789012-abc.apps.googleusercontent.com`).
+`python manage.py check_google_signin` prints that number. Open
+<https://console.cloud.google.com/cloud-resource-manager>, find the project with
+that number in the **Number** column, then open
+`https://console.cloud.google.com/auth/clients?project=<PROJECT_ID>` (older projects:
+`.../apis/credentials?project=<PROJECT_ID>`). If the project itself was deleted it
+appears under **Resource Manager -> Show deleted** for about 30 days and can be
+restored there; a deleted client inside a live project cannot be restored and must
+be recreated.
+
 If the **Clients** page shows *"Google auth platform not configured yet"*, you are
 looking at a **Google Cloud project that has no OAuth client**: check the project
 picker at the top (clients belong to one project, not to your account globally),

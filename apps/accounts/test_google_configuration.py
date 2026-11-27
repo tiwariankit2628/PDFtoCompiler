@@ -21,6 +21,12 @@ class GoogleConfigurationCheckTests(SimpleTestCase):
             call_command("check_google_signin", stdout=out)
         return out.getvalue()
 
+    def test_the_client_id_prefix_names_the_owning_project(self):
+        output = self.command_output()
+        self.assertIn("project number 123456789", output)
+        self.assertIn("cloud-resource-manager", output)
+        self.assertNotIn(CLIENT_SECRET, output)
+
     @patch("socket.socket.connect", side_effect=AssertionError("Network access was attempted"))
     def test_ready_check_is_read_only_and_never_prints_credentials(self, connect):
         # SimpleTestCase also forbids database queries. No provider is contacted.
