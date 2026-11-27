@@ -6,11 +6,18 @@ stacked fractions, superscripts and two-column worked examples, and the raw
 text loses the layout (that is how two different questions' work ended up in
 one explanation). So this module does what the question compiler already does:
 
-* find the line where each numbered solution starts;
-* cut that exact region out of the PDF as an image, from the heading down to
-  the next heading (a solution that continues on the next page gets a second
-  cut, stitched under the first);
+* find the printed card that holds each numbered solution — a solutions sheet
+  draws one bordered card per question, so the card itself is the cut, with its
+  border, its colours and its "Trap Alert" band intact and no way to reach the
+  neighbouring card;
+* fall back to the heading-to-heading region on sheets printed without cards
+  (a solution that continues on the next page gets a second cut, stitched under
+  the first);
 * keep the machine-read text only as a reference and optional caption.
+
+Reading a page card by card also stops working text from being mistaken for a
+heading: "12: net gain = 2 ATP", "4) whereas B2 is paramagnetic" or a narrow
+"Time: 40 sec" chip are inside a card, never a new solution.
 
 The founder reviews every crop, and only an explicit apply writes anything to
 the staged questions. Publishing then copies the crop into the immutable
@@ -38,7 +45,16 @@ CROP_SCALE = 2.0  # ~144 dpi: sharp enough for fractions, small enough to store
 _HEADING = re.compile(
     r"^\s*(?:(?:q|ques|question)\s*\.?\s*|ans(?:wer)?\s*\.?\s*|sol(?:ution)?\s*\.?\s*"
     r"|explanation\s*\.?\s*)?"
-    r"(\d{1,3})\s*(?:[.)\]:\-–])(?=\s|$)",
+    r"(\d{1,3})(?:[.)\]:\-–])(?=\s|$)",
+    re.IGNORECASE,
+)
+# A heading printed without a "Q"/"Ans"/"Solution" prefix must look like a
+# heading, not like a line of working: "12: net gain = 2 ATP" and "4) whereas B2
+# is paramagnetic" are continuations, not the start of a new solution.
+# An answer key row ("1-(3), 2-(1), 3-(4) ...") is a list, not a solution.
+_ANSWER_KEY_ROW = re.compile(r"^\s*\d{1,3}\s*[-–.)]\s*\(?\d\)?\s*[,;]")
+_HEADING_PREFIX = re.compile(
+    r"^\s*(?:q|ques|question|ans|answer|sol|solution|explanation)\s*\.?\s*",
     re.IGNORECASE,
 )
 _HEADING_SPACED = re.compile(r"^\s*(\d{1,3})\s{2,}(?=\S)")
@@ -75,9 +91,21 @@ def heading_number(line: str) -> int | None:
     stripped = " ".join(line.split())
     if not stripped:
         return None
+    if _ANSWER_KEY_ROW.match(stripped):
+        return None
     match = _HEADING.match(stripped)
-    if not match:
-        match = _HEADING_SPACED.match(stripped)
+    if match:
+        number = int(match.group(1))
+        remainder = stripped[match.end():].strip()
+        if remainder and not _HEADING_PREFIX.match(stripped):
+            first = remainder.lstrip("([{").lstrip()[:1]
+            # A printed heading starts with a capital, a digit or a bracket
+            # ("(3) 2.42 cm"). A lower-cased word or a symbol ("= 1.8 × 10−3")
+            # means this line is wrapped working text, not a new solution.
+            if first and first.isascii() and not (first.isupper() or first.isdigit()):
+                return None
+        return number if 1 <= number <= MAX_QUESTIONS else None
+    match = _HEADING_SPACED.match(stripped)
     if not match:
         return None
     number = int(match.group(1))
@@ -242,101 +270,272 @@ def _clean(lines: list[str]) -> str:
     return text[:MAX_CHARS_PER_SOLUTION]
 
 
+def _running_text(document, pages: list[int] | None = None) -> set[str]:
+    """Header/footer lines that repeat on most pages and belong to no solution."""
+    seen: dict[str, int] = {}
+    for page_index in range(document.page_count):
+        page = document.load_page(page_index)
+        height = page.rect.height
+        for line in _page_lines(page, page_index + 1):
+            if line.box[3] <= height * 0.10 or line.box[1] >= height * 0.90:
+                seen[line.text] = seen.get(line.text, 0) + 1
+    return {text for text, count in seen.items() if count >= 3}
+
+
+def _outermost_cards(page) -> list[list[float]]:
+    """The printed cards of a page with their decorations collapsed into one."""
+    boxes = sorted(_card_rects(page), key=lambda box: (box[2] - box[0]) * (box[3] - box[1]),
+                   reverse=True)
+    outer: list[list[float]] = []
+    for box in boxes:
+        if any(_inside(other, box, 0.5) for other in outer):
+            continue
+        outer.append(box)
+    return outer
+
+
+def _solution_cards(page, lines: list[_Line]) -> list[list[float]]:
+    """The cards that each hold one solution, on the page as printed.
+
+    A title banner, a page frame shared by every solution and the decorative
+    boxes inside a solution are not solution cards: using them would cut the
+    whole page or half of it. The innermost box that owns a solution wins.
+    """
+    heading_tops = [line.box[1] for line in lines if heading_number(line.text)]
+    first_heading = min(heading_tops) if heading_tops else None
+    candidates = [box for box in _card_rects(page)
+                  if any(_inside(box, line.box, 1.0) for line in lines)]
+    candidates.sort(key=lambda box: (box[2] - box[0]) * (box[3] - box[1]), reverse=True)
+    accepted: list[list[float]] = []
+    for box in candidates:
+        if any(_inside(other, box, 0.5) for other in accepted):
+            continue
+        inside = [line for line in lines if _inside(box, line.box, 1.2)]
+        if not inside:
+            continue
+        headings = sum(1 for line in inside if heading_number(line.text) is not None)
+        full_width = box[2] - box[0] > page.rect.width * 0.7
+        if headings == 0 and full_width and first_heading is not None and box[3] <= first_heading:
+            continue  # a title banner printed above the first solution
+        if headings > 1 and full_width:
+            continue  # a frame shared by solutions in both columns
+        accepted.append(box)
+    return accepted
+
+
+def _card_columns(cards: list[list[float]]) -> list[list[list[float]]]:
+    """Group cards into printed columns, left to right, then top to bottom.
+
+    Cards of a two-up solutions sheet start at two different left edges; a card
+    is in the same column as another when their x-ranges overlap. A full-width
+    banner is not a column, so it is ignored while grouping.
+    """
+    columns: list[dict] = []
+    for box in sorted(cards, key=lambda item: (item[0], item[1])):
+        for column in columns:
+            left, right = column["span"]
+            overlap = min(right, box[2]) - max(left, box[0])
+            if overlap >= min(right - left, box[2] - box[0]) * 0.4:
+                column["span"] = (min(left, box[0]), max(right, box[2]))
+                column["cards"].append(box)
+                break
+        else:
+            columns.append({"span": (box[0], box[2]), "cards": [box]})
+    for column in columns:
+        column["cards"].sort(key=lambda item: (round(item[1], 1), item[0]))
+    return [column["cards"] for column in columns]
+
+
+def _card_runs(card: list[float], lines: list[_Line]) -> list[dict]:
+    """The solutions printed inside one card, top to bottom.
+
+    Usually a card holds exactly one solution. When it holds several (a sheet
+    that shares one box), the card is split on its own headings so that no cut
+    can hold two explanations.
+    """
+    headings = [(index, heading_number(line.text)) for index, line in enumerate(lines)
+                if heading_number(line.text) is not None]
+    if not headings:
+        return [{"number": None, "heading": None, "lines": list(lines),
+                 "box": [card[0], card[1], card[2], card[3]]}]
+    runs = []
+    for position, (index, number) in enumerate(headings):
+        end = headings[position + 1][0] if position + 1 < len(headings) else len(lines)
+        top = card[1] if position == 0 else lines[index].box[1] - 2
+        bottom = card[3] if position + 1 >= len(headings) else lines[end].box[1] - 3
+        if bottom - top < 3:
+            continue
+        runs.append({"number": number, "heading": lines[index], "lines": lines[index:end],
+                     "box": [card[0], top, card[2], bottom]})
+    return runs
+
+
+def _start_candidate(book: dict, number: int) -> dict:
+    """Begin one printed candidate for a question number."""
+    candidate = {"texts": [], "boxes": {}}
+    book["candidates"].setdefault(number, []).append(candidate)
+    return candidate
+
+
+def _add_run(candidate: dict, run: dict, page_number: int) -> None:
+    """Append one printed run's text and cut to a candidate solution."""
+    for line in run["lines"]:
+        if line is run["heading"]:
+            remainder = heading_remainder(line.text)
+            if remainder:
+                candidate["texts"].append(remainder)
+        else:
+            candidate["texts"].append(line.text)
+    box = candidate["boxes"].setdefault(page_number, list(run["box"]))
+    box[0] = min(box[0], run["box"][0])
+    box[1] = min(box[1], run["box"][1])
+    box[2] = max(box[2], run["box"][2])
+    box[3] = max(box[3], run["box"][3])
+
+
+def _better_candidate(new: dict, old: dict) -> bool:
+    """True when a repeated number's later print is the real explanation.
+
+    A sheet can list its answers first ("Q1. Ans: (3)") and print the worked
+    solution pages later. The first print is then a stub, not the solution, so
+    a later print replaces it — but only when the stub is short and the later
+    one is a full explanation. Two genuine solutions to the same number are
+    never merged: the first is kept and the collision is reported.
+    """
+    old_text = _clean(old["texts"])
+    new_text = _clean(new["texts"])
+    return len(old_text) < 80 and len(new_text) >= 160
+
+
+def _read_card_page(page, page_number: int, lines: list[_Line], cards: list[list[float]],
+                    carry: dict[int, int], book: dict) -> dict[int, int]:
+    """Read a page whose solutions are printed inside their own cards."""
+    column_cards = [card for card in cards
+                    if card[2] - card[0] <= page.rect.width * 0.7] or cards
+    next_carry: dict[int, int] = {}
+    for column_index, column in enumerate(_card_columns(column_cards)):
+        current = carry.get(column_index)
+        previous_card = None
+        for position, card in enumerate(column):
+            inside = sorted((line for line in lines if _inside(card, line.box, 1.2)),
+                            key=lambda item: (round(item.box[1], 1), item.box[0]))
+            if not inside:
+                continue
+            # A card without its own heading only continues the solution above
+            # it: at the top of a column (a page break) or in a box that
+            # touches the previous card (a long solution in two boxes).
+            touches = previous_card is not None and card[1] - previous_card[3] <= 2
+            continuation = position == 0 or touches
+            previous_card = card
+            for run in _card_runs(card, inside):
+                if run["number"] is not None:
+                    if run["number"] in book["candidates"]:
+                        # The same number printed again: keep both prints as
+                        # separate candidates and report the collision. Merging
+                        # them is exactly how one crop swallows another.
+                        book["duplicates"].add(run["number"])
+                    else:
+                        book["order"].append(run["number"])
+                    current = _start_candidate(book, run["number"])
+                if current is None:
+                    continue
+                if run["number"] is None and not continuation:
+                    continue  # a decoration box, not the rest of a solution
+                _add_run(current, run, page_number)
+        if current is not None:
+            next_carry[column_index] = current
+    return next_carry
+
+
+def _read_flow_page(page, page_number: int, lines: list[_Line], carry: dict[int, int],
+                    book: dict) -> dict[int, int]:
+    """Read a page without printed cards: headings in column order."""
+    bands = _column_bands(lines, page.rect.width)
+    by_column: dict[int, list[_Line]] = {}
+    for line in lines:
+        by_column.setdefault(_column_index(line.box, bands), []).append(line)
+    next_carry: dict[int, int] = {}
+    for column in sorted(by_column):
+        # A solution longer than the column continues at the top of the next
+        # page without repeating its heading.
+        current = carry.get(column)
+        for line in sorted(by_column[column], key=lambda item: (round(item.box[1], 1), item.box[0])):
+            number = heading_number(line.text)
+            if number is not None:
+                if number in book["candidates"]:
+                    book["duplicates"].add(number)
+                else:
+                    book["order"].append(number)
+                current = _start_candidate(book, number)
+                remainder = heading_remainder(line.text)
+                if remainder:
+                    current["texts"].append(remainder)
+            elif current is None:
+                continue
+            else:
+                current["texts"].append(line.text)
+            if current is None:
+                continue
+            box = current["boxes"].setdefault(
+                page_number, [line.box[0], line.box[1], line.box[2], line.box[3]])
+            box[0] = min(box[0], line.box[0])
+            box[1] = min(box[1], line.box[1])
+            box[2] = max(box[2], line.box[2])
+            box[3] = max(box[3], line.box[3])
+        if current is not None:
+            next_carry[column] = current
+    return next_carry
+
+
 def extract_blocks(data: bytes, report: dict | None = None) -> tuple[dict[int, SolutionBlock], int]:
     """Return ({number: block}, page_count) with a page cut for every solution.
+
+    The printed card is the unit: a solutions sheet draws one bordered card per
+    question, so its own rectangle is the exact cut — it carries the border,
+    its colours and its "Trap Alert" band, and it can never reach into the
+    neighbouring solution. Pages printed without cards fall back to reading the
+    headings in column order.
 
     ``report`` (optional) is filled with diagnostics for the review screen:
     question numbers that appear more than once in the PDF.
     """
     document = _open(data)
     try:
-        # Running headers and footers repeat on most pages; they are not part of
-        # any solution and must never stretch a cut to the page edge.
-        seen_in_margin: dict[str, int] = {}
-        for page_index in range(document.page_count):
-            page = document.load_page(page_index)
-            height = page.rect.height
-            for line in _page_lines(page, page_index + 1):
-                if line.box[3] <= height * 0.10 or line.box[1] >= height * 0.90:
-                    seen_in_margin[line.text] = seen_in_margin.get(line.text, 0) + 1
-        running_text = {text for text, count in seen_in_margin.items() if count >= 3}
-
-        duplicates: set[int] = set()
-        order: list[int] = []
-        texts: dict[int, list[str]] = {}
-        boxes: dict[int, dict[int, list[float]]] = {}
-        line_block: dict[int, int] = {}
+        running_text = _running_text(document)
+        book: dict = {"order": [], "candidates": {}, "duplicates": set()}
         carry: dict[int, int] = {}
+        card_pages = flow_pages = 0
         for page_index in range(document.page_count):
             page = document.load_page(page_index)
             page_number = page_index + 1
             lines = [line for line in _page_lines(page, page_number) if line.text not in running_text]
             if not lines:
                 continue
-            cards = _card_rects(page)
-            bands = _column_bands(lines, page.rect.width, cards)
-            by_column: dict[int, list[_Line]] = {}
-            for line in lines:
-                by_column.setdefault(_column_index(line.box, bands), []).append(line)
-
-            next_carry: dict[int, int] = {}
-            for column in sorted(by_column):
-                # A solution longer than the column continues at the top of the
-                # next page without repeating its heading.
-                current: int | None = carry.get(column)
-                for line in sorted(by_column[column], key=lambda item: (round(item.box[1], 1), item.box[0])):
-                    number = heading_number(line.text)
-                    if number is not None:
-                        if number in boxes:
-                            # The same number appears again (a sheet that
-                            # restarts numbering). Merging the two solutions is
-                            # exactly how one crop swallows another, so keep the
-                            # first and report the collision instead.
-                            duplicates.add(number)
-                            current = None
-                            continue
-                        current = number
-                        order.append(number)
-                        texts[number] = []
-                        boxes[number] = {}
-                        remainder = heading_remainder(line.text)
-                        if remainder:
-                            texts[number].append(remainder)
-                    elif current is None:
-                        continue
-                    else:
-                        texts[current].append(line.text)
-                    if current is None:
-                        continue
-                    line_block[id(line)] = current
-                    page_box = boxes[current].setdefault(
-                        page_number, [line.box[0], line.box[1], line.box[2], line.box[3]])
-                    page_box[0] = min(page_box[0], line.box[0])
-                    page_box[1] = min(page_box[1], line.box[1])
-                    page_box[2] = max(page_box[2], line.box[2])
-                    page_box[3] = max(page_box[3], line.box[3])
-                if current is not None:
-                    next_carry[column] = current
-            carry = next_carry
-
-            # Prefer the printed card when exactly one solution lives inside it.
-            for card in cards:
-                inside = {line_block[id(line)] for line in lines
-                          if _inside(card, line.box) and id(line) in line_block}
-                if len(inside) != 1:
-                    continue
-                number = inside.pop()
-                page_box = boxes[number].get(page_number)
-                if page_box is None:
-                    continue
-                page_box[:] = [min(page_box[0], card[0]), min(page_box[1], card[1]),
-                               max(page_box[2], card[2]), max(page_box[3], card[3])]
+            cards = _solution_cards(page, lines)
+            if cards:
+                card_pages += 1
+                carry = _read_card_page(page, page_number, lines, cards, carry, book)
+                # Text printed outside every card is never thrown away: a small
+                # card can fall below the size filter, and its solution must
+                # still be found.
+                outside = [line for line in lines
+                           if not any(_inside(card, line.box, 1.2) for card in cards)]
+                if any(heading_number(line.text) is not None for line in outside):
+                    carry = _read_flow_page(page, page_number, outside, carry, book)
+            else:
+                flow_pages += 1
+                carry = _read_flow_page(page, page_number, lines, carry, book)
 
         blocks: dict[int, SolutionBlock] = {}
-        for number in order:
-            text = _clean(texts.get(number, []))
+        for number in book["order"]:
+            candidates = book["candidates"][number]
+            chosen = candidates[0]
+            for candidate in candidates[1:]:
+                if _better_candidate(candidate, chosen):
+                    chosen = candidate
+            text = _clean(chosen["texts"])
             cuts = []
-            for page_number, box in sorted(boxes[number].items()):
+            for page_number, box in sorted(chosen["boxes"].items()):
                 page = document.load_page(page_number - 1)
                 rect = page.rect
                 pad = 1.5
@@ -348,8 +547,16 @@ def extract_blocks(data: bytes, report: dict | None = None) -> tuple[dict[int, S
             if text or cuts:
                 blocks[number] = SolutionBlock(number=number, text=text, segments=cuts)
         if report is not None:
-            report["duplicates"] = sorted(duplicates)
+            report["duplicates"] = sorted(book["duplicates"])
+            report["card_pages"] = card_pages
+            report["flow_pages"] = flow_pages
         if not blocks:
+            text = sum(len(document.load_page(index).get_text().strip())
+                       for index in range(document.page_count))
+            if text < 40 * document.page_count:
+                raise SolutionExtractionError(
+                    "This solutions PDF has no text layer (it looks like a scan), so the cuts "
+                    "cannot be placed. Upload the digital PDF the publisher shared.")
             raise SolutionExtractionError(
                 "No numbered solutions were found. Start each solution with its question "
                 "number, for example '1.' or 'Q2:'.")

@@ -160,3 +160,70 @@ class SolutionParsingTests(SimpleTestCase):
         self.assertEqual(sorted(rebuilt), [1, 2])
         self.assertEqual(rebuilt[2].text, "Second.")
         self.assertTrue(rebuilt[2].segments)
+
+
+class SolutionsCardLayoutTests(SimpleTestCase):
+    """The printed card is the cut: nothing of a neighbour may be included."""
+
+    def test_a_chip_above_the_heading_stays_inside_its_own_card(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=600, height=800)
+            for top, number, chip in ((50, 1, "Time: 40 sec"), (160, 2, "Time: 35 sec")):
+                page.draw_rect(fitz.Rect(40, top, 290, top + 90), color=(0.6, 0.6, 0.6),
+                               fill=(0.97, 0.98, 0.99))
+                page.insert_text((200, top + 14), chip, fontsize=8)
+                page.insert_text((50, top + 26), f"{number}. The solution of question {number}.",
+                                 fontsize=10)
+                page.insert_text((50, top + 44), "Working continues on this line.", fontsize=10)
+            data = doc.write()
+        blocks, _ = solutions.extract_blocks(data)
+        self.assertEqual(sorted(blocks), [1, 2])
+        first = blocks[1].segments[0]["box"]
+        second = blocks[2].segments[0]["box"]
+        self.assertAlmostEqual(first[1], 50, delta=3)
+        self.assertAlmostEqual(first[3], 140, delta=3)
+        self.assertLess(first[3], second[1] + 1, "the first card's cut reached into the second")
+        self.assertIn("Working continues", blocks[1].text)
+        self.assertNotIn("question 2", blocks[1].text)
+
+    def test_working_text_never_starts_a_new_solution(self):
+        data = solutions_pdf([[
+            "1. Solve the ratio problem.",
+            "1 : 1 is the ratio of the two parts.",
+            "4) whereas B2 is paramagnetic in this state.",
+            "12: net gain = 2 ATP per glucose.",
+            "= 1.8 x 10-3 is the final value.",
+            "2. The second solution.",
+        ]])
+        blocks, _ = solutions.extract_blocks(data)
+        self.assertEqual(sorted(blocks), [1, 2])
+        for phrase in ("1 : 1 is", "whereas B2", "net gain", "1.8 x 10-3"):
+            self.assertIn(phrase, blocks[1].text)
+        self.assertLess(len(blocks[1].segments), 3)
+
+    def test_an_answer_key_row_is_not_a_solution(self):
+        data = solutions_pdf([[
+            "1-(3), 2-(1), 3-(4), 4-(2)",
+            "1. The worked solution of question one.",
+        ]])
+        blocks, _ = solutions.extract_blocks(data)
+        self.assertEqual(sorted(blocks), [1])
+        self.assertIn("worked solution", blocks[1].text)
+
+    def test_a_short_answer_listing_is_replaced_by_the_worked_solution(self):
+        with fitz.open() as doc:
+            first = doc.new_page(width=600, height=800)
+            first.insert_text((40, 60), "1. Ans: (3)", fontsize=10)
+            second = doc.new_page(width=600, height=800)
+            second.insert_text((40, 60), "1. Ans: (3) 2.42 cm", fontsize=10)
+            for index in range(6):
+                second.insert_text((40, 80 + index * 16),
+                                   f"Step {index + 1}: the observed reading and the zero error give "
+                                   "the true reading after subtracting the correction.", fontsize=10)
+            data = doc.write()
+        report = {}
+        blocks, _ = solutions.extract_blocks(data, report=report)
+        self.assertEqual(sorted(blocks), [1])
+        self.assertIn("true reading", blocks[1].text)
+        self.assertEqual([segment["page"] for segment in blocks[1].segments], [2])
+        self.assertEqual(report["duplicates"], [1])

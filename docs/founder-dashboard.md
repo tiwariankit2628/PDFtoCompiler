@@ -76,6 +76,33 @@ python manage.py founder_access revoke --username EXACT_EXISTING_USERNAME --conf
 
 Revocation does not require the encryption key and invalidates unlocked sessions on their next request; it cannot cancel a response that already passed authorization and is in progress. To replace a lost authenticator, revoke and then grant again in a trusted terminal. There are no recovery codes or self-service reset. If the encryption key is lost or replaced, existing seeds cannot be recovered without its protected backup; revoke and re-enroll **each** affected founder under the replacement key. Back up the key separately from the database, limit operator access, and test your recovery procedure. CLI grant/revoke events are attributed to “System”; use separately protected host/operator logs to identify the human operator.
 
+## Attaching a solutions PDF to a paper
+
+Open the paper's review screen and choose **Solutions PDF**, then upload the
+publisher's solutions/explanation file. The upload itself changes nothing that
+students see.
+
+- A solutions sheet prints one bordered card per question. That card is the cut:
+  the stored picture is the card exactly as printed, with its border, colours and
+  its "Trap Alert" band, and it can never reach into the neighbouring solution.
+- Sheets printed without cards fall back to the heading-to-heading region in
+  column order. A solution that continues on the next page gets one cut per page,
+  stacked into a single picture.
+- The machine-read text is kept only as a reference and an optional caption. The
+  picture is what students see under "Step-by-Step Solution", so an imperfect
+  transcription cannot reach a student on its own.
+- A number printed twice (an answers summary followed by the worked solutions) is
+  reported after the upload. A short answer listing is replaced by the longer
+  worked solution; two real solutions to the same number are never merged — the
+  first is kept and the collision is listed for review.
+- Scanned files with no text layer are refused with a clear message: the cuts
+  cannot be placed without the printed text.
+
+Review each crop, then **Apply**. Applying writes to the staged questions only;
+publishing copies the crop into the immutable test snapshot. For an already
+published test, tick the "update live" option so the crops are attached to the
+published snapshot as well.
+
 ## What the numbers mean
 
 - **Registered students/teachers** are accounts in those current roles. “Enabled” means `is_active`; it does not mean online. JEE/NEET counts use the explicit current student track. Unclassified legacy accounts are not guessed.
