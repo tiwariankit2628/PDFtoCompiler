@@ -8,6 +8,23 @@ redeploying. Total cost here is roughly **₹450–700/month**.
 > business website, and verification emails land better with SPF/DKIM on a domain
 > you own. For test mode and early students, the free subdomain is enough.
 
+## 0. The one-command path
+
+Steps 2-8 below are automated by `deploy/bootstrap.sh`. On a fresh Ubuntu 24.04
+box, with the DNS name already pointing at it:
+
+```bash
+sudo REPO_URL=https://github.com/<you>/PDFtoCompiler.git \
+     DOMAIN=yourname.duckdns.org EMAIL=you@example.com \
+     bash deploy/bootstrap.sh
+```
+
+It installs the packages, creates the app user, PostgreSQL and Redis, writes a
+production `.env` with generated secrets (nothing is printed), installs systemd
+and nginx, issues the certificate, runs the first release and sets up nightly
+backups. It is safe to re-run. Read the rest of this page to understand what it
+did, or to do it by hand.
+
 ## 1. What to rent
 
 | Item | Pick | Approx cost |

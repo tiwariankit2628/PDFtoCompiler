@@ -16,7 +16,9 @@ fi
 echo "Rolling back to $(basename "${target%/}")"
 ln -sfn "${target%/}" "$CURRENT.tmp"
 mv -Tf "$CURRENT.tmp" "$CURRENT"
-sudo systemctl restart "$SERVICE" || systemctl restart "$SERVICE"
+if [[ $(id -u) -eq 0 ]]; then systemctl restart "$SERVICE"
+elif sudo -n systemctl restart "$SERVICE" 2>/dev/null; then :
+else echo "Cannot restart $SERVICE: run as root or allow passwordless sudo" >&2; exit 1; fi
 for _ in $(seq 1 20); do
   curl -fsS "http://127.0.0.1:$PORT/healthz/" >/dev/null 2>&1 && { echo "Rollback healthy."; exit 0; }
   sleep 1

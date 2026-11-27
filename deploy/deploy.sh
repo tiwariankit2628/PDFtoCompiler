@@ -88,11 +88,22 @@ echo "==> switching current -> releases/$STAMP"
 ln -sfn "$NEW" "$CURRENT.tmp"
 mv -Tf "$CURRENT.tmp" "$CURRENT"
 
+restart_unit() {
+  if [[ $(id -u) -eq 0 ]]; then
+    systemctl restart "$1"
+  elif sudo -n systemctl restart "$1" 2>/dev/null; then
+    :
+  else
+    echo "Cannot restart $1: run as root, or grant passwordless sudo for systemctl" >&2
+    return 1
+  fi
+}
+
 echo "==> restarting $SERVICE"
-sudo systemctl restart "$SERVICE" || systemctl restart "$SERVICE"
+restart_unit "$SERVICE"
 for unit in parikshara-celery parikshara-beat; do
   if systemctl list-unit-files "$unit.service" >/dev/null 2>&1; then
-    sudo systemctl restart "$unit" || true
+    restart_unit "$unit" || true
   fi
 done
 
@@ -106,7 +117,7 @@ if [[ "$healthy" != "1" ]]; then
   echo "health check failed. Rolling back." >&2
   if [[ -n "$PREVIOUS" ]]; then
     ln -sfn "$PREVIOUS" "$CURRENT"
-    sudo systemctl restart "$SERVICE" || true
+    restart_unit "$SERVICE" || true
   fi
   exit 1
 fi
@@ -116,7 +127,7 @@ if ! "$VENV_PY" "$CURRENT/manage.py" smoke_test; then
   echo "smoke test failed. Rolling back to ${PREVIOUS:-nothing}." >&2
   if [[ -n "$PREVIOUS" ]]; then
     ln -sfn "$PREVIOUS" "$CURRENT"
-    sudo systemctl restart "$SERVICE" || true
+    restart_unit "$SERVICE" || true
   fi
   exit 1
 fi
