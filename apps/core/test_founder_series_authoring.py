@@ -8,6 +8,7 @@ from decimal import Decimal
 from itertools import count
 from unittest.mock import MagicMock, patch
 
+import fitz
 import pyotp
 import razorpay
 from cryptography.fernet import Fernet
@@ -82,6 +83,61 @@ class FounderSeriesAuthoringTests(TestCase):
         slot.refresh_from_db()
         self.assertIsNotNone(slot.exam_id)
         return slot.exam
+
+    @staticmethod
+    def solutions_pdf(blocks):
+        with fitz.open() as doc:
+            page = doc.new_page(width=600, height=800)
+            y = 60
+            for number, text in blocks:
+                page.insert_text((40, y), f"{number}. {text}", fontsize=10)
+                y += 26
+            return doc.write()
+
+    def test_a_separate_solutions_pdf_reaches_the_published_snapshot(self):
+        series = self.create_series(count=2, price="299.00", free=1)
+        slot = self.upload(series, position=2)
+        paper = slot.source_paper
+        staged = list(paper.extracted_questions.order_by("question_number", "id"))
+        self.assertTrue(staged)
+
+        data = self.solutions_pdf([(q.question_number, f"Worked solution for question {q.question_number}.")
+                                   for q in staged])
+        response = self.founder.post(
+            reverse("founder:paper_solutions", args=[paper.pk]),
+            {"solutions_pdf": SimpleUploadedFile("solutions.pdf", data, content_type="application/pdf")})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Worked solution for question 1")
+        self.assertTrue(paper.solution_uploads.exists())
+
+        payload = {"overwrite": "yes"}
+        for question in staged:
+            payload[f"solution_{question.pk}"] = f"Explained answer {question.question_number}."
+        response = self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]), payload)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(paper.extracted_questions.filter(explanation="").count(), 0)
+
+        exam = self.publish_test(slot)
+        snapshots = list(exam.exam_questions.select_related("question").order_by("order"))
+        self.assertTrue(snapshots)
+        self.assertTrue(all(item.question.explanation for item in snapshots),
+                        [item.question.explanation for item in snapshots])
+
+    def test_solutions_apply_never_overwrites_without_permission(self):
+        series = self.create_series(count=2, price="299.00", free=1)
+        slot = self.upload(series, position=2)
+        paper = slot.source_paper
+        first = paper.extracted_questions.order_by("question_number", "id").first()
+        first.explanation = "Hand-written explanation."
+        first.save(update_fields=["explanation"])
+        self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]),
+                          {f"solution_{first.pk}": "Replacement text."})
+        first.refresh_from_db()
+        self.assertEqual(first.explanation, "Hand-written explanation.")
+        self.founder.post(reverse("founder:paper_solutions_apply", args=[paper.pk]),
+                          {"overwrite": "yes", f"solution_{first.pk}": "Replacement text."})
+        first.refresh_from_db()
+        self.assertEqual(first.explanation, "Replacement text.")
 
     def test_catalog_draft_pdf_review_publication_and_student_start(self):
         series = self.create_series(count=2)

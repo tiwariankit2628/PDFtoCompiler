@@ -476,3 +476,31 @@ class PracticeLocalEstimate(models.Model):
     last_error = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class SolutionUpload(models.Model):
+    """A separate solutions/explanation PDF for one uploaded question paper.
+
+    The text is parsed locally and kept out of public storage. Nothing here
+    writes to a published test: the founder reviews the mapping and applies it
+    to the staged questions, and only a later publish copies explanations into
+    the immutable snapshot students see.
+    """
+
+    paper = models.ForeignKey(QuestionPaperUpload, on_delete=models.CASCADE,
+                              related_name="solution_uploads")
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                    related_name="solution_uploads")
+    file = models.FileField(upload_to="solutions/%Y/%m/", storage=private_practice_storage)
+    parsed = models.JSONField(default=dict, blank=True,
+                              help_text="Question number -> extracted solution text.")
+    matched = models.PositiveIntegerField(default=0)
+    applied = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Solutions for {self.paper_id}"

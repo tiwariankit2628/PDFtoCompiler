@@ -30,6 +30,7 @@ from apps.questions import classroom_views
 from apps.questions.extractor import PDFQuestionExtractor
 from apps.questions.models import AnswerStatus, ExtractedFigure, ExtractedQuestion, QuestionPaperUpload
 from apps.questions.presentation import decorate_staged_question
+from apps.questions.solutions import solution_rows
 from apps.questions.private_storage import private_practice_storage
 from .founder_metrics import CAPTURED
 from .founder_security import FounderRequiredMixin, founder_audit, lock_founder_for_write
@@ -1079,3 +1080,98 @@ class FounderQuickQuestionAddView(FounderRequiredMixin, View):
 class FounderQuickPublishView(FounderRequiredMixin, View):
     def post(self, request, pk):
         return redirect("founder:admin_series_detail", pk=pk)
+
+
+class FounderPaperSolutionsView(FounderRequiredMixin, View):
+    """Attach a separate solutions PDF and review the extracted text.
+
+    Extraction is local and rule-based; nothing reaches a published test from
+    here. The founder edits what is wrong and applies it to the staged paper,
+    and the ordinary publish step copies the text into the snapshot.
+    """
+
+    template_name = "founder/paper_solutions.html"
+
+    def _context(self, request, paper, last=None, rows=None, unmatched=None):
+        slot = SeriesSlot.objects.filter(source_paper=paper).select_related("series").first()
+        last = last or paper.solution_uploads.first()
+        if rows is None:
+            rows, unmatched = solution_rows(paper, last.parsed if last else {})
+        return context(slot=slot, paper=paper, last=last, rows=rows, unmatched=unmatched,
+                       already_published=bool(slot and slot.exam_id),
+                       back_url=(reverse("founder:paper_review", args=[paper.pk]) if slot else
+                                 reverse("founder:series")))
+
+    def get(self, request, pk):
+        paper = _owned_private_paper(request.user, pk=pk)
+        return render(request, self.template_name, self._context(request, paper))
+
+    def post(self, request, pk):
+        from apps.questions import solutions as solution_service
+        from apps.questions.models import SolutionUpload
+
+        paper = _owned_private_paper(request.user, pk=pk)
+        upload = request.FILES.get("solutions_pdf")
+        if not upload:
+            messages.error(request, "Choose a solutions PDF first.")
+            return redirect("founder:paper_solutions", pk=paper.pk)
+        data = upload.read()
+        try:
+            parsed, pages = solution_service.extract(data)
+        except solution_service.SolutionExtractionError as error:
+            messages.error(request, str(error))
+            return redirect("founder:paper_solutions", pk=paper.pk)
+        except Exception:
+            messages.error(request, "That PDF could not be read. Nothing was changed.")
+            return redirect("founder:paper_solutions", pk=paper.pk)
+        rows, unmatched = solution_rows(paper, parsed)
+        matched = len(rows) - sum(1 for row in rows if row["source"] == "missing")
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            record = SolutionUpload(paper=paper, uploaded_by=user,
+                                    parsed={str(number): text for number, text in parsed.items()},
+                                    matched=matched)
+            record.file.save(upload.name or "solutions.pdf", ContentFile(data), save=False)
+            record.save()
+            founder_audit(user, "FOUNDER_SOLUTIONS_UPLOADED",
+                          f"Read {len(parsed)} solutions from {pages} page(s) for paper #{paper.pk}.")
+        messages.success(request, f"Read {len(parsed)} solution(s) from {pages} page(s). "
+                                  "Review the text below, then apply it.")
+        return render(request, self.template_name, self._context(request, paper, last=record,
+                                                                 rows=rows, unmatched=unmatched))
+
+
+class FounderPaperSolutionsApplyView(FounderRequiredMixin, View):
+    """Save the reviewed explanation text onto the staged questions."""
+
+    def post(self, request, pk):
+        from apps.questions import solutions as solution_service
+        from apps.questions.models import SolutionUpload
+
+        paper = _owned_private_paper(request.user, pk=pk)
+        entries = []
+        for question in paper.extracted_questions.filter(include_in_practice=True):
+            key = f"solution_{question.pk}"
+            if key in request.POST:
+                entries.append((question.pk, request.POST.get(key, "")))
+        overwrite = request.POST.get("overwrite") == "yes"
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            result = solution_service.apply_explanations(paper, entries, overwrite=overwrite)
+            latest = paper.solution_uploads.first()
+            if latest:
+                latest.applied = result["updated"]
+                latest.applied_at = timezone.now()
+                latest.save(update_fields=["applied", "applied_at"])
+            founder_audit(user, "FOUNDER_SOLUTIONS_APPLIED",
+                          f"Saved {result['updated']} explanation(s) on paper #{paper.pk}"
+                          + (f", skipped {result['skipped']} with existing text." if result["skipped"] else "."))
+        if result["updated"]:
+            messages.success(request, f"Saved {result['updated']} explanation(s). "
+                                      "They reach students only when the test is published.")
+        if result["skipped"]:
+            messages.warning(request, f"{result['skipped']} question(s) already had an explanation and were "
+                                      "kept. Tick the overwrite box to replace them.")
+        if not result["updated"] and not result["skipped"]:
+            messages.info(request, "No explanation text was submitted.")
+        return redirect("founder:paper_review", pk=paper.pk)

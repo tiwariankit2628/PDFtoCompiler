@@ -1,0 +1,47 @@
+{% extends 'founder/base.html' %}
+{% block title %}Solutions · {{ paper.title }}{% endblock %}
+{% block breadcrumb %}Solutions PDF{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">← Back</a>
+<div class="page-intro"><div><p class="eyebrow">STEP-BY-STEP SOLUTIONS</p><h1>{{ paper.title }}<span class="heading-period">.</span></h1>
+<p>Upload a separate solutions PDF. Each solution must start with its question number ("1.", "Q2:"). Text is read on this server only — no cloud service, no model.</p></div></div>
+
+<div class="surface p-4 mb-4">
+  <h2 class="h5 fw-bold mb-3">1. Upload the solutions PDF</h2>
+  <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end">
+    {% csrf_token %}
+    <div><label class="form-label small" for="solutions_pdf">Solutions PDF (max 20 MB)</label>
+      <input class="form-control" type="file" id="solutions_pdf" name="solutions_pdf" accept="application/pdf" required></div>
+    <button class="button button-coral" type="submit">Read solutions</button>
+  </form>
+  {% if last %}<p class="small-note mt-3 mb-0">Last upload: {{ last.created_at|date:'d M Y, H:i' }} · {{ last.parsed|length }} solution(s) read{% if last.applied %} · {{ last.applied }} applied{% endif %}</p>{% endif %}
+</div>
+
+<div class="surface p-4">
+  <h2 class="h5 fw-bold mb-1">2. Review and apply</h2>
+  <p class="small-note">The box shows the text students will see under “Step-by-Step Solution &amp; Explanation” after the test is published. Edit freely; empty boxes stay blank.</p>
+  {% if already_published %}<div class="notice notice-warn">This test is already published. The live copy keeps the explanations it was published with, so edits here will not change it.</div>{% endif %}
+  {% if unmatched %}<div class="notice notice-warn">Solutions were read for question number(s) {{ unmatched|join:", " }} but this paper has no such question. They are ignored.</div>{% endif %}
+  <form method="post" action="{% url 'founder:paper_solutions_apply' paper.pk %}">
+    {% csrf_token %}
+    <div class="table-responsive"><table class="table align-middle small">
+      <thead><tr><th style="width:70px">Q#</th><th style="width:120px">Source</th><th>Explanation</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td class="fw-bold">{{ row.number }}</td>
+          <td>{% if row.source == 'existing' %}<span class="badge-soft">already saved</span>{% elif row.source == 'pdf' %}<span class="badge-soft badge-good">from PDF</span>{% else %}<span class="badge-soft">not found</span>{% endif %}</td>
+          <td><textarea class="form-control" name="solution_{{ row.question.pk }}" rows="3" maxlength="8000">{{ row.text }}</textarea></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="3" class="text-muted">No staged questions yet. Extract the paper first.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <div class="d-flex flex-wrap gap-3 align-items-center mt-3">
+      <label class="small"><input type="checkbox" name="overwrite" value="yes"> Replace explanations that already have text</label>
+      <button class="button button-coral" type="submit" {% if not rows %}disabled{% endif %}>Save explanations</button>
+    </div>
+  </form>
+</div>
+{% endblock %}
