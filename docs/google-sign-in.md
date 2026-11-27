@@ -81,4 +81,13 @@ When TLS terminates at a reverse proxy, set `TRUST_PROXY_HTTPS=True` **only** if
 
 The application uses a one-time, session-bound state, nonce, PKCE and Google's maintained verifier for signature, issuer, audience and token time checks. It stores only the linked Google subject and timestamps, not Google passwords, access tokens or refresh tokens. Expired state markers are cleaned opportunistically on later sign-in starts. There is no special scheduled cleanup or provider uptime guarantee. Protect session data and database backups. The callback URL carries a short-lived authorization code and state in its query string: configure application/server/reverse-proxy access logs **not** to record callback query strings, restrict logs and never post them publicly. The callback response uses `Referrer-Policy: no-referrer`; onboarding/password forms use `same-origin` so HTTPS CSRF checks work without sending referrers to third parties.
 
+If the **Clients** page shows *"Google auth platform not configured yet"*, you are
+looking at a **Google Cloud project that has no OAuth client**: check the project
+picker at the top (clients belong to one project, not to your account globally),
+and the signed-in Google account. A client that was never created in that project
+cannot be "restored" - create a Web application client there and copy its ID and
+secret into `.env`. Deleting a client does not delete the site's accounts, but
+Google's subject id is per client, so linked users must connect Google again (or
+sign in with their password).
+
 If Google reports `redirect_uri_mismatch`, compare the registered callback with the actual configured scheme, hostname, port, path and trailing slash. If the site reports an origin or session error, open the configured address directly, allow cookies, check the HTTPS proxy configuration and restart the flow. If Google refuses a user, check the current audience/testing/consent rules. Do not debug by sharing secrets, callback URLs, tokens, cookies or personal account data.
