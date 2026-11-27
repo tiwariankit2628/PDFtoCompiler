@@ -83,7 +83,10 @@ def google_start(request):
     if not config:
         return _failure(request, "Google sign-in is not configured yet. Please use your existing sign-in or contact the administrator.")
     if not same_configured_origin(request, config):
-        return _failure(request, "Open the site's configured address before starting Google sign-in, then try again.")
+        return _failure(
+            request,
+            f"This site is configured for {config['origin']}. Open that address, "
+            "then start Google sign-in again.")
     mode = request.POST.get("mode", "signin")
     if mode not in ("signin", "link"):
         return _failure(request, "Please start Google sign-in again.")

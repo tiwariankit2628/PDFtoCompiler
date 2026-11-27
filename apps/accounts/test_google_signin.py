@@ -98,6 +98,15 @@ class GoogleSignInWorkflowTests(TestCase):
             self.assertRedirects(response, reverse("core:dashboard_router"), fetch_redirect_response=False)
             self.assertEqual(int(self.client.session[SESSION_KEY]), user.pk)
 
+    @override_settings(ALLOWED_HOSTS=["127.0.0.1", "localhost", "testserver"])
+    def test_a_different_host_names_the_configured_origin(self):
+        response = self.client.post(reverse("accounts:google_start"), {"mode": "signin"},
+                                    HTTP_HOST="localhost:8000")
+        self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)
+        page = self.client.get(reverse("accounts:login"), HTTP_HOST="localhost:8000")
+        self.assertContains(page, "configured for http://127.0.0.1:8000")
+        self.assertFalse(GoogleOAuthState.objects.exists())
+
     def test_start_uses_csrf_state_nonce_pkce_and_minimum_scopes(self):
         state, params, response = self.start(next_url="/exams/?page=1")
         self.assertEqual(params["client_id"], [CLIENT_ID])
