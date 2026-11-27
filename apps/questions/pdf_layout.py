@@ -568,6 +568,108 @@ class DigitalQuestionLayout:
         self.parallel_pages = pages
         self.parallel_primary = 1 if scores[1] > scores[0] else 0
 
+    def _question_text_after(self, anchor, following=None):
+        """The printed text that belongs to ``anchor`` in its own column."""
+        page_index = anchor.page_index
+        x0, x1 = self._column_bounds(page_index, self._column_of(anchor))
+        if following is not None and following.page_index == page_index:
+            bottom = following.rect.y0 - 5
+        else:
+            bottom = self.doc[page_index].rect.height
+        rect = fitz.Rect(x0, max(0.0, anchor.rect.y0 - 5), x1, bottom)
+        if rect.y1 <= rect.y0:
+            return ""
+        text = self._text_in_rect(page_index, rect)
+        return re.sub(r"(?<!\w)" + re.escape(anchor.label.strip()) + r"(?!\d)", "", text, count=1)
+
+    def _anchor_line(self, anchor):
+        return next((text for text, box, _ in self.lines[anchor.page_index]
+                     if box == anchor.rect), "")
+
+    def _is_header_band(self, page_index, top, bottom):
+        """True for a thin strip that only repeats the page's running head."""
+        if bottom - top >= self._text_unit(page_index) * .85:
+            return False
+        height = self.doc[page_index].rect.height
+        return top < height * .06 or bottom > height * .94
+
+    def _prefer_question_margin(self, anchors):
+        """Prefer a page's own question margin over an inset instruction label.
+
+        A cover page numbers its instruction paragraphs ("1." "2." "3." "4.")
+        slightly inset from the question margin, and one of those labels can win
+        the anchor selection over the paper's own question 4. Such a label is
+        dropped only when another candidate on the same page prints the same
+        number at that column's outer question margin.
+        """
+        outer = {}
+        for candidate in self.numbered:
+            key = (candidate.page_index, self._column_of(candidate))
+            outer[key] = min(outer.get(key, candidate.rect.x0), candidate.rect.x0)
+        rivals = {}
+        for candidate in self.numbered:
+            rivals.setdefault((candidate.page_index, candidate.number), []).append(candidate)
+        kept = []
+        for anchor in anchors:
+            margin = outer.get((anchor.page_index, self._column_of(anchor)))
+            if margin is not None and abs(anchor.rect.x0 - margin) > 1.5:
+                same_number = [other for other in rivals.get((anchor.page_index, anchor.number), [])
+                               if other is not anchor and abs(other.rect.x0 - margin) <= 1.5]
+                if same_number:
+                    continue  # an inset label; the real question has this number
+            kept.append(anchor)
+        return kept
+
+    def _recover_numbered_questions(self, anchors):
+        """Restore real numbered questions the cover's instructions pushed out.
+
+        When a paper opens with a numbered instruction list, the margin-group
+        scoring can select those instruction numbers and drop the paper's own
+        first questions at a slightly tighter margin. A recovered anchor must
+        sit on the page's own question margin, print a stem next to its label,
+        fill a number that no selected anchor owns, and be followed by printed
+        answer choices. Nothing is invented.
+        """
+        if not anchors:
+            return anchors
+        present = {anchor.number for anchor in anchors}
+        by_page: dict[int, list] = {}
+        for anchor in anchors:
+            by_page.setdefault(anchor.page_index, []).append(anchor)
+        recovered = []
+        # Two columns can print two different questions at the same height.
+        taken = {(anchor.page_index, round(anchor.rect.x0, 1), round(anchor.rect.y0, 1))
+                 for anchor in anchors}
+        for candidate in sorted(self.numbered, key=self._anchor_order):
+            key = (candidate.page_index, round(candidate.rect.x0, 1), round(candidate.rect.y0, 1))
+            if key in taken or candidate.number in present:
+                continue
+            page_anchors = by_page.get(candidate.page_index) or []
+            if not page_anchors:
+                continue
+            column = self._column_of(candidate)
+            same_column = [anchor for anchor in page_anchors if self._column_of(anchor) == column]
+            if not same_column:
+                continue
+            # Questions start at the outer margin of their column; numbered
+            # instructions are inset from it.
+            margin = min(anchor.rect.x0 for anchor in same_column)
+            if abs(candidate.rect.x0 - margin) > 1.5:
+                continue
+            line = self._anchor_line(candidate)
+            body = line[len(candidate.label):].strip() if line.startswith(candidate.label) else line.strip()
+            if len(body) < 25:
+                continue
+            ordered = sorted(page_anchors + recovered, key=self._anchor_order)
+            following = next((anchor for anchor in ordered
+                              if self._anchor_order(anchor) > self._anchor_order(candidate)), None)
+            if len(parse_options(self._question_text_after(candidate, following))[1]) < 2:
+                continue
+            recovered.append(candidate)
+            present.add(candidate.number)
+            taken.add(key)
+        return anchors + recovered
+
     def _is_primary_anchor(self, anchor):
         if anchor.page_index not in self.parallel_pages:
             return True
@@ -1761,6 +1863,10 @@ class DigitalQuestionLayout:
         anchors = self._anchors()
         if not anchors:
             return None
+        # A cover page's numbered instructions can win the margin grouping and
+        # hide the paper's own first questions; re-check both sides.
+        anchors = self._recover_numbered_questions(self._prefer_question_margin(anchors))
+        anchors.sort(key=self._anchor_order)
         self._selected_anchors = anchors
         if self.parallel_pages:
             self.log("Parallel numbered columns detected: one text layer was used and the other "
@@ -1824,7 +1930,10 @@ class DigitalQuestionLayout:
                 for anchor in column_anchors:
                     cut = max(region.y0, min(region.y1, anchor.rect.y0 - 5))
                     if current and cut > start:
-                        current.segments.append(self._segment(page_index, fitz.Rect(region.x0, start, region.x1, cut)))
+                        # A thin band in the page's header/footer zone cannot hold
+                        # the rest of the question; it is the running head.
+                        if not (current.segments and self._is_header_band(page_index, start, cut)):
+                            current.segments.append(self._segment(page_index, fitz.Rect(region.x0, start, region.x1, cut)))
                     current = LayoutQuestion(anchor.number, page_index + 1, anchor.label)
                     section_type = section_types.get(id(anchor))
                     current.multiple_correct_section = section_type == "multiple"
@@ -1839,7 +1948,10 @@ class DigitalQuestionLayout:
                 if current and region.y1 > start and (page_anchors or current.segments):
                     tail = fitz.Rect(region.x0, start, region.x1, region.y1)
                     tail.y1 = self._content_end_in_region(page_index, tail)
-                    if tail.y1 > tail.y0:
+                    # A band thinner than a printed line cannot hold the rest of
+                    # the question; it is the next page's header or a rule.
+                    if tail.y1 > tail.y0 and not (
+                            current.segments and self._is_header_band(page_index, tail.y0, tail.y1)):
                         current.segments.append(self._segment(page_index, tail))
 
         possible_multi = False

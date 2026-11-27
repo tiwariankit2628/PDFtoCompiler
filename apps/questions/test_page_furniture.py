@@ -85,3 +85,33 @@ class PageFurnitureTests(SimpleTestCase):
         cut = layout._trim_trailing_furniture(0, column)
         self.assertLess(cut, BAND_TOP)
         self.assertGreater(cut, BAND_TOP - 40)
+
+
+def headered_paper():
+    """Two pages; page 2 opens with a thin running head above its questions."""
+    doc = fitz.open()
+    first = doc.new_page(width=595, height=842)
+    add_question(first, 30, 80, 1)
+    add_question(first, 30, 700, 2)      # ends the page, nothing below it
+    second = doc.new_page(width=595, height=842)
+    second.insert_text((30, 24), "NEET 2027 MOCK TEST  -  PAGE 2 OF 2", fontsize=6)
+    add_question(second, 30, 90, 3)
+    add_question(second, 320, 90, 4)
+    return doc.write()
+
+
+class RunningHeadTests(SimpleTestCase):
+    def test_a_thin_head_strip_is_furniture_and_body_text_is_not(self):
+        doc = fitz.open(stream=headered_paper(), filetype="pdf")
+        layout = DigitalQuestionLayout(doc, lambda *args: None)
+        self.assertTrue(layout._is_header_band(1, 17.5, 25.8),
+                        "the running head would be added to the previous question")
+        self.assertFalse(layout._is_header_band(1, 79.0, 93.0),
+                         "real question text was mistaken for a running head")
+        self.assertFalse(layout._is_header_band(0, 300.0, 420.0))
+
+    def test_the_running_head_never_becomes_question_text(self):
+        doc = fitz.open(stream=headered_paper(), filetype="pdf")
+        questions = (DigitalQuestionLayout(doc, lambda *args: None).extract() or [])
+        for question in questions:
+            self.assertNotIn("PAGE 2 OF 2", question.text)
