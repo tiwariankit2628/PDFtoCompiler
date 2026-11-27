@@ -827,6 +827,117 @@ class DigitalQuestionLayout:
                    for boundary in self.section_breaks.get(anchor.page_index, []))
         return anchor.page_index, band, self._column_of(anchor), anchor.rect.y0
 
+    def _content_end_in_region(self, page_index, rect):
+        """The last pixel of printed content in a region, not the region's edge.
+
+        A column's final question ended at the column bottom, so the crop kept a
+        large blank strip (and any band below it). A figure that follows the
+        text closely still belongs to the question and is kept.
+        """
+        last_text = rect.y0
+        for text, box, _ in self.lines[page_index]:
+            if not text.strip() or box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            last_text = max(last_text, box.y1)
+        end = last_text
+        limit = last_text + 90  # a figure directly under the text is still its own
+        for image in self.images[page_index]:
+            box = fitz.Rect(image["bbox"])
+            if box.is_empty or box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.y0 <= limit:
+                end = max(end, box.y1)
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.is_empty or box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.y0 <= limit:
+                end = max(end, box.y1)
+        if end <= rect.y0:
+            return rect.y1
+        return min(rect.y1, end + 4)
+
+    def _trim_trailing_furniture(self, page_index, rect):
+        """End a column before page furniture that is not part of its question.
+
+        Coaching papers print a full-width panel (difficulty band, total marks,
+        "F1" code, standing instructions) below the columns. It is not repeated
+        on every page, so the running-head rules cannot see it, and a question
+        that ends the column used to swallow it — the crop then showed the
+        question with a slab of clipped instructions underneath.
+
+        Such a panel is wider than the column it overlaps: its text runs past
+        the column edge and is cut by the crop. When that overflow is the last
+        thing in the region, the region ends above it.
+        """
+        page = self.doc[page_index]
+        edge = 6.0  # justified text can end a hair past the boundary
+        items = []
+        for text, box, _ in self.lines[page_index]:
+            if box.y1 <= rect.y0 + 1 or box.y0 >= rect.y1 - 1 or not text.strip():
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue  # another column, not this one
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                items.append((box.y0, box.y1, box.x0, box.x1))
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.is_empty or box.y1 <= rect.y0 + 1 or box.y0 >= rect.y1 - 1:
+                continue
+            if min(box.width, box.height) < 12:
+                continue  # a rule or a dot, not a panel
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue  # a panel in another column
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                items.append((box.y0, box.y1, box.x0, box.x1))
+        if not items:
+            return rect.y1
+        items.sort()
+        run = []
+        for item in reversed(items):
+            if run and run[-1][0] - item[1] > 18:
+                break
+            run.append(item)
+        run.reverse()
+        top = run[0][0]
+        bottom = run[-1][1]
+        if top < rect.y0 + 40:
+            return rect.y1  # furniture at the top of the region: not this rule
+        widest = max(item[3] - item[2] for item in run)
+        if len(run) < 2 and widest < rect.width * 1.15:
+            return rect.y1  # one narrow overflowing line is not a panel
+        # Only a trailing panel is furniture. If the column keeps going below it
+        # (a question continues under the band), nothing is trimmed.
+        threshold = max(2, int(len(self.doc) * 0.15))
+        for text, box, _ in self.lines[page_index]:
+            if box.y0 <= bottom + 1 or box.y0 >= rect.y1 - 1:
+                continue  # outside this region, below it or above it
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                continue
+            if self.edge_counts[self._edge_key(page, text, box)] >= threshold:
+                continue
+            return rect.y1
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.is_empty or box.y0 <= bottom + 1 or box.y0 >= rect.y1 - 1:
+                continue
+            if min(box.width, box.height) < 2:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                continue
+            return rect.y1
+        return max(rect.y0, top - 4)
+
     def _reading_regions(self, page_index, anchors, *, content_bounds=True):
         """Yield source rectangles in band, then column, reading order."""
         page = self.doc[page_index]
@@ -837,7 +948,12 @@ class DigitalQuestionLayout:
                 continue
             for column in self._reading_columns(page_index):
                 x0, x1 = self._column_bounds(page_index, column)
-                yield band, column, fitz.Rect(x0, y0, x1, y1), heading
+                region = fitz.Rect(x0, y0, x1, y1)
+                if content_bounds:
+                    region.y1 = self._trim_trailing_furniture(page_index, region)
+                    if region.y1 <= region.y0:
+                        continue
+                yield band, column, region, heading
 
     @staticmethod
     def _edge_key(page, text, rect):
@@ -1721,7 +1837,10 @@ class DigitalQuestionLayout:
                     questions.append(current)
                     start = cut
                 if current and region.y1 > start and (page_anchors or current.segments):
-                    current.segments.append(self._segment(page_index, fitz.Rect(region.x0, start, region.x1, region.y1)))
+                    tail = fitz.Rect(region.x0, start, region.x1, region.y1)
+                    tail.y1 = self._content_end_in_region(page_index, tail)
+                    if tail.y1 > tail.y0:
+                        current.segments.append(self._segment(page_index, tail))
 
         possible_multi = False
         essay_instructions = self._explicit_essay_instructions()
