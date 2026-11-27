@@ -1,5 +1,7 @@
 """Read-only, local configuration check for the optional Google sign-in flow."""
+import os
 import re
+from pathlib import Path
 from urllib.parse import unquote
 
 from django.conf import settings
@@ -33,6 +35,10 @@ class Command(BaseCommand):
     help = "Check Google Sign-In settings locally without contacting Google or changing data."
     requires_system_checks = []
 
+    def add_arguments(self, parser):
+        parser.add_argument("--env-file", default=str(Path(settings.BASE_DIR) / ".env"),
+                            help="Compare the loaded settings with this file (defaults to .env)")
+
     def handle(self, *args, **options):
         origin, issues = configuration_status()
         if issues:
@@ -50,6 +56,8 @@ class Command(BaseCommand):
                 self.stdout.write("Callback URL hidden: check PUBLIC_BASE_URL for misplaced credentials or unusual characters.")
         else:
             self.stdout.write("Set a valid PUBLIC_BASE_URL to determine the callback URL.")
+
+        self._report_overrides(options["env_file"])
 
         project_number = self._project_number()
         if project_number:
@@ -76,3 +84,37 @@ class Command(BaseCommand):
             return ""
         match = re.fullmatch(r"(\d{6,20})-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", client_id)
         return match.group(1) if match else ""
+
+    @staticmethod
+    def _file_values(path):
+        values = {}
+        try:
+            text = Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip('"').strip("'")
+        return values
+
+    def _report_overrides(self, path):
+        """Explain the classic trap: the shell wins over .env, silently."""
+        values = self._file_values(path)
+        if values is None:
+            self.stdout.write(f"No settings file at {path}; only the process environment is used.")
+            return
+        watched = ("GOOGLE_SIGN_IN_ENABLED", "GOOGLE_OAUTH_CLIENT_ID",
+                   "GOOGLE_OAUTH_CLIENT_SECRET", "PUBLIC_BASE_URL")
+        overridden = [key for key in watched
+                      if key in values and (os.environ.get(key) or "") != values[key]]
+        if overridden:
+            self.stdout.write(self.style.WARNING(
+                "The running process uses different values than " f"{path} for: {', '.join(overridden)}."))
+            self.stdout.write(
+                "A shell/Windows environment variable is overriding the file " "(python-dotenv never overrides one). "
+                "Clear it, or restart the site from a shell where it is unset.")
+        else:
+            self.stdout.write(f"Settings file in use: {path}")

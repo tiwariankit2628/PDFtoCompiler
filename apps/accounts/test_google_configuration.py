@@ -21,6 +21,23 @@ class GoogleConfigurationCheckTests(SimpleTestCase):
             call_command("check_google_signin", stdout=out)
         return out.getvalue()
 
+    def test_a_shell_override_is_named_instead_of_hiding_the_file_value(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+
+        with tempfile.NamedTemporaryFile("w", suffix=".env", delete=False) as handle:
+            handle.write("GOOGLE_OAUTH_CLIENT_ID=111111111111-file.apps.googleusercontent.com\n")
+            path = handle.name
+        self.addCleanup(os.unlink, path)
+        out = io.StringIO()
+        with patch.dict(os.environ, {"GOOGLE_OAUTH_CLIENT_ID": CLIENT_ID}):
+            call_command("check_google_signin", "--env-file", path, stdout=out)
+        body = out.getvalue()
+        self.assertIn("uses different values", body)
+        self.assertIn("shell/Windows environment variable", body)
+        self.assertNotIn(CLIENT_SECRET, body)
+
     def test_the_client_id_prefix_names_the_owning_project(self):
         output = self.command_output()
         self.assertIn("project number 123456789", output)
