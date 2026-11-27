@@ -1118,8 +1118,9 @@ class FounderPaperSolutionsView(FounderRequiredMixin, View):
             messages.error(request, "Choose a solutions PDF first.")
             return redirect("founder:paper_solutions", pk=paper.pk)
         data = upload.read()
+        report = {}
         try:
-            blocks, pages = solution_service.extract_blocks(data)
+            blocks, pages = solution_service.extract_blocks(data, report=report)
         except solution_service.SolutionExtractionError as error:
             messages.error(request, str(error))
             return redirect("founder:paper_solutions", pk=paper.pk)
@@ -1139,6 +1140,11 @@ class FounderPaperSolutionsView(FounderRequiredMixin, View):
             record.save()
             founder_audit(user, "FOUNDER_SOLUTIONS_UPLOADED",
                           f"Cut {cut_count} solution(s) from {pages} page(s) for paper #{paper.pk}.")
+        duplicates = report.get("duplicates") or []
+        if duplicates:
+            shown = ", ".join(str(number) for number in duplicates[:8])
+            messages.warning(request, f"Question number(s) {shown} appear more than once in this PDF. The first "
+                                      "cut was used; check those rows before applying.")
         if not matched:
             messages.warning(request, f"Read {len(blocks)} solution(s), but none match the question numbers on "
                                       "this paper. Check the numbering in the solutions PDF.")

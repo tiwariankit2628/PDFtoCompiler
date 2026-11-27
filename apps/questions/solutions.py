@@ -43,9 +43,11 @@ _HEADING = re.compile(
 )
 _HEADING_SPACED = re.compile(r"^\s*(\d{1,3})\s{2,}(?=\S)")
 # Headers/footers that add noise but never belong to a solution.
+# Only lines that cannot belong to a solution. Words such as "Solution:" are
+# content, not noise, and dropping them would cut the label out of the picture.
+# Running headers/footers are found by repetition instead (see extract_blocks).
 _NOISE = re.compile(
-    r"^(?:page\s*\d+(?:\s*(?:of|/)\s*\d+)?|\d+\s*/\s*\d+|solutions?|answer\s*key|"
-    r"explanations?|www\.\S+|\S+@\S+|detailed\s+solutions?)\.?$",
+    r"^(?:page\s*\d+(?:\s*(?:of|/)\s*\d+)?|\d+\s*/\s*\d+|www\.\S+|\S+@\S+)\.?$",
     re.IGNORECASE,
 )
 _TRAILING_PAGE_NUMBER = re.compile(r"\n\s*\d{1,3}\s*$")
@@ -114,16 +116,31 @@ def _open(data: bytes):
     return document
 
 
-def _page_lines(page) -> list[dict]:
-    """Every non-empty text line on a page, with its bounding box."""
+@dataclass
+class _Line:
+    """One printed text line with its position on the page."""
+
+    page: int
+    text: str
+    box: list[float]
+
+    @property
+    def width(self) -> float:
+        return self.box[2] - self.box[0]
+
+
+# A gap wider than this many points, with no text over it, is a column gutter.
+GUTTER = 10.0
+
+
+def _page_lines(page, page_number: int) -> list[_Line]:
+    """Every meaningful text line on a page, with its bounding box."""
     lines = []
-    data = page.get_text("dict")
-    for block in data.get("blocks", []):
+    for block in page.get_text("dict").get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block.get("lines", []):
-            text = "".join(span.get("text", "") for span in line.get("spans", []))
-            text = " ".join(text.split())
+            text = " ".join("".join(span.get("text", "") for span in line.get("spans", [])).split())
             if not text or _NOISE.match(text):
                 # Page numbers, running headers and URLs must not stretch a
                 # solution's cut down to the bottom of the page.
@@ -131,9 +148,84 @@ def _page_lines(page) -> list[dict]:
             x0, y0, x1, y1 = line.get("bbox", (0, 0, 0, 0))
             if x1 <= x0 or y1 <= y0:
                 continue
-            lines.append({"text": text, "box": [float(x0), float(y0), float(x1), float(y1)]})
-    lines.sort(key=lambda item: (round(item["box"][1], 1), item["box"][0]))
+            lines.append(_Line(page_number, text, [float(x0), float(y0), float(x1), float(y1)]))
+    lines.sort(key=lambda item: (round(item.box[1], 1), item.box[0]))
     return lines
+
+
+def _column_bands(lines: list[_Line], page_width: float, cards: list[list[float]] | None = None) -> list[list[float]]:
+    """Split a page into vertical columns using its persistent white gutters.
+
+    Solutions are often printed two-up. Reading order must follow one column
+    down and then the next, otherwise two different solutions are interleaved
+    and a cut grabs the neighbouring card. Full-width banner lines are left out
+    of the measurement so they cannot hide the gutter.
+    """
+    if cards:
+        # The printed cards define the columns exactly: a two-up solutions sheet
+        # has one card stack per column, so its card x-ranges are the columns.
+        # A full-width banner card is not a column, so drop the outliers first.
+        widths = sorted(card[2] - card[0] for card in cards)
+        median = widths[len(widths) // 2]
+        column_cards = [card for card in cards if (card[2] - card[0]) <= max(median * 1.4, 120)]
+        bands: list[list[float]] = []
+        for card in sorted(column_cards or cards, key=lambda item: item[0]):
+            if bands and card[0] <= bands[-1][1] + 1:
+                bands[-1][1] = max(bands[-1][1], card[2])
+            else:
+                bands.append([card[0], card[2]])
+        if bands:
+            return bands
+    narrow = [line for line in lines if line.width <= page_width * 0.6] or lines
+    bands = []
+    for line in sorted(narrow, key=lambda item: item.box[0]):
+        if bands and line.box[0] <= bands[-1][1] + GUTTER:
+            bands[-1][1] = max(bands[-1][1], line.box[2])
+        else:
+            bands.append([line.box[0], line.box[2]])
+    return bands
+
+
+def _column_index(box: list[float], bands: list[list[float]]) -> int:
+    best, best_overlap = 0, -1.0
+    for index, (left, right) in enumerate(bands):
+        overlap = min(box[2], right) - max(box[0], left)
+        if overlap > best_overlap:
+            best, best_overlap = index, overlap
+    return best
+
+
+def _inside(outer, inner: list[float], tolerance: float = 2.0) -> bool:
+    return (inner[0] >= outer[0] - tolerance and inner[1] >= outer[1] - tolerance
+            and inner[2] <= outer[2] + tolerance and inner[3] <= outer[3] + tolerance)
+
+
+def _card_rects(page) -> list[list[float]]:
+    """The printed cards/bordered boxes of a solutions PDF, if it has any.
+
+    Publisher solutions are usually laid out as one shaded card per question.
+    Using the card itself as the cut keeps its border, colours and "Trap Alert"
+    band intact and can never include the neighbouring solution.
+    """
+    page_rect = page.rect
+    found: list[list[float]] = []
+    for drawing in page.get_drawings():
+        rect = drawing.get("rect")
+        if rect is None:
+            continue
+        if drawing.get("type") not in ("f", "fs", "s"):
+            continue
+        box = [float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1)]
+        width, height = box[2] - box[0], box[3] - box[1]
+        if width < 100 or height < 30:
+            continue
+        if width > page_rect.width * 0.92 or height > page_rect.height * 0.75:
+            continue
+        if not any(_inside(existing, box, 0.5) and (existing[2] - existing[0]) * (existing[3] - existing[1])
+                   <= width * height * 1.02 for existing in found):
+            found = [existing for existing in found if not _inside(box, existing, 0.5)]
+            found.append(box)
+    return found
 
 
 def _clean(lines: list[str]) -> str:
@@ -150,59 +242,113 @@ def _clean(lines: list[str]) -> str:
     return text[:MAX_CHARS_PER_SOLUTION]
 
 
-def extract_blocks(data: bytes) -> tuple[dict[int, SolutionBlock], int]:
-    """Return ({number: block}, page_count) with a page cut for every solution."""
+def extract_blocks(data: bytes, report: dict | None = None) -> tuple[dict[int, SolutionBlock], int]:
+    """Return ({number: block}, page_count) with a page cut for every solution.
+
+    ``report`` (optional) is filled with diagnostics for the review screen:
+    question numbers that appear more than once in the PDF.
+    """
     document = _open(data)
     try:
-        blocks: dict[int, SolutionBlock] = {}
-        order: list[int] = []
-        texts: dict[int, list[str]] = {}
-        segments: dict[int, list[dict]] = {}
-        current: int | None = None
+        # Running headers and footers repeat on most pages; they are not part of
+        # any solution and must never stretch a cut to the page edge.
+        seen_in_margin: dict[str, int] = {}
         for page_index in range(document.page_count):
             page = document.load_page(page_index)
-            page_rect = page.rect
-            for line in _page_lines(page):
-                number = heading_number(line["text"])
-                if number is not None:
-                    current = number
-                    if number not in blocks:
+            height = page.rect.height
+            for line in _page_lines(page, page_index + 1):
+                if line.box[3] <= height * 0.10 or line.box[1] >= height * 0.90:
+                    seen_in_margin[line.text] = seen_in_margin.get(line.text, 0) + 1
+        running_text = {text for text, count in seen_in_margin.items() if count >= 3}
+
+        duplicates: set[int] = set()
+        order: list[int] = []
+        texts: dict[int, list[str]] = {}
+        boxes: dict[int, dict[int, list[float]]] = {}
+        line_block: dict[int, int] = {}
+        carry: dict[int, int] = {}
+        for page_index in range(document.page_count):
+            page = document.load_page(page_index)
+            page_number = page_index + 1
+            lines = [line for line in _page_lines(page, page_number) if line.text not in running_text]
+            if not lines:
+                continue
+            cards = _card_rects(page)
+            bands = _column_bands(lines, page.rect.width, cards)
+            by_column: dict[int, list[_Line]] = {}
+            for line in lines:
+                by_column.setdefault(_column_index(line.box, bands), []).append(line)
+
+            next_carry: dict[int, int] = {}
+            for column in sorted(by_column):
+                # A solution longer than the column continues at the top of the
+                # next page without repeating its heading.
+                current: int | None = carry.get(column)
+                for line in sorted(by_column[column], key=lambda item: (round(item.box[1], 1), item.box[0])):
+                    number = heading_number(line.text)
+                    if number is not None:
+                        if number in boxes:
+                            # The same number appears again (a sheet that
+                            # restarts numbering). Merging the two solutions is
+                            # exactly how one crop swallows another, so keep the
+                            # first and report the collision instead.
+                            duplicates.add(number)
+                            current = None
+                            continue
+                        current = number
                         order.append(number)
                         texts[number] = []
-                        segments[number] = []
-                    remainder = heading_remainder(line["text"])
-                    if remainder:
-                        texts[number].append(remainder)
-                elif current is None:
-                    continue
-                else:
-                    texts[current].append(line["text"])
+                        boxes[number] = {}
+                        remainder = heading_remainder(line.text)
+                        if remainder:
+                            texts[number].append(remainder)
+                    elif current is None:
+                        continue
+                    else:
+                        texts[current].append(line.text)
+                    if current is None:
+                        continue
+                    line_block[id(line)] = current
+                    page_box = boxes[current].setdefault(
+                        page_number, [line.box[0], line.box[1], line.box[2], line.box[3]])
+                    page_box[0] = min(page_box[0], line.box[0])
+                    page_box[1] = min(page_box[1], line.box[1])
+                    page_box[2] = max(page_box[2], line.box[2])
+                    page_box[3] = max(page_box[3], line.box[3])
+                if current is not None:
+                    next_carry[column] = current
+            carry = next_carry
 
-                if current is None:
+            # Prefer the printed card when exactly one solution lives inside it.
+            for card in cards:
+                inside = {line_block[id(line)] for line in lines
+                          if _inside(card, line.box) and id(line) in line_block}
+                if len(inside) != 1:
                     continue
-                x0, y0, x1, y1 = line["box"]
-                existing = segments[current]
-                last = existing[-1] if existing else None
-                if last and last["page"] == page_index + 1:
-                    last["box"] = [min(last["box"][0], x0), min(last["box"][1], y0),
-                                   max(last["box"][2], x1), max(last["box"][3], y1)]
-                else:
-                    existing.append({"page": page_index + 1, "box": [x0, y0, x1, y1]})
+                number = inside.pop()
+                page_box = boxes[number].get(page_number)
+                if page_box is None:
+                    continue
+                page_box[:] = [min(page_box[0], card[0]), min(page_box[1], card[1]),
+                               max(page_box[2], card[2]), max(page_box[3], card[3])]
 
+        blocks: dict[int, SolutionBlock] = {}
         for number in order:
             text = _clean(texts.get(number, []))
             cuts = []
-            for segment in segments.get(number, []):
-                x0, y0, x1, y1 = segment["box"]
-                page = document.load_page(segment["page"] - 1)
+            for page_number, box in sorted(boxes[number].items()):
+                page = document.load_page(page_number - 1)
                 rect = page.rect
-                box = [max(0.0, x0 - 6), max(0.0, y0 - 6),
-                       min(float(rect.width), x1 + 6), min(float(rect.height), y1 + 6)]
-                if box[2] - box[0] < 4 or box[3] - box[1] < 4:
+                pad = 1.5
+                cut = [max(0.0, box[0] - pad), max(0.0, box[1] - pad),
+                       min(float(rect.width), box[2] + pad), min(float(rect.height), box[3] + pad)]
+                if cut[2] - cut[0] < 4 or cut[3] - cut[1] < 4:
                     continue
-                cuts.append({"page": segment["page"], "box": box})
+                cuts.append({"page": page_number, "box": cut})
             if text or cuts:
                 blocks[number] = SolutionBlock(number=number, text=text, segments=cuts)
+        if report is not None:
+            report["duplicates"] = sorted(duplicates)
         if not blocks:
             raise SolutionExtractionError(
                 "No numbered solutions were found. Start each solution with its question "

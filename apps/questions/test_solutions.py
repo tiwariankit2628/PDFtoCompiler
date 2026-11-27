@@ -64,6 +64,49 @@ class SolutionParsingTests(SimpleTestCase):
         bottom = blocks[1].segments[0]["box"][3]
         self.assertLess(bottom, 200, "the footer must not be part of the solution cut")
 
+    def test_a_two_column_sheet_never_mixes_its_columns(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=600, height=800)
+            page.insert_text((40, 60), "1. Left column solution.", fontsize=10)
+            page.insert_text((40, 78), "Continues here on the left.", fontsize=10)
+            page.insert_text((330, 60), "2. Right column solution.", fontsize=10)
+            page.insert_text((330, 78), "Continues here on the right.", fontsize=10)
+            page.insert_text((40, 130), "3. Left column, next card.", fontsize=10)
+            data = doc.write()
+        blocks, _ = solutions.extract_blocks(data)
+        left = blocks[1].segments[0]["box"]
+        right = blocks[2].segments[0]["box"]
+        self.assertLess(left[2], 300, "the left cut must stop before the right column")
+        self.assertGreater(right[0], 300, "the right cut must start after the left column")
+        self.assertIn("Left column solution", blocks[1].text)
+        self.assertNotIn("Right column", blocks[1].text)
+
+    def test_a_printed_card_is_used_as_the_exact_cut(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=600, height=800)
+            page.draw_rect(fitz.Rect(40, 50, 290, 140), color=(0.6, 0.6, 0.6), fill=(0.97, 0.98, 0.99))
+            page.insert_text((50, 70), "1. A solution printed inside its own card.", fontsize=10)
+            page.insert_text((50, 88), "Second line of the same card.", fontsize=10)
+            page.draw_rect(fitz.Rect(40, 160, 290, 230), color=(0.6, 0.6, 0.6), fill=(0.97, 0.98, 0.99))
+            page.insert_text((50, 180), "2. The next card.", fontsize=10)
+            data = doc.write()
+        blocks, _ = solutions.extract_blocks(data)
+        x0, y0, x1, y1 = blocks[1].segments[0]["box"]
+        self.assertAlmostEqual(x0, 40, delta=3)
+        self.assertAlmostEqual(y0, 50, delta=3)
+        self.assertAlmostEqual(x1, 290, delta=3)
+        self.assertAlmostEqual(y1, 140, delta=3)
+        self.assertLess(blocks[2].segments[0]["box"][1], 200)
+
+    def test_a_repeated_question_number_is_reported_and_not_merged(self):
+        data = solutions_pdf([["1. First solution.", "1. A second solution with the same number."]])
+        report = {}
+        blocks, _ = solutions.extract_blocks(data, report=report)
+        self.assertEqual(sorted(blocks), [1])
+        self.assertIn("First solution", blocks[1].text)
+        self.assertNotIn("second solution", blocks[1].text)
+        self.assertEqual(report["duplicates"], [1])
+
     def test_the_cut_is_a_readable_png(self):
         data = solutions_pdf([["1. Solution text often has fractions.", "2. Second solution."]])
         blocks, _ = solutions.extract_blocks(data)
@@ -94,6 +137,11 @@ class SolutionParsingTests(SimpleTestCase):
         data = solutions_pdf([["1. Solution text.", "Page 2 of 9", "www.example.com"]])
         blocks, _ = solutions.extract_blocks(data)
         self.assertEqual(blocks[1].text, "Solution text.")
+
+    def test_a_solution_label_is_content_not_noise(self):
+        data = solutions_pdf([["1. Question one solution.", "Solution: the working starts on its own line."]])
+        blocks, _ = solutions.extract_blocks(data)
+        self.assertIn("Solution: the working", blocks[1].text)
 
     def test_a_non_pdf_is_refused(self):
         with self.assertRaises(solutions.SolutionExtractionError):
