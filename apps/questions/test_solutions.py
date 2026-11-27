@@ -227,3 +227,25 @@ class SolutionsCardLayoutTests(SimpleTestCase):
         self.assertIn("true reading", blocks[1].text)
         self.assertEqual([segment["page"] for segment in blocks[1].segments], [2])
         self.assertEqual(report["duplicates"], [1])
+
+    def test_a_page_frame_around_both_columns_is_not_one_card(self):
+        with fitz.open() as doc:
+            page = doc.new_page(width=600, height=800)
+            # A frame that surrounds the whole solutions area must not become
+            # the cut: it would hold both columns in one picture.
+            page.draw_rect(fitz.Rect(30, 40, 570, 400), color=(0.8, 0.8, 0.8), width=1)
+            for left, number in ((40, 1), (310, 2)):
+                page.draw_rect(fitz.Rect(left, 60, left + 250, 200), color=(0.6, 0.6, 0.6),
+                               fill=(0.97, 0.98, 0.99))
+                page.insert_text((left + 10, 82), f"{number}. The solution of question {number}.",
+                                 fontsize=10)
+                page.insert_text((left + 10, 100), "Working continues here.", fontsize=10)
+            data = doc.write()
+        blocks, _ = solutions.extract_blocks(data)
+        self.assertEqual(sorted(blocks), [1, 2])
+        first = blocks[1].segments[0]["box"]
+        second = blocks[2].segments[0]["box"]
+        self.assertLess(first[2], 300, "the left cut swallowed the right column")
+        self.assertGreater(second[0], 300)
+        self.assertIn("question 1", blocks[1].text)
+        self.assertNotIn("question 2", blocks[1].text)
