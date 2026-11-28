@@ -5,11 +5,22 @@
 {% block title %}Solution Review - {{ exam.title }} | {{ PLATFORM_NAME }}{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/image-zoom.css' %}">
+<script src="{% static 'js/image-zoom.js' %}" defer></script>
 <!-- KaTeX -->
 <link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
 <script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
 <script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}],throwOnError:false});"></script>
 <style>
+    .review-question-crop { max-height: 420px; }
+    /* An anchor shrink-wraps its picture, so the "Tap to zoom" pill sits on the
+       corner of the image rather than in the empty space beside it. */
+    a.crop-zoom-trigger { display: inline-block; width: auto; max-width: 100%; vertical-align: top; }
+    @media (max-width: 767.98px) {
+        /* A phone cannot spare 420 px of height on a wide printed crop: show
+           it at the screen width and let the full-screen viewer do the rest. */
+        .review-question-crop { max-height: none; width: 100%; }
+    }
     .review-opt-card {
         border: 1.5px solid #e2e8f0;
         border-radius: 8px;
@@ -145,7 +156,7 @@
 
             {% if q_data.original_image_missing %}<p class="small text-danger">The original question image is unavailable. Available text and supporting images are shown below.</p>{% endif %}
             {% if q_data.primary_crops %}
-              {% for figure in q_data.primary_crops %}<div class="mb-3 text-center"><a href="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" target="_blank" rel="noopener"><img data-primary-question-image loading="lazy" decoding="async" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Original question image{% if q_data.primary_crops|length > 1 %}, part {{ forloop.counter }}{% endif %}" class="img-fluid rounded border" style="max-height:420px;"></a></div>{% endfor %}
+              {% for figure in q_data.primary_crops %}<div class="mb-3 text-center"><a class="crop-zoom-trigger" data-zoom-src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" href="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" target="_blank" rel="noopener"><img data-primary-question-image loading="lazy" decoding="async" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Original question image{% if q_data.primary_crops|length > 1 %}, part {{ forloop.counter }}{% endif %}" class="img-fluid rounded border review-question-crop"></a></div>{% endfor %}
               <p class="small text-danger" role="status" data-image-error hidden>An original image could not be loaded. Available text and supporting images are shown below.</p>
               {% if q_data.missing_crop_pages %}<p class="small text-danger">A question image may be incomplete. Available text and supporting images are shown below.</p>{% endif %}
               <details data-image-fallback class="small mb-3" {% if q_data.missing_crop_pages %}open{% endif %}><summary>Accessible text and supporting images</summary>
@@ -217,12 +228,14 @@
                 </h6>
                 {% if q_data.solution_image_url %}
                     <a href="{{ q_data.solution_image_url }}" target="_blank" rel="noopener"
-                       title="Open the solution at full size">
+                       data-zoom-src="{{ q_data.solution_image_url }}"
+                       data-zoom-alt="Worked solution for question {{ q_data.order }}"
+                       class="crop-zoom-trigger" title="Open the solution at full size">
                         <img src="{{ q_data.solution_image_url }}" alt="Worked solution for question {{ q_data.order }}"
                              class="img-fluid rounded border bg-white" loading="lazy"
                              style="max-width: 100%;">
                     </a>
-                    <p class="text-muted small mb-0 mt-1">Tap the picture to open it at full size.</p>
+                    <p class="text-muted small mb-0 mt-1">Tap the picture to read it full screen — pinch or double-tap to zoom.</p>
                 {% endif %}
                 <div class="text-secondary small lh-base{% if q_data.solution_image_url and q_data.explanation %} mt-2{% endif %}">
                     {% if q_data.explanation %}
