@@ -534,14 +534,16 @@ class ReviewCropGenerationTests(StudioTestCase):
 class PublishedCardReplaceTests(StudioTestCase):
     """Replace the PDF of a card that already has a test, safely."""
 
-    def _upload(self, client, series, slot, name="replacement.pdf"):
+    def _upload(self, client, series, slot, name="replacement.pdf", confirm=False):
         from django.core.files.uploadedfile import SimpleUploadedFile
         from apps.questions.test_jee_main_workflow import jee_style_pdf
+        data = {"title": "Replacement paper", "subject": "Physics", "target_type": "jee_main",
+                "image_first": "on", "replace": "1",
+                "pdf_file": SimpleUploadedFile(name, jee_style_pdf(), content_type="application/pdf")}
+        if confirm:
+            data["confirm_paid_swap"] = "1"
         return client.post(
-            reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]) + "?replace=1",
-            {"title": "Replacement paper", "subject": "Physics", "target_type": "jee_main",
-             "image_first": "on", "replace": "1",
-             "pdf_file": SimpleUploadedFile(name, jee_style_pdf(), content_type="application/pdf")})
+            reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]) + "?replace=1", data)
 
     def test_card_offers_replace_and_get_page_opens_for_a_published_test(self):
         series = self.make_series(tests=2, free=1, active=True)
@@ -567,6 +569,62 @@ class PublishedCardReplaceTests(StudioTestCase):
         self.assertEqual(old_exam.status, Exam.ExamStatus.DRAFT)  # kept, not deleted
         self.assertIsNotNone(slot.source_paper_id)
         self.assertTrue(AuditLog.objects.filter(description__contains="replace its paper").exists())
+
+    def _pay_for_series(self, series, payer=None):
+        from apps.payments.models import PackCheckout, PackPayment
+        checker = payer or self.student
+        checkout = PackCheckout.objects.create(
+            user=checker, product="series", series=series, product_name=series.title,
+            amount_paise=series.price_paise, units=1, status=PackCheckout.Status.PAID)
+        PackPayment.objects.create(checkout=checkout, provider_payment_id=f"pay_{uuid.uuid4().hex}",
+                                   amount_paise=series.price_paise)
+        return checkout
+
+    def test_paid_card_can_swap_its_paper_once_the_swap_is_confirmed(self):
+        """A buyer of series access must not trap a paper that nobody attempted."""
+        series = self.make_series(tests=2, free=1, active=True)
+        slot = series.slots.get(position=2)  # paid card
+        exam = self.make_ready_exam(slot)
+        self._pay_for_series(series)
+        client = self.unlocked()
+
+        page = client.get(reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]) + "?replace=1")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "already paid for this series")
+        self.assertContains(page, "confirm_paid_swap")
+
+        refused = self._upload(client, series, slot, name="unconfirmed.pdf")
+        self.assertEqual(refused.status_code, 302)
+        slot.refresh_from_db()
+        self.assertEqual(slot.exam_id, exam.pk)  # still published, nothing lost
+        self.assertIsNone(slot.source_paper_id)
+
+        confirmed = self._upload(client, series, slot, name="confirmed.pdf", confirm=True)
+        self.assertEqual(confirmed.status_code, 302)
+        slot.refresh_from_db()
+        exam.refresh_from_db()
+        self.assertIsNone(slot.exam_id)
+        self.assertEqual(exam.status, Exam.ExamStatus.DRAFT)  # kept as a draft
+        self.assertIsNotNone(slot.source_paper_id)
+        audit = AuditLog.objects.filter(action="FOUNDER_SERIES_TEST_REPLACED").latest("id")
+        self.assertIn("paid student", audit.description)
+
+    def test_abandoned_checkout_does_not_freeze_a_paid_card(self):
+        """Opening the payment window is not a purchase."""
+        from apps.payments.models import PackCheckout
+        series = self.make_series(tests=2, free=1, active=True)
+        slot = series.slots.get(position=2)
+        exam = self.make_ready_exam(slot)
+        PackCheckout.objects.create(
+            user=self.student, product="series", series=series, product_name=series.title,
+            amount_paise=series.price_paise, units=1, status=PackCheckout.Status.CREATED)
+        client = self.unlocked()
+        response = self._upload(client, series, slot, name="abandoned.pdf")
+        self.assertEqual(response.status_code, 302)
+        slot.refresh_from_db()
+        self.assertIsNone(slot.exam_id)
+        exam.refresh_from_db()
+        self.assertEqual(exam.status, Exam.ExamStatus.DRAFT)
 
     def test_replace_refused_once_a_candidate_has_attempted(self):
         series = self.make_series(tests=2, free=1, active=True)

@@ -76,6 +76,17 @@ def _series_has_checkouts(series):
     return PackCheckout.objects.filter(series=series).exists()
 
 
+def _series_paid_buyers(series):
+    """Students who actually paid for this series.
+
+    A checkout row is created as soon as somebody opens the payment window, so
+    an abandoned or failed attempt is not a sale. Only captured payments mean a
+    student is relying on the papers already published.
+    """
+    return (PackPayment.objects.filter(checkout__series=series, status__in=CAPTURED)
+            .values("checkout__user_id").distinct().count())
+
+
 def _real_attempts(exam):
     return ExamAttempt.objects.filter(exam=exam, is_preview=False)
 
@@ -482,6 +493,7 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
         return render(request, "founder/admin_slot_pdf_upload.html",
                       context(series=series, slot=slot, form=form,
                               replacing=bool(slot.source_paper_id or slot.exam_id),
+                              paid_buyers=_series_paid_buyers(series),
                               attachable=eligible_attach_exams(request.user, series)))
 
     def post(self, request, series_pk, slot_pk):
@@ -498,6 +510,7 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
             return render(request, "founder/admin_slot_pdf_upload.html",
                           context(series=series, slot=slot, form=form,
                                   replacing=bool(slot.source_paper_id or slot.exam_id),
+                                  paid_buyers=_series_paid_buyers(series),
                                   attachable=eligible_attach_exams(request.user, series)))
         data = form.cleaned_data
         paper = None
@@ -510,8 +523,10 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
                     pk=slot_pk, series=series)
                 if slot.exam_id:
                     # Replacing a published test is allowed only while nobody
-                    # can be harmed by it: no candidate attempt exists and a
-                    # paid card has no buyer relying on that specific paper.
+                    # can be harmed by it: no candidate attempt exists on this
+                    # paper. Paid buyers of the series are asked to confirm, but
+                    # they never block a swap on a test nobody has attempted,
+                    # because no score, result or payment depends on it yet.
                     if not replace:
                         messages.error(request, "This card already has a published test. "
                                                 "Confirm replacement to swap the source.")
@@ -522,10 +537,16 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
                                                 "paper cannot be replaced. Add the new questions as a "
                                                 "separate card instead.")
                         return redirect("founder:admin_series_detail", pk=series.pk)
-                    if not slot_is_free(slot) and _series_has_checkouts(series):
-                        messages.error(request, "This is a paid test and students have bought series "
-                                                "access, so its paper must stay. Use a different card.")
-                        return redirect("founder:admin_series_detail", pk=series.pk)
+                    paid_buyers = _series_paid_buyers(series)
+                    if paid_buyers and request.POST.get("confirm_paid_swap") != "1":
+                        messages.error(
+                            request,
+                            f"{paid_buyers} student{'' if paid_buyers == 1 else 's'} already paid for this "
+                            "series. Nobody has attempted this test, so its paper can still be replaced: "
+                            "tick the confirmation box on the replace page and upload again.")
+                        return redirect(
+                            reverse("founder:admin_slot_pdf_upload",
+                                    args=[series.pk, slot.pk]) + "?replace=1")
                     exam.status = DRAFT
                     exam.is_free = True
                     exam.save(update_fields=["status", "is_free"])
@@ -533,7 +554,9 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
                     slot.save(update_fields=["exam"])
                     founder_audit(user, "FOUNDER_SERIES_TEST_REPLACED",
                                   f"Took test #{exam.pk} off series #{series.pk} slot {slot.position} "
-                                  "to replace its paper; the old test is kept as a draft.")
+                                  "to replace its paper; the old test is kept as a draft."
+                                  + (f" {paid_buyers} paid student(s) keep their series access."
+                                     if paid_buyers else ""))
                 if slot.source_paper_id and not replace:
                     messages.error(request, "This slot already has a source PDF. Confirm replacement to swap it.")
                     return redirect("founder:admin_series_detail", pk=series.pk)

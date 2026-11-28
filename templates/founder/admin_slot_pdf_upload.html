@@ -24,8 +24,12 @@
   {% if slot.exam_id %}
   <strong>This card already has a published test.</strong> Uploading here takes that test off the series
   (it is kept as a draft, nothing is deleted) so you can review the new PDF and publish again.
-  This is only possible while no candidate has attempted the current test, and never on a paid card
-  that students have already bought.
+  This is only possible while no candidate has attempted the current test.
+  {% if paid_buyers %}
+  <br><strong>{{ paid_buyers }} student{{ paid_buyers|pluralize }} already paid for this series.</strong>
+  Nobody has attempted this test, so replacing its paper changes no score, no result and no payment:
+  their series access stays exactly as it is. The card shows "review needed" until you publish the new paper.
+  {% endif %}
   {% else %}
   <strong>Replacing keeps the old file for audit.</strong> Review work on the previous file will not carry over.
   {% endif %}
@@ -35,6 +39,15 @@
 <form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate data-extracting="true">
   {% csrf_token %}
   {% if replacing %}<input type="hidden" name="replace" value="1">{% endif %}
+  {% if replacing and slot.exam_id and paid_buyers %}
+  <div class="field field-wide">
+    <label class="founder-check">
+      <input type="checkbox" name="confirm_paid_swap" value="1" required>
+      I understand {{ paid_buyers }} student{{ paid_buyers|pluralize }} already paid for this series and
+      nobody has attempted this test, so its paper can be swapped.
+    </label>
+  </div>
+  {% endif %}
   {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
   <div class="founder-form-grid">
     {% for field in form %}

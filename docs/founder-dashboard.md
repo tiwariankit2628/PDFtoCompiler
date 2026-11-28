@@ -76,6 +76,29 @@ python manage.py founder_access revoke --username EXACT_EXISTING_USERNAME --conf
 
 Revocation does not require the encryption key and invalidates unlocked sessions on their next request; it cannot cancel a response that already passed authorization and is in progress. To replace a lost authenticator, revoke and then grant again in a trusted terminal. There are no recovery codes or self-service reset. If the encryption key is lost or replaced, existing seeds cannot be recovered without its protected backup; revoke and re-enroll **each** affected founder under the replacement key. Back up the key separately from the database, limit operator access, and test your recovery procedure. CLI grant/revoke events are attributed to “System”; use separately protected host/operator logs to identify the human operator.
 
+## Replacing the PDF on a card
+
+A published test can still get a different paper while **no candidate has
+attempted it**. Open the card's **Replace PDF**, upload the new file, review
+every question and key, then publish again. The old test is taken off the
+series and kept as a draft — questions, keys and any results already recorded
+are never deleted.
+
+What the studio refuses, and why:
+
+- **A candidate (or the founder's own non-preview run) has attempted the test.**
+  Scores would stop matching the paper; the new questions belong on another
+  card.
+- **The swap is on a paid card and students already paid for the series, but the
+  confirmation box was not ticked.** Nothing else is required: the tick says you
+  know real buyers exist, and no score, result or payment changes because nobody
+  attempted this test. Existing series access is untouched.
+
+An abandoned or failed payment window (a checkout that was never paid) is **not**
+a purchase and never blocks a swap; only captured payments count as buyers.
+Every replacement is written to the audit log with the number of paid students
+who keep their access.
+
 ## Attaching a solutions PDF to a paper
 
 Solutions are never mandatory at publish time and can be attached at any
