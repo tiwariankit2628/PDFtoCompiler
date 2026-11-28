@@ -115,3 +115,50 @@ class RunningHeadTests(SimpleTestCase):
         questions = (DigitalQuestionLayout(doc, lambda *args: None).extract() or [])
         for question in questions:
             self.assertNotIn("PAGE 2 OF 2", question.text)
+
+
+PANEL_LINES = (
+    "This test paper contains 180 compulsory multiple choice questions numbered continuously",
+    "across the paper; each question carries four marks and one mark is deducted for a wrong",
+    "response. All physical constants use standard values unless they are given in the stem.",
+    "Calibrated at 7.7 out of 10 after a full review of every stem and every answer choice.",
+)
+
+
+def panelled_paper():
+    """A full-width instruction panel above two columns of questions."""
+    doc = fitz.open()
+    page = doc.new_page(width=595, height=842)
+    for index, text in enumerate(PANEL_LINES):
+        page.insert_text((45, 60 + index * 22), text, fontsize=9)
+    for y, number in ((280, 1), (400, 2), (500, 3), (580, 4), (660, 5)):
+        add_question(page, 30, y, number)
+    for y, number in ((280, 6), (400, 7), (500, 8), (580, 9), (660, 10)):
+        add_question(page, 300, y, number)
+    return doc.write()
+
+
+class FullWidthPanelTests(SimpleTestCase):
+    """A panel that crosses both columns is never a question's continuation."""
+
+    def setUp(self):
+        doc = fitz.open(stream=panelled_paper(), filetype="pdf")
+        self.questions = DigitalQuestionLayout(doc, lambda *args: None).extract() or []
+
+    def test_a_finished_question_does_not_swallow_the_panel(self):
+        self.assertEqual([question.number for question in self.questions], list(range(1, 11)))
+        last = next(question for question in self.questions if question.number == 5)
+        self.assertEqual(len(last.segments), 1,
+                         "the top of the next column was stitched under the question")
+        self.assertLess(last.segments[0].rect.y1, 760)
+
+    def test_panel_text_never_becomes_question_text(self):
+        for question in self.questions:
+            for phrase in ("compulsory", "Calibrated at", "deducted for a wrong"):
+                self.assertNotIn(phrase, question.text,
+                                 f"question {question.number}'s crop took panel text")
+
+    def test_every_question_keeps_its_own_four_choices(self):
+        for question in self.questions:
+            self.assertEqual([option["text"] for option in question.options],
+                             [f"Choice-{question.number}-{index}" for index in range(1, 5)])

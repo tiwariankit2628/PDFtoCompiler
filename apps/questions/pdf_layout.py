@@ -586,6 +586,25 @@ class DigitalQuestionLayout:
         return next((text for text, box, _ in self.lines[anchor.page_index]
                      if box == anchor.rect), "")
 
+    def _continues_question(self, question, page_index, rect) -> bool:
+        """True when ``rect`` can still belong to ``question``.
+
+        A question only continues inside its own column: its text lines begin at
+        that column's left margin. A full-width panel printed across the page
+        (the instruction block above the first question, a running head) is
+        clipped into a column with its lines starting far to the left of it, so
+        such a region is page furniture and is never stitched under a question.
+        """
+        if not question.segments:
+            return True
+        margin = rect.x0
+        boxes = [box for text, box, _ in self.lines[page_index]
+                 if text.strip() and box.intersects(rect) and box.y1 > rect.y0 and box.y0 < rect.y1]
+        if not boxes:
+            return True  # only a figure: it belongs to the question
+        inside = sum(1 for box in boxes if box.x0 >= margin - 3)
+        return inside * 2 >= len(boxes)
+
     def _is_header_band(self, page_index, top, bottom):
         """True for a thin strip that only repeats the page's running head."""
         if bottom - top >= self._text_unit(page_index) * .85:
@@ -1932,8 +1951,11 @@ class DigitalQuestionLayout:
                     if current and cut > start:
                         # A thin band in the page's header/footer zone cannot hold
                         # the rest of the question; it is the running head.
-                        if not (current.segments and self._is_header_band(page_index, start, cut)):
-                            current.segments.append(self._segment(page_index, fitz.Rect(region.x0, start, region.x1, cut)))
+                        piece = fitz.Rect(region.x0, start, region.x1, cut)
+                        if not (current.segments and
+                                (self._is_header_band(page_index, start, cut)
+                                 or not self._continues_question(current, page_index, piece))):
+                            current.segments.append(self._segment(page_index, piece))
                     current = LayoutQuestion(anchor.number, page_index + 1, anchor.label)
                     section_type = section_types.get(id(anchor))
                     current.multiple_correct_section = section_type == "multiple"
@@ -1951,7 +1973,9 @@ class DigitalQuestionLayout:
                     # A band thinner than a printed line cannot hold the rest of
                     # the question; it is the next page's header or a rule.
                     if tail.y1 > tail.y0 and not (
-                            current.segments and self._is_header_band(page_index, tail.y0, tail.y1)):
+                            current.segments and
+                            (self._is_header_band(page_index, tail.y0, tail.y1)
+                             or not self._continues_question(current, page_index, tail))):
                         current.segments.append(self._segment(page_index, tail))
 
         possible_multi = False
