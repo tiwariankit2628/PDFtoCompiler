@@ -446,6 +446,52 @@ class DigitalQuestionLayout:
         self._selected_anchors = []
         self.ignored_question_labels = False
         self._index_document()
+        self._drop_wrapped_sentence_tails()
+
+    def _drop_wrapped_sentence_tails(self):
+        """Discard a label that only carries on the previous line's sentence.
+
+        A stem like "... molecularity is always a positive integer (1, 2, or"
+        wraps, and the following line begins "3) equal to the sum ...". Read as
+        a line, that tail looks exactly like question 3 with a bracket
+        delimiter sitting on the question margin. Accepting it is what makes an
+        extractor report a repeated 3, jump back from 70 to 3, and merge the two
+        real questions around it: the tail becomes an anchor between them, so
+        neither gets its own option block.
+
+        A printed label is followed by a capital letter, a digit or a symbol,
+        and it follows a line that already closed its sentence. Both conditions
+        are required, so a lowercase-looking OCR stem is kept when the line
+        above ended normally.
+        """
+        terminators = (".", "?", "!", ":", ";", "\u0964")
+        for collection in (self.numbered, self.prefixed):
+            kept = []
+            for anchor in collection:
+                source = next((text for text, box, _ in self.lines[anchor.page_index]
+                               if box == anchor.rect), "")
+                body = source[len(anchor.label):].strip() if source.startswith(anchor.label) else ""
+                if not body or not body[0].isalpha() or not body[0].islower():
+                    kept.append(anchor)
+                    continue
+                previous = self._line_above(anchor)
+                if previous is None or previous.rstrip().endswith(terminators):
+                    kept.append(anchor)
+                    continue
+            collection[:] = kept
+
+    def _line_above(self, anchor):
+        """Return the nearest earlier line in the same column, or ``None``."""
+        width = max(self.doc[anchor.page_index].rect.width, 1)
+        best = None
+        for text, rect, _ in self.lines[anchor.page_index]:
+            if rect.y1 > anchor.rect.y0 + 2:
+                continue
+            if abs(rect.x0 - anchor.rect.x0) > width * 0.30:
+                continue
+            if best is None or rect.y0 > best[1].y0:
+                best = (text, rect)
+        return best[0] if best else None
 
     def _index_document(self):
         for page_index, page in enumerate(self.doc):
@@ -1668,8 +1714,31 @@ class DigitalQuestionLayout:
         )
         return repeats and (near_edge or spanning_watermark)
 
+    def _text_rect(self, page_index, rect):
+        """Trim a crop edge that only clips the line above.
+
+        Segments are cut a few points above a question label so the printed
+        number and any raised superscript are not sliced. Native text clipping
+        then also drags in a subscript belonging to the previous line ("Kp",
+        "Br3-"), which surfaces as stray letters such as "p" or "y p p" at the
+        start of the next question. A line whose centre sits above the crop
+        belongs to the earlier question and is dropped from the text.
+        """
+        rect = fitz.Rect(rect)
+        for _, box, _ in self.lines[page_index]:
+            if box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if (box.y0 + box.y1) / 2 < rect.y0:
+                trimmed = max(rect.y0, box.y1)
+                if trimmed < rect.y1 - 1:
+                    rect.y0 = trimmed
+        return rect
+
     def _text_in_rect(self, page_index, rect):
         page = self.doc[page_index]
+        rect = self._text_rect(page_index, rect)
         if page_index not in self.ocr_pages:
             # Inline vertically-stacked fractions (num over den) before reading
             # order can split them across lines and scramble options/statements.
@@ -2247,6 +2316,10 @@ class DigitalQuestionLayout:
                 if box.y0 < cursor:
                     continue
                 before = fitz.Rect(segment.rect.x0, cursor, segment.rect.x1, box.y0)
+                if before.height > 0:
+                    # The table box can start inside the line above; a raw clip
+                    # would carry that line's subscript into this question.
+                    before = self._text_rect(segment.page_index, before)
                 pre = repair_simple_superscripts(page, before, page.get_text("text", clip=before, sort=True)) if before.height > 0 else ""
                 # Label was already removed from texts; remove it again from slices.
                 pre = re.sub(r"(?<!\w)" + re.escape(question.label.strip()) + r"(?!\d)", "", pre, count=1)
@@ -2279,6 +2352,8 @@ class DigitalQuestionLayout:
                 last_table_segment = index
                 last_table_geometry = (box.width, boundary)
             after = fitz.Rect(segment.rect.x0, cursor, segment.rect.x1, segment.rect.y1)
+            if after.height > 0:
+                after = self._text_rect(segment.page_index, after)
             post = repair_simple_superscripts(page, after, page.get_text("text", clip=after, sort=True)) if after.height > 0 else ""
             fragments.append(post)
             if post.strip():

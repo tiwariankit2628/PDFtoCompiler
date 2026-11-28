@@ -102,6 +102,53 @@ def make_numbered_pdf():
     return result
 
 
+def make_wrapped_statement_pdf():
+    """A stem wraps onto a line that starts "3) ..." at the question margin.
+
+    Real NEET-style papers print "... molecularity is always a positive
+    integer (1, 2, or" and continue "3) equal to the sum ..." on the next line.
+    Read line by line that tail looks like question 3.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((30, 80), "1. Which statement is correct?")
+    for index, text in enumerate(["First choice", "Second choice", "Third choice", "Fourth choice"]):
+        page.insert_text((45, 100 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((30, 180), "2. Examine two kinetics statements:")
+    page.insert_text((45, 195), "Statement I: molecularity is always a positive integer (1, 2, or")
+    page.insert_text((30, 210), "3) equal to the sum of reactant stoichiometric coefficients.")
+    for index, text in enumerate(["Statement I only", "Statement II only",
+                                  "Both statements", "Neither statement"]):
+        page.insert_text((45, 230 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((30, 320), "4. Fourth question on the page?")
+    for index, text in enumerate(["Alpha", "Beta", "Gamma", "Delta"]):
+        page.insert_text((45, 340 + index * 15), f"({index + 1}) {text}")
+    content = doc.write()
+    doc.close()
+    return content
+
+
+def make_subscript_over_cut_pdf():
+    """The previous choice's subscript dips into the next question's crop.
+
+    Segments are cut five points above a label, so a lowered subscript such as
+    the "p" of "Kp" can still straddle the edge of the next question.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((30, 80), "1. Which statement is correct?")
+    for index, text in enumerate(["First choice", "Second choice", "Third choice"]):
+        page.insert_text((45, 100 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((45, 145), "(4) Kp = Kc(RT)")
+    page.insert_text((129, 152), "p", fontsize=7.2)
+    page.insert_text((30, 168), "2. Compute the value for this question?")
+    for index, text in enumerate(["Alpha", "Beta", "Gamma", "Delta"]):
+        page.insert_text((45, 188 + index * 15), f"({index + 1}) {text}")
+    content = doc.write()
+    doc.close()
+    return content
+
+
 class OptionParsingTests(SimpleTestCase):
     def test_matching_list_precedes_real_answer_options(self):
         statement, options, _, _ = parse_options(
@@ -147,6 +194,30 @@ class DigitalLayoutTests(SimpleTestCase):
             self.assertEqual(question.image[0], page_number)
             with Image.open(io.BytesIO(question.image[1])) as crop:
                 self.assertEqual(crop.convert("RGB").getpixel((crop.width // 2, crop.height // 2)), color)
+
+    def test_wrapped_statement_tail_does_not_become_question_three(self):
+        logs = []
+        with fitz.open(stream=make_wrapped_statement_pdf(), filetype="pdf") as doc:
+            questions = DigitalQuestionLayout(doc, logs.append).extract()
+        # The "3) equal to ..." line continues question 2; it is not a label.
+        self.assertEqual([question.number for question in questions], [1, 2, 4])
+        second = questions[1]
+        self.assertIn("molecularity is always a positive integer", second.text)
+        self.assertIn("equal to the sum of reactant stoichiometric coefficients", second.text)
+        self.assertEqual([option["text"] for option in second.options],
+                         ["Statement I only", "Statement II only", "Both statements", "Neither statement"])
+        self.assertFalse(any("backwards" in message or "Repeated question" in message for message in logs))
+
+    def test_previous_choice_subscript_does_not_prefix_the_next_question(self):
+        with fitz.open(stream=make_subscript_over_cut_pdf(), filetype="pdf") as doc:
+            questions = DigitalQuestionLayout(doc, lambda _: None).extract()
+        self.assertEqual([question.number for question in questions], [1, 2])
+        second = questions[1]
+        self.assertTrue(second.text.startswith("Compute the value for this question?"),
+                        second.text)
+        self.assertNotIn("Kp", second.text)
+        self.assertEqual([option["text"] for option in second.options],
+                         ["Alpha", "Beta", "Gamma", "Delta"])
 
     def test_number_gaps_are_reported_without_fabricating_questions(self):
         doc = fitz.open()
