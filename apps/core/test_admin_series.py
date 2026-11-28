@@ -640,3 +640,83 @@ class StandalonePdfFlowTests(StudioTestCase):
         exam = Exam.objects.get(title="Standalone chapter test")
         self.assertEqual(exam.creator, self.founder)
         self.assertTrue(exam.exam_questions.exists())
+
+
+class CardSolutionsEntryTests(StudioTestCase):
+    """Every card offers the solutions PDF, before and after publishing."""
+
+    def make_paper(self, slot, *, total=2, with_solution=0):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.questions.models import ExtractedQuestion, QuestionPaperUpload
+
+        paper = QuestionPaperUpload.objects.create(
+            category=self.category, uploaded_by=self.founder, title="Studio source paper",
+            is_classroom_private=True)
+        for index in range(1, total + 1):
+            question = ExtractedQuestion.objects.create(
+                paper=paper, question_number=index, question_text=f"Staged question {index}")
+            if index <= with_solution:
+                question.solution_image.save(
+                    f"cut-{index}.png",
+                    SimpleUploadedFile("cut.png", b"\x89PNG\r\n\x1a\n", content_type="image/png"),
+                    save=True)
+        slot.source_paper = paper
+        slot.save(update_fields=["source_paper"])
+        return paper
+
+    def test_a_published_card_without_solutions_offers_the_upload(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        paper = self.make_paper(slot, total=2, with_solution=0)
+        client = self.unlocked()
+
+        response = client.get(reverse("founder:admin_series_detail", args=[series.pk]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Add solutions")
+        self.assertContains(response, "Not added")
+        self.assertContains(response, "No step-by-step solutions yet.")
+        self.assertContains(response, reverse("founder:paper_solutions", args=[paper.pk]))
+        self.assertContains(response, "<th>Solutions</th>", html=True)
+
+    def test_attached_solutions_are_counted_on_the_card(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        self.make_paper(slot, total=2, with_solution=2)
+        client = self.unlocked()
+
+        response = client.get(reverse("founder:admin_series_detail", args=[series.pk]))
+        self.assertContains(response, "2 ready")
+        self.assertNotContains(response, "No step-by-step solutions yet.")
+        self.assertContains(response, ">Solutions</a>", html=False)
+
+    def test_a_draft_card_can_upload_solutions_before_it_is_published(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        paper = self.make_paper(slot, total=1, with_solution=0)
+        client = self.unlocked()
+
+        response = client.get(reverse("founder:admin_series_detail", args=[series.pk]))
+        self.assertContains(response, "Add solutions")
+        self.assertContains(response, reverse("founder:paper_solutions", args=[paper.pk]))
+        # The page itself is reachable from the dashboard for a draft card.
+        page = client.get(reverse("founder:paper_solutions", args=[paper.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Upload the solutions PDF")
+
+    def test_the_preview_and_source_pages_link_to_the_solutions_upload(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot)
+        paper = self.make_paper(slot, total=1, with_solution=0)
+        client = self.unlocked()
+        solutions_url = reverse("founder:paper_solutions", args=[paper.pk])
+
+        preview = client.get(reverse("founder:admin_slot_preview", args=[series.pk, slot.pk]))
+        self.assertEqual(preview.status_code, 200)
+        self.assertContains(preview, solutions_url)
+
+        source = client.get(reverse("founder:paper_review", args=[paper.pk]))
+        self.assertEqual(source.status_code, 200)
+        self.assertContains(source, solutions_url)

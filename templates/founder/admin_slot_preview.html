@@ -34,6 +34,9 @@
     {% endif %}
     <a class="button button-light" href="{% url 'founder:admin_slot_settings' series.pk slot.pk %}">Settings</a>
     <a class="button button-light" href="{% url 'founder:admin_slot_results' series.pk slot.pk %}">Candidate results</a>
+    {% if slot.source_paper_id %}
+      <a class="button button-light" href="{% url 'founder:paper_solutions' slot.source_paper_id %}">Step-by-step solutions</a>
+    {% endif %}
   </div>
 </div>
 

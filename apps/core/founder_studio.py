@@ -30,14 +30,14 @@ from django.utils import timezone
 from django.views import View
 
 from apps.core.exam_targets import ExamTarget, ExamTrack, track_for_target
-from apps.exams.models import Exam, ExamAttempt, ExamResponse, SeriesSlot, TestSeries
+from apps.exams.models import Exam, ExamAttempt, ExamQuestion, ExamResponse, SeriesSlot, TestSeries
 from apps.exams.series import (series_content_complete, series_keys_confirmed, series_on_sale,
                                slot_content_ready, slot_is_free)
 from apps.payments.models import PackCheckout, PackPayment
 from apps.questions import classroom_views
 from apps.questions.classroom_forms import ClassroomPaperUploadForm
 from apps.questions.extractor import PDFQuestionExtractor
-from apps.questions.models import Question, QuestionFigure, QuestionPaperUpload
+from apps.questions.models import ExtractedQuestion, Question, QuestionFigure, QuestionPaperUpload
 from apps.questions.practice_views import _private_file_response
 from .founder_metrics import CAPTURED
 from .founder_security import FounderRequiredMixin, founder_audit, lock_founder_for_write
@@ -382,9 +382,29 @@ class AdminSeriesDeleteView(FounderRequiredMixin, View):
 class AdminSeriesDetailView(FounderRequiredMixin, View):
     def get(self, request, pk):
         series = _series_or_404(pk)
+        slots = list(series.slots.select_related("series", "exam", "source_paper").order_by("position"))
+        # Solutions can be attached to a card at any time — before or after it is
+        # published — so every card shows how much is already covered.
+        staged_solutions: dict[int, dict] = {}
+        paper_ids = {slot.source_paper_id for slot in slots if slot.source_paper_id}
+        if paper_ids:
+            counted = (ExtractedQuestion.objects
+                       .filter(paper_id__in=paper_ids, include_in_practice=True)
+                       .exclude(status=ExtractedQuestion.Status.REJECTED)
+                       .values("paper_id")
+                       .annotate(total=Count("id"),
+                                 with_solution=Count("id", filter=~Q(solution_image=""))))
+            staged_solutions = {row["paper_id"]: row for row in counted}
+        live_solutions: dict[int, int] = {}
+        exam_ids = {slot.exam_id for slot in slots if slot.exam_id}
+        if exam_ids:
+            counted = (ExamQuestion.objects.filter(exam_id__in=exam_ids)
+                       .exclude(question__solution_image="")
+                       .values("exam_id").annotate(count=Count("id")))
+            live_solutions = {row["exam_id"]: row["count"] for row in counted}
         rows = []
         total_questions = 0
-        for slot in series.slots.select_related("series", "exam", "source_paper").order_by("position"):
+        for slot in slots:
             exam = slot.exam
             ready = bool(exam and slot_content_ready(slot))
             keyed = bool(exam and series_keys_confirmed(exam))
@@ -405,12 +425,23 @@ class AdminSeriesDetailView(FounderRequiredMixin, View):
                     exam=exam, student=request.user, is_preview=True,
                     status=ExamAttempt.AttemptStatus.IN_PROGRESS).first() if exam else None),
                 "paper_status": slot.source_paper.status if slot.source_paper_id else "",
+                "solution_count": staged_solutions.get(slot.source_paper_id, {}).get("with_solution", 0),
+                "solution_total": staged_solutions.get(slot.source_paper_id, {}).get("total", 0),
+                "live_solution_count": live_solutions.get(slot.exam_id, 0),
+                # The solutions page is scoped to the founder who owns the
+                # private paper, so only offer the link when that is this user.
+                "can_manage_solutions": bool(
+                    slot.source_paper_id and slot.source_paper.is_classroom_private
+                    and slot.source_paper.uploaded_by_id == request.user.pk),
             })
         attempts = ExamAttempt.objects.filter(exam__series_slot__series=series,
                                              classroom_session__isnull=True, is_preview=False)
         purchases = PackPayment.objects.filter(checkout__series=series, status__in=CAPTURED)
+        missing_solutions = [row for row in rows
+                             if row["has_exam"] and row["can_manage_solutions"]
+                             and row["solution_total"] and not row["solution_count"]]
         return render(request, "founder/admin_series_detail.html", context(
-            series=series, rows=rows,
+            series=series, rows=rows, missing_solutions=missing_solutions,
             assigned=sum(row["has_exam"] for row in rows),
             ready_count=sum(row["ready"] and row["keyed"] for row in rows),
             total_questions=total_questions,

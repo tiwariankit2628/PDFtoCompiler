@@ -78,9 +78,15 @@ Revocation does not require the encryption key and invalidates unlocked sessions
 
 ## Attaching a solutions PDF to a paper
 
-Open the paper's review screen and choose **Solutions PDF**, then upload the
-publisher's solutions/explanation file. The upload itself changes nothing that
-students see.
+Solutions are never mandatory at publish time and can be attached at any
+moment. Every test card in the studio shows a **Solutions** column and an
+**Add solutions** button that leads to the paper's solutions screen — before the
+test is published, or long after it is live (the dashboard also warns when a
+published card still has no solutions). The same link sits on the review,
+preview and source pages.
+
+Open that screen and upload the publisher's solutions/explanation file. The
+upload itself changes nothing that students see.
 
 - A solutions sheet prints one bordered card per question. That card is the cut:
   the stored picture is the card exactly as printed, with its border, colours and

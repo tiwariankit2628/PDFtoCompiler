@@ -67,6 +67,16 @@
   {% elif series.price_paise %}<span class="badge-soft">Paid access not on sale yet (publish at least one paid test)</span>{% endif %}
 </div>
 
+{% if missing_solutions %}
+<div class="notice notice-warn">
+  <strong>No step-by-step solutions yet.</strong>
+  {% for row in missing_solutions %}Test {{ row.slot.position }}{% if not forloop.last %}, {% endif %}{% endfor %}
+  {% if missing_solutions|length == 1 %}has{% else %}have{% endif %} no solutions attached.
+  You can add the solutions PDF at any time: open <em>Add solutions</em> on the card, check each cut, then save —
+  a published test can be updated in place (questions, keys and marks never change).
+</div>
+{% endif %}
+
 <div class="surface table-surface">
   <div class="table-heading">
     <div>
@@ -79,7 +89,7 @@
       <thead>
         <tr>
           <th>Card</th><th>Type</th><th>Test</th><th>Questions</th><th>Keys</th>
-          <th>Status</th><th>Attempts</th><th>Controls</th>
+          <th>Solutions</th><th>Status</th><th>Attempts</th><th>Controls</th>
         </tr>
       </thead>
       <tbody>
@@ -102,6 +112,20 @@
             {% else %}<span class="badge-soft badge-warn">Incomplete</span>{% endif %}
           </td>
           <td>
+            {% if row.solution_count %}
+              {% if row.solution_total and row.solution_count >= row.solution_total %}
+                <span class="badge-soft badge-good">{{ row.solution_count }} ready</span>
+              {% else %}
+                <span class="badge-soft badge-warn">{{ row.solution_count }}/{{ row.solution_total }}</span>
+              {% endif %}
+              {% if row.live_solution_count %}<br><small>{{ row.live_solution_count }} live</small>{% endif %}
+            {% elif row.has_paper %}
+              <span class="badge-soft badge-warn">Not added</span>
+            {% else %}
+              <span class="small-note">—</span>
+            {% endif %}
+          </td>
+          <td>
             {% if not row.has_exam %}
               {% if row.has_paper %}<span class="badge-soft badge-warn">Review needed</span>
               {% else %}<span class="badge-soft">Empty</span>{% endif %}
@@ -119,6 +143,10 @@
                      href="{% url 'founder:admin_slot_review' series.pk row.slot.pk row.slot.source_paper_id %}">Review &amp; publish</a>
                   <a class="button button-light button-small" target="_blank" rel="noopener"
                      href="{% url 'founder:paper_pdf' row.slot.source_paper_id %}">Source PDF ↗</a>
+                  {% if row.can_manage_solutions %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:paper_solutions' row.slot.source_paper_id %}">{% if row.solution_count %}Solutions{% else %}Add solutions{% endif %}</a>
+                  {% endif %}
                   <a class="button button-light button-small"
                      href="{% url 'founder:admin_slot_pdf_upload' series.pk row.slot.pk %}?replace=1">Replace PDF</a>
                 {% else %}
@@ -128,6 +156,12 @@
               {% else %}
                 <a class="button button-coral button-small"
                    href="{% url 'founder:admin_slot_preview' series.pk row.slot.pk %}">Preview &amp; keys</a>
+                {% if row.has_paper %}
+                  {% if row.can_manage_solutions %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:paper_solutions' row.slot.source_paper_id %}">{% if row.solution_count %}Solutions{% else %}Add solutions{% endif %}</a>
+                  {% endif %}
+                {% endif %}
                 {% if row.preview %}
                   <a class="button button-light button-small"
                      href="{% url 'exams:exam_session' row.preview.attempt_uuid %}">Resume trial</a>
@@ -172,7 +206,7 @@
           </td>
         </tr>
         {% empty %}
-        <tr><td colspan="8" class="empty-table">This series has no slots. Edit the series to add test cards.</td></tr>
+        <tr><td colspan="9" class="empty-table">This series has no slots. Edit the series to add test cards.</td></tr>
         {% endfor %}
       </tbody>
     </table>
