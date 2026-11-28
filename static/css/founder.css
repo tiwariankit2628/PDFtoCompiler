@@ -20,3 +20,6 @@
 @media(max-width:760px){.founder-form-grid,.founder-image-grid{grid-template-columns:1fr}.founder-form-grid .field-wide{grid-column:auto}.founder-visibility,.founder-slot{align-items:flex-start;flex-wrap:wrap}.founder-slot .slot-actions{width:100%;padding-left:40px}}
 
 .slot-reorder{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.slot-reorder label{font-size:10px;font-weight:700;color:#786d63}.slot-reorder input{width:62px;min-height:34px;padding:5px 7px}
+
+.verify-email-form{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:13px;border-top:1px solid #f1ebe4}
+.verify-email-form .small-note{margin:0;flex:1 1 190px}

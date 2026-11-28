@@ -1,6 +1,9 @@
 """Time-limited, email-bound verification without trusting a request Host."""
+import hashlib
+import hmac
 import logging
 import uuid
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -15,6 +18,7 @@ from .models import User
 
 logger = logging.getLogger(__name__)
 SALT = "accounts.email-verification.v1"
+CODE_LENGTH = 6
 
 
 def invalidate_changed_email(user, original_email):
@@ -69,6 +73,97 @@ def record_sent_message():
         cache.set(key, 1, 60 * 60 * 26)
 
 
+def code_lifetime():
+    return int(getattr(settings, "EMAIL_VERIFICATION_CODE_MAX_AGE", 900) or 900)
+
+
+def verification_code(user):
+    """The six digits that travel in the same email as the link.
+
+    Derived from the account, its current address and the current token, so a
+    resend rotates the token and the code together: the previous code dies at
+    the same moment the previous link does, and nothing extra is stored.
+    """
+    seed = f"{user.pk}:{(user.email or '').casefold()}:{user.verification_token}"
+    digest = hmac.new(str(settings.SECRET_KEY).encode("utf-8"), seed.encode("utf-8"), hashlib.sha256).digest()
+    return str(int.from_bytes(digest[:8], "big") % (10 ** CODE_LENGTH)).zfill(CODE_LENGTH)
+
+
+def normalise_code(value):
+    """A student may type "482 913" or paste "482-913"; only the digits matter."""
+    digits = "".join(character for character in str(value or "") if character.isdigit())
+    return digits if len(digits) == CODE_LENGTH else ""
+
+
+def code_is_current(user):
+    sent = getattr(user, "verification_sent_at", None)
+    if not sent:
+        return False
+    return timezone.now() - sent <= timedelta(seconds=code_lifetime())
+
+
+def _attempt_key(user):
+    return f"verification-code-attempts:{user.pk}:{user.verification_token}"
+
+
+def code_attempts_allowed():
+    return int(getattr(settings, "EMAIL_VERIFICATION_CODE_ATTEMPTS", 5) or 5)
+
+
+def code_attempts_left(user):
+    used = cache.get(_attempt_key(user), 0) or 0
+    return max(0, code_attempts_allowed() - int(used))
+
+
+def record_code_failure(user):
+    key = _attempt_key(user)
+    lifetime = code_lifetime() + 60
+    try:
+        cache.add(key, 0, lifetime)
+        cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, lifetime)
+
+
+def redeem_verification_code(user, code):
+    """Redeem a typed code under the same row lock as the email link.
+
+    Returns "verified", "already", "expired", "locked", "invalid", "format" or
+    "busy". A wrong code counts against a small budget tied to the current
+    token, so guessing six digits is not viable and a resend clears the budget.
+    """
+    entered = normalise_code(code)
+    if not entered:
+        return "format"
+    if user.is_verified or not user.verification_required:
+        return "already"
+    from apps.payments.services import lock_practice_user
+    try:
+        with transaction.atomic():
+            locked = lock_practice_user(user)
+            if not locked.is_active:
+                return "invalid"
+            if locked.is_verified or not locked.verification_required:
+                return "already"
+            if not code_is_current(locked):
+                return "expired"
+            if code_attempts_left(locked) <= 0:
+                return "locked"
+            if not hmac.compare_digest(verification_code(locked), entered):
+                record_code_failure(locked)
+                return "invalid"
+            locked.is_verified = True
+            locked.verification_token = uuid.uuid4()
+            locked.save(update_fields=["is_verified", "verification_token"])
+    except User.DoesNotExist:
+        return "invalid"
+    except OperationalError as exc:
+        if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
+            raise
+        return "busy"
+    return "verified"
+
+
 def send_verification(user):
     base = base_url()
     if not base:
@@ -99,13 +194,17 @@ def send_verification(user):
     url = base + reverse("accounts:verify_email", kwargs={"token": token})
     remaining = daily_quota_remaining()
     if remaining is not None and remaining <= 0:
-        logger.warning("Daily email budget is exhausted; the verification link was not sent.")
+        logger.warning("Daily email budget is exhausted; the verification email was not sent.")
         return "quota"
+    code = verification_code(locked)
+    minutes = max(1, code_lifetime() // 60)
     try:
         count = send_mail(
-            f"Verify your email for {settings.PLATFORM_NAME}",
-            f"Please verify your email address for {settings.PLATFORM_NAME}.\n\n{url}\n\n"
-            "This link expires after 24 hours. If you did not create this account, ignore this email.",
+            f"{code} is your {settings.PLATFORM_NAME} verification code",
+            f"Your {settings.PLATFORM_NAME} verification code is {code}\n\n"
+            f"Enter it on the verification page. It expires in {minutes} minutes.\n\n"
+            f"Or open this link instead:\n{url}\n\n"
+            "The link expires after 24 hours. If you did not create this account, ignore this email.",
             settings.DEFAULT_FROM_EMAIL, [address], fail_silently=False,
         )
         if count != 1:
@@ -151,9 +250,9 @@ def token_user(token):
 def status_message(request, status):
     from django.contrib import messages
     if status == "sent":
-        messages.info(request, "A verification email was submitted to the mail service. Check your inbox and spam folder.")
+        messages.info(request, "A verification email was submitted to the mail service. Enter the six-digit code from it, or open the link in it. Check your inbox and spam folder.")
     elif status == "console":
-        messages.warning(request, "Development mode: the verification link was printed to the server console, not delivered by email.")
+        messages.warning(request, "Development mode: the verification code and link were printed to the server console, not delivered by email.")
     elif status == "throttled":
         user = getattr(request, "user", None)
         wait = 0
@@ -161,7 +260,7 @@ def status_message(request, status):
             elapsed = (timezone.now() - user.verification_sent_at).total_seconds()
             wait = int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - elapsed))
         if wait > 0:
-            messages.warning(request, f"A link was sent {int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - wait))} seconds ago. You can request another one in {wait} seconds.")
+            messages.warning(request, f"A code and link were sent {int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - wait))} seconds ago. You can request another one in {wait} seconds.")
         else:
             messages.warning(request, "A verification email was requested moments ago. Please wait before requesting another one.")
     elif status == "quota":

@@ -308,6 +308,12 @@ PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", str(24 * 6
 # provider quota and silently blocking every later registration. 0 disables it.
 EMAIL_DAILY_LIMIT = int(os.environ.get("EMAIL_DAILY_LIMIT", "0") or 0)
 EMAIL_VERIFICATION_RESEND_SECONDS = int(os.environ.get("EMAIL_VERIFICATION_RESEND_SECONDS", "60"))
+# The same email carries a six-digit code next to the link, because a link is a
+# single point of failure on a phone: mail apps strip or mask it, the student
+# opens the mail on a different device, or the link points at a local origin.
+# A typed code survives all of that, so it is short-lived and attempt-limited.
+EMAIL_VERIFICATION_CODE_MAX_AGE = int(os.environ.get("EMAIL_VERIFICATION_CODE_MAX_AGE", str(15 * 60)))
+EMAIL_VERIFICATION_CODE_ATTEMPTS = int(os.environ.get("EMAIL_VERIFICATION_CODE_ATTEMPTS", "5"))
 
 # Google Sign-In is separate from Gmail sending. Enable only after creating a
 # Google OAuth web client and privately configuring its credentials and the

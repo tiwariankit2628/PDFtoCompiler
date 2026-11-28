@@ -32,6 +32,8 @@ class Command(BaseCommand):
         budget = int(getattr(settings, "EMAIL_DAILY_LIMIT", 0) or 0)
         out(f"  daily budget     : {budget if budget > 0 else 'no local limit'}")
         out(f"  link lifetime    : {settings.EMAIL_VERIFICATION_MAX_AGE // 3600}h")
+        out(f"  code lifetime    : {settings.EMAIL_VERIFICATION_CODE_MAX_AGE // 60} min"
+            f" ({settings.EMAIL_VERIFICATION_CODE_ATTEMPTS} attempts)")
         out("")
 
         problems = []
@@ -51,9 +53,10 @@ class Command(BaseCommand):
 
         if backend.endswith("console.EmailBackend"):
             problems.append(
-                "The console backend prints each message in the runserver window "
-                "instead of delivering it. Fine for local testing; switch to SMTP "
-                "before real students sign up."
+                "The console backend prints each message (including the six-digit "
+                "code and the link) in the runserver window instead of delivering "
+                "it. Fine for local testing; switch to SMTP before real students "
+                "sign up."
             )
         elif backend.endswith("smtp.EmailBackend"):
             if settings.EMAIL_HOST_USER and settings.EMAIL_HOST_PASSWORD:

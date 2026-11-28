@@ -1,6 +1,7 @@
 """Google Sign-In security and workflow tests; all provider responses are synthetic."""
 import base64
 import hashlib
+import re
 import json
 import time
 from datetime import timedelta
@@ -417,7 +418,7 @@ class GoogleSignInWorkflowTests(TestCase):
         self.assertTrue(user.needs_email_verification)
         self.assertEqual(mail.outbox[0].to, ["owner@outside.test"])
         self.assertEqual(self.client.get(reverse("core:dashboard_router"), **HOST).url, reverse("accounts:verification_pending"))
-        path = urlsplit(mail.outbox[0].body.split("\n\n")[1]).path
+        path = urlsplit(re.search(r"https?://\S+", mail.outbox[0].body).group(0)).path
         self.client.post(path, **HOST)
         user.refresh_from_db()
         self.assertTrue(user.is_verified)
@@ -462,7 +463,7 @@ class GoogleSignInWorkflowTests(TestCase):
         user = User.objects.create_user("existing", "student@gmail.com", "old-password", role="STUDENT",
                                         exam_track="jee", verification_required=True, is_verified=False)
         self.assertEqual(send_verification(user), "sent")
-        old_link = urlsplit(mail.outbox[0].body.split("\n\n")[1]).path
+        old_link = urlsplit(re.search(r"https?://\S+", mail.outbox[0].body).group(0)).path
         old_token = old_link.rstrip("/").split("/")[-1]
         self.assertIsNotNone(token_user(old_token))
         self.client.force_login(user)

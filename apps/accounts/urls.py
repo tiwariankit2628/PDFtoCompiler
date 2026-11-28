@@ -10,6 +10,7 @@ urlpatterns = [
     path("profile/", views.profile_view, name="profile"),
     path("verify-email/pending/", views.verification_pending, name="verification_pending"),
     path("verify-email/resend/", views.verification_resend, name="verification_resend"),
+    path("verify-email/code/", views.verification_code_view, name="verification_code"),
     path("verify-email/<str:token>/", views.verify_email_view, name="verify_email"),
     path("google/start/", google_views.google_start, name="google_start"),
     path("google/callback/", google_views.google_callback, name="google_callback"),

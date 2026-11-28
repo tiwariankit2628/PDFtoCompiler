@@ -95,12 +95,40 @@ Reputation rules that matter for a small project:
 6. Register a throwaway student account on the site and open the link from the
    inbox. That is the full loop a real student will take.
 
+## The six-digit code, and why it exists
+
+Every verification email carries a **six-digit code** next to the link, and the
+subject line starts with that code so a phone shows it in the notification
+preview. The student types it on the verification page, where the box accepts
+the digits with or without spaces and dashes, and Android/iOS can autofill it.
+
+A code is not a second system to maintain: it covers the failures a link has on
+a phone, which is where most students read mail.
+
+| Situation | Link | Code |
+| --- | --- | --- |
+| The mail app strips or hides the link | fails | works |
+| The student registered on a laptop and reads mail on a phone | opens on the phone, session is elsewhere | works |
+| The link points at a local origin (`127.0.0.1`) | opens nowhere else | works |
+| The link is forwarded, screenshotted or expires | fails | short window, own account only |
+| Mail never arrives at all | fails | fails — fix delivery first |
+
+The code expires in **15 minutes** (`EMAIL_VERIFICATION_CODE_MAX_AGE`), allows
+**5 wrong attempts** (`EMAIL_VERIFICATION_CODE_ATTEMPTS`), and is derived from
+the account's current verification token. A resend rotates that token, so the
+old code and the old link die together; nothing extra is stored in the database
+and no secret is written to the mail body.
+
 ## Rules the app already enforces
 
 - `PUBLIC_BASE_URL` builds the link. It is never taken from the request Host
   header, so a spoofed header cannot redirect verification.
 - Links expire after **24 hours**, are single use, and a resend invalidates the
   previous link. Resends are throttled to one per minute per account.
+- The code is bound to one account and one issued email; a code from another
+  account, an older email, or an address that has since changed never verifies.
+- A mistyped code never says whether the address exists or which digit was
+  wrong; it only counts the attempt.
 - Clicking the link only shows a confirmation page; the account changes on the
   CSRF-protected POST, so link scanners and antivirus previews cannot verify an
   account by accident.
@@ -136,11 +164,17 @@ check whether the address matches the account exactly.
 | `530` / "less secure app" error | the old "less secure apps" switch was removed by Google | Use an app password instead |
 | Students find the mail in Spam | new sender reputation | Ask them to mark "Not spam"; a custom domain with SPF/DKIM fixes it permanently |
 | Works locally, silent after deploy | the deployed environment still has the old variables | Set the same keys on the host, then restart the service |
+| The mail arrives but no code is visible | subject preview cut off, or an old message was opened | The body shows "Your … verification code is 123456"; always use the newest message |
+| Code refused as expired | more than 15 minutes passed, or the student used an older email | Request one new email and use that code |
+| "Too many wrong codes" | five wrong attempts on that email | Request a new email; the previous code cannot be reused |
 
 ## If a student is stuck right now
 
-Open Django admin → Users → the account → tick **is_verified** and save. The
-student can sign in immediately. Changing the address later resets verification,
+From the founder workspace open **People → the account → Mark this email
+verified**; the action is audited and the button disappears once the address is
+verified. Without founder access, Django admin → Users → the account → tick
+**is_verified** and save works the same way. The student can sign in
+immediately. Changing the address later resets verification,
 which is intentional. The verification page also offers "connect Google" as a
 second, mail-free route for Gmail addresses.
 

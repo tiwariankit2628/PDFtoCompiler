@@ -109,6 +109,19 @@ publishing copies the crop into the immutable test snapshot. For an already
 published test, tick the "update live" option so the crops are attached to the
 published snapshot as well.
 
+## Confirming a student's email when mail does not reach them
+
+A student who cannot receive the verification email cannot start a test. Open
+**People**, search the account, and open it: the *Profile & access* card offers
+**Mark this email verified**. The action is recorded in the audit log, needs the
+founder step-up like every other write, and disappears once the address is
+verified. It does not change the role, the track, credits, or any attempt.
+
+Use it only after the student confirms the address is theirs. The ordinary route
+is the six-digit code in the verification email (or "Continue with Google" for a
+Gmail address); see [email-setup.md](email-setup.md). Without founder access,
+Django admin → Users → tick `is_verified` provides the same recovery.
+
 ## What the numbers mean
 
 - **Registered students/teachers** are accounts in those current roles. “Enabled” means `is_active`; it does not mean online. JEE/NEET counts use the explicit current student track. Unclassified legacy accounts are not guessed.

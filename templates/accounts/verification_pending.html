@@ -3,10 +3,22 @@
 {% block content %}
 <div class="container py-5"><div class="surface-card p-4 p-md-5 mx-auto" style="max-width:700px">
   <span class="eyebrow">ONE MORE STEP</span><h1 class="fw-bold mt-2">Check your inbox.</h1>
-  <p>Verify <strong>{{ user.email }}</strong> before starting new work. The link expires after 24 hours; requesting a new one invalidates the previous link.</p>
+  <p>Verify <strong>{{ user.email }}</strong> before starting new work. The email carries a six-digit code and a link &mdash; use whichever is easier on your phone.</p>
+  <form method="post" action="{% url 'accounts:verification_code' %}" class="mt-4 mb-3">
+    {% csrf_token %}
+    <label class="form-label fw-semibold" for="verification-code">Enter the six-digit code</label>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      <input class="form-control" id="verification-code" name="code" type="text" inputmode="numeric"
+             autocomplete="one-time-code" maxlength="6" placeholder="123456" required
+             aria-describedby="verification-code-help"
+             style="max-width:10rem; letter-spacing:.35em; font-weight:600; text-align:center;">
+      <button type="submit" class="btn btn-cbt-primary">Verify email</button>
+    </div>
+    <p class="small text-muted mb-0 mt-2" id="verification-code-help">The code expires in {{ code_minutes }} minutes, and {{ code_attempts }} wrong attempts need a new email. You can also open the link in the same email; it stays valid for 24 hours.</p>
+  </form>
   <p class="small text-muted">Nothing after a few minutes? Check the spam folder first, then
     <a href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=I%20did%20not%20receive%20a%20verification%20email" target="_blank" rel="noopener">write to support on Gmail</a>
-    ({{ PLATFORM_SUPPORT_EMAIL }}). You can request a new link once every minute, and asking again cancels the earlier link.</p>
+    ({{ PLATFORM_SUPPORT_EMAIL }}). A new email can be requested once every minute, and asking again cancels the earlier code and link.</p>
   <div class="d-flex flex-wrap gap-2"><form method="post" action="{% url 'accounts:verification_resend' %}" data-resend-form>{% csrf_token %}<button class="btn btn-cbt-primary" data-resend-button data-wait="{{ resend_wait }}"{% if resend_wait %} disabled{% endif %}>{% if resend_wait %}Resend available in {{ resend_wait }}s{% else %}Resend verification email{% endif %}</button></form><a class="btn btn-cbt-outline" href="{% url 'accounts:profile' %}">Update email address</a><a class="btn btn-cbt-outline" href="{% url 'accounts:logout' %}">Sign out</a></div>
   {% if user.is_student or user.is_teacher %}{% if not user.is_superuser %}
   <div class="google-verify-option mt-4 pt-4 border-top">

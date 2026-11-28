@@ -9,6 +9,8 @@ urlpatterns = [
     path("lock/", founder_views.FounderLockView.as_view(), name="lock"),
     path("accounts/", founder_views.FounderAccountsView.as_view(), name="accounts"),
     path("accounts/<int:pk>/", founder_views.FounderAccountDetailView.as_view(), name="account_detail"),
+    path("accounts/<int:pk>/verify-email/", founder_views.FounderAccountVerifyView.as_view(),
+         name="account_verify"),
     path("series/", founder_views.FounderSeriesView.as_view(), name="series"),
     path("series/create/", founder_series.FounderSeriesCreateView.as_view(), name="series_create"),
     path("series/<int:pk>/", founder_series.FounderSeriesDetailView.as_view(), name="series_detail"),

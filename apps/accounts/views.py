@@ -12,6 +12,7 @@ from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse_lazy
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.http import require_POST
 from django.views.generic import View
 
 from .forms import (
@@ -167,10 +168,13 @@ def verification_pending(request):
     if request.user.verification_sent_at:
         elapsed = (timezone.now() - request.user.verification_sent_at).total_seconds()
         resend_wait = int(max(0, settings.EMAIL_VERIFICATION_RESEND_SECONDS - elapsed))
+    from .verification import code_lifetime
     return render(request, "accounts/verification_pending.html", {
         "active_attempts": active,
         "resend_wait": resend_wait,
         "resend_window": settings.EMAIL_VERIFICATION_RESEND_SECONDS,
+        "code_minutes": max(1, code_lifetime() // 60),
+        "code_attempts": settings.EMAIL_VERIFICATION_CODE_ATTEMPTS,
     })
 
 
@@ -180,6 +184,40 @@ def verification_resend(request):
         return HttpResponseNotAllowed(["POST"])
     from .verification import send_verification, status_message
     status_message(request, send_verification(request.user))
+    return redirect("accounts:verification_pending")
+
+
+@login_required
+@require_POST
+def verification_code_view(request):
+    """Redeem the six digits from the verification email.
+
+    The link in the same email stays valid; this exists because a code is what
+    survives a phone: mail apps strip links, students open the message on a
+    different device, and a local link cannot be opened elsewhere at all.
+    """
+    from .verification import code_attempts_left, redeem_verification_code
+    if request.user.is_verified or not request.user.verification_required:
+        return redirect("core:dashboard_router")
+    outcome = redeem_verification_code(request.user, request.POST.get("code", ""))
+    if outcome in ("verified", "already"):
+        messages.success(request, "Your email address is verified. You can sign in from any device and start work now.")
+        return redirect("core:dashboard_router")
+    if outcome == "busy":
+        response = HttpResponse("Verification is busy. Please try again.", status=503)
+        response["Retry-After"] = "1"
+        return response
+    if outcome == "format":
+        messages.error(request, "Enter the six digits from the verification email.")
+    elif outcome == "expired":
+        messages.error(request, "That code has expired. Request a new email and use the newest code.")
+    elif outcome == "locked":
+        messages.error(request, "Too many wrong codes. Request a new email; the current code cannot be used again.")
+    else:
+        left = code_attempts_left(request.user)
+        messages.error(request, "That code is not correct. "
+                       + (f"{left} attempt{'s' if left != 1 else ''} left before a new email is needed."
+                          if left else "Request a new email to try again."))
     return redirect("accounts:verification_pending")
 
 

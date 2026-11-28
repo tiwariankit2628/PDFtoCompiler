@@ -1,10 +1,12 @@
 """Founder workspace views: step-up verification, series authoring,
 payments, activity and audit. All mutation paths require founder step-up
 and are guarded by account and series row locks."""
+import uuid
 from datetime import timedelta
 
+from django.contrib import messages
 from django.core.paginator import Paginator
-from django.db import OperationalError, connection
+from django.db import OperationalError, connection, transaction
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -20,7 +22,7 @@ from apps.payments.packs import PRODUCTS
 from apps.questions.models import QuestionPaperUpload
 from .founder_metrics import CAPTURED, finance_summary, overview_data
 from .founder_security import (FounderConfigurationError, FounderRequiredMixin, SESSION_KEY,
-                               founder_audit, verify_step_up)
+                               founder_audit, lock_founder_for_write, verify_step_up)
 from .models import ActivityTrackingState, AuditLog, LoginEvent
 
 
@@ -144,6 +146,30 @@ class FounderAccountDetailView(FounderRequiredMixin, View):
             "accounts", account=account, attempts=attempts, grants=grants, uses=uses, logins=logins,
             papers=papers, activations=activations, classrooms=classrooms,
             money=finance_summary(account), tracking=ActivityTrackingState.objects.filter(pk="sign_in").first()))
+
+
+class FounderAccountVerifyView(FounderRequiredMixin, View):
+    """Confirm an address without an inbox, when a student cannot receive mail.
+
+    A verification email can be lost to a spam filter, a corporate mailbox or a
+    typo the student cannot correct alone. Support needs one audited action
+    instead of asking the student to try again for a week.
+    """
+
+    def post(self, request, pk):
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            account = get_object_or_404(User.objects.select_for_update(), pk=pk)
+            if account.is_verified:
+                messages.info(request, f"Account #{account.pk} is already marked verified.")
+            else:
+                account.is_verified = True
+                account.verification_token = uuid.uuid4()
+                account.save(update_fields=["is_verified", "verification_token"])
+                founder_audit(user, "FOUNDER_ACCOUNT_EMAIL_VERIFIED",
+                              f"Marked the email of account #{account.pk} verified without an inbox check.")
+                messages.success(request, f"Account #{account.pk} is now marked verified. The student can sign in and start work.")
+        return redirect("founder:account_detail", pk=pk)
 
 
 class FounderPaymentsView(FounderRequiredMixin, View):
