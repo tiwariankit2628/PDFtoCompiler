@@ -109,6 +109,38 @@ publishing copies the crop into the immutable test snapshot. For an already
 published test, tick the "update live" option so the crops are attached to the
 published snapshot as well.
 
+## Giving a student a paid series for free
+
+Two places, same action:
+
+- **People → the student → Complimentary series access** — pick a series, how long
+  it lasts and why.
+- **The series page → Complimentary access** — type the student's username, email
+  or account number.
+
+What it does: that one account sees the series as unlocked and can start any
+published test in it, exactly like a buyer. What it deliberately does **not** do:
+create a checkout, a payment, a credit grant or any other money record. Nothing
+here can appear as revenue, and refund logic is not involved. This is the reason
+a complimentary grant is not implemented as a fake "paid" checkout.
+
+Rules the panel enforces:
+
+- Founder step-up is required, exactly like every other founder write; a student
+  or teacher cannot call the route at all.
+- Only a student account can receive it, and only one live grant per student per
+  series exists. Granting again says it is already open instead of duplicating.
+- Duration is 90 days, 6 months, 1 year or no expiry. Access simply stops at the
+  end date; nothing is deleted.
+- Every grant and every revocation is written to the audit log with the account,
+  the series, the reason and the end date — never a name, email or payment detail.
+- **Revoke** removes access only. Attempts already started, submitted results and
+  review pages stay exactly as recorded, because results are the student's record.
+
+The student sees "Series unlocked" with one honest line: *access was provided by
+PARIKSHARA support, no payment was taken*. Revenue, payer counts and payment
+ledgers are untouched by design.
+
 ## Confirming a student's email when mail does not reach them
 
 A student who cannot receive the verification email cannot start a test. Open

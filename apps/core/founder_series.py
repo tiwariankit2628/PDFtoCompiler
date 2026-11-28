@@ -24,7 +24,8 @@ from apps.exams.models import Category, Exam, ExamAttempt, SeriesSlot, TestSerie
 from apps.exams.series import (series_content_complete, series_keys_confirmed,
                                series_on_sale, slot_content_ready, slot_is_free)
 from apps.exams.series_diagnostics import explain_series, slot_blockers
-from apps.payments.models import PackCheckout, PackPayment
+from apps.payments.comp_access import DURATIONS as ACCESS_DURATIONS
+from apps.payments.models import PackCheckout, PackPayment, SeriesAccess
 from apps.questions.classroom_forms import ClassroomPaperUploadForm, SeriesCreateForm
 from apps.questions import classroom_views
 from apps.questions.extractor import PDFQuestionExtractor
@@ -185,7 +186,9 @@ class FounderSeriesDetailView(FounderRequiredMixin, View):
             complete=series_content_complete(series), on_sale=series_on_sale(series),
             sale_blockers=explain_series(series)["blockers"],
             attempts=ExamAttempt.objects.filter(exam__series_slot__series=series).count(),
-            buyers=purchases.values("checkout__user_id").distinct().count()))
+            buyers=purchases.values("checkout__user_id").distinct().count(),
+            complimentary=SeriesAccess.objects.filter(series=series).select_related("user", "granted_by"),
+            access_reasons=SeriesAccess.Reason.choices, access_durations=ACCESS_DURATIONS))
 
 
 class FounderSeriesVisibilityView(FounderRequiredMixin, View):

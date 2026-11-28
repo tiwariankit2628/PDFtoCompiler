@@ -15,4 +15,5 @@ def has_protected_account_records(user):
         or user.classroom_participations.exists() or user.practice_usage.exists()
         or user.practice_checkouts.exists() or user.practice_entitlements.exists()
         or user.pack_checkouts.exists() or user.credit_grants.exists() or user.credit_uses.exists()
+        or user.series_access.exists()
     )

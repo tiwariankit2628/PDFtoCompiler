@@ -16,8 +16,10 @@ from django.views import View
 from apps.accounts.models import User
 from apps.exams.models import ClassroomActivation, ClassroomSession, ExamAttempt, ExamSecurityLog, TestSeries
 from apps.exams.series import series_keys_confirmed, slot_ready
+from apps.payments.comp_access import DURATIONS as ACCESS_DURATIONS
+from apps.payments.comp_access import AccessError, grant as grant_series_access, revoke as revoke_series_access
 from apps.payments.models import (Checkout, CreditGrant, CreditUse, PackCheckout, PackPayment,
-                                  PackRefund, Payment, Refund)
+                                  PackRefund, Payment, Refund, SeriesAccess)
 from apps.payments.packs import PRODUCTS
 from apps.questions.models import QuestionPaperUpload
 from .founder_metrics import CAPTURED, finance_summary, overview_data
@@ -142,9 +144,13 @@ class FounderAccountDetailView(FounderRequiredMixin, View):
                           .annotate(participant_count=Count("participants", distinct=True),
                                     attempt_count=Count("attempts", distinct=True))
                           .order_by("-created_at", "-pk"), request, "classroom_page")
+        access_rows = SeriesAccess.objects.filter(user=account).select_related("series", "granted_by", "revoked_by")
         return render(request, "founder/account_detail.html", founder_context(
             "accounts", account=account, attempts=attempts, grants=grants, uses=uses, logins=logins,
             papers=papers, activations=activations, classrooms=classrooms,
+            series_access=access_rows,
+            series_options=series_options_for(account),
+            access_reasons=SeriesAccess.Reason.choices, access_durations=ACCESS_DURATIONS,
             money=finance_summary(account), tracking=ActivityTrackingState.objects.filter(pk="sign_in").first()))
 
 
@@ -170,6 +176,120 @@ class FounderAccountVerifyView(FounderRequiredMixin, View):
                               f"Marked the email of account #{account.pk} verified without an inbox check.")
                 messages.success(request, f"Account #{account.pk} is now marked verified. The student can sign in and start work.")
         return redirect("founder:account_detail", pk=pk)
+
+
+def series_options_for(account):
+    """Only the series this student could actually see, so a wrong pick is rare."""
+    if account.role != "STUDENT":
+        return []
+    options = TestSeries.objects.order_by("track", "title", "pk")
+    if account.exam_track:
+        options = options.filter(track=account.exam_track)
+    return options
+
+
+def _positive_int(value):
+    value = str(value or "").strip()
+    if not value.isascii() or not value.isdecimal() or len(value) > 18:
+        return None
+    number = int(value)
+    return number if number > 0 else None
+
+
+def resolve_student_account(value):
+    """Find exactly one student from a username, an email or an account number."""
+    value = (value or "").strip()
+    if not value or len(value) > 150:
+        raise AccessError("Enter the student's username, email address or account number.")
+    query = Q(username__iexact=value) | Q(email__iexact=value)
+    number = _positive_int(value)
+    if number:
+        query |= Q(pk=number)
+    matches = list(User.objects.filter(query)[:2])
+    if not matches:
+        raise AccessError("No account matches that username, email address or number.")
+    if len(matches) > 1:
+        raise AccessError("More than one account matches. Use the exact username or the account number.")
+    return matches[0]
+
+
+def _access_audit(actor, action, access):
+    end = "no expiry" if access.expires_at is None else access.expires_at.date().isoformat()
+    founder_audit(actor, action,
+                  f"Series #{access.series_id} for account #{access.user_id} ({access.reason}, {end}).")
+
+
+class FounderAccountSeriesAccessView(FounderRequiredMixin, View):
+    """Give one paid series to one student, or take it back, without a payment.
+
+    A complimentary grant is never a checkout, payment or credit grant, so it can
+    never appear as revenue. Every change is audited with who, why and until when.
+    """
+
+    def post(self, request, pk):
+        action = request.POST.get("action", "grant")
+        try:
+            with transaction.atomic():
+                actor = lock_founder_for_write(request)
+                account = get_object_or_404(User.objects.select_for_update(), pk=pk)
+                if action == "grant":
+                    series_id = _positive_int(request.POST.get("series"))
+                    if not series_id:
+                        raise AccessError("Choose the series to open for this student.")
+                    series = get_object_or_404(TestSeries, pk=series_id)
+                    access = grant_series_access(
+                        account, series, granted_by=actor,
+                        reason=request.POST.get("reason", ""),
+                        note=request.POST.get("note", ""),
+                        duration=request.POST.get("duration", "lifetime"))
+                    _access_audit(actor, "FOUNDER_SERIES_ACCESS_GRANTED", access)
+                    messages.success(request, f"{series.title} is open for account #{account.pk}. No payment was recorded.")
+                elif action == "revoke":
+                    access_id = _positive_int(request.POST.get("access"))
+                    if not access_id:
+                        raise AccessError("That access record could not be found.")
+                    access = get_object_or_404(SeriesAccess.objects.select_for_update(), pk=access_id, user=account)
+                    revoke_series_access(access, revoked_by=actor, note=request.POST.get("note", ""))
+                    _access_audit(actor, "FOUNDER_SERIES_ACCESS_REVOKED", access)
+                    messages.success(request, "Access revoked. Attempts, results and review pages already recorded are untouched.")
+                else:
+                    raise Http404()
+        except AccessError as error:
+            messages.error(request, str(error))
+        return redirect("founder:account_detail", pk=pk)
+
+
+class FounderSeriesAccessView(FounderRequiredMixin, View):
+    """The same grant, started from the series instead of the account."""
+
+    def post(self, request, pk):
+        action = request.POST.get("action", "grant")
+        try:
+            with transaction.atomic():
+                actor = lock_founder_for_write(request)
+                series = get_object_or_404(TestSeries.objects.select_for_update(), pk=pk)
+                if action == "grant":
+                    account = resolve_student_account(request.POST.get("student", ""))
+                    access = grant_series_access(
+                        account, series, granted_by=actor,
+                        reason=request.POST.get("reason", ""),
+                        note=request.POST.get("note", ""),
+                        duration=request.POST.get("duration", "lifetime"))
+                    _access_audit(actor, "FOUNDER_SERIES_ACCESS_GRANTED", access)
+                    messages.success(request, f"{series.title} is open for {account.username}. No payment was recorded.")
+                elif action == "revoke":
+                    access_id = _positive_int(request.POST.get("access"))
+                    if not access_id:
+                        raise AccessError("That access record could not be found.")
+                    access = get_object_or_404(SeriesAccess.objects.select_for_update(), pk=access_id, series=series)
+                    revoke_series_access(access, revoked_by=actor, note=request.POST.get("note", ""))
+                    _access_audit(actor, "FOUNDER_SERIES_ACCESS_REVOKED", access)
+                    messages.success(request, "Access revoked. Attempts, results and review pages already recorded are untouched.")
+                else:
+                    raise Http404()
+        except AccessError as error:
+            messages.error(request, str(error))
+        return redirect("founder:series_detail", pk=pk)
 
 
 class FounderPaymentsView(FounderRequiredMixin, View):

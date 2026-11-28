@@ -9,6 +9,37 @@
   <section class="surface"><h3>Contact &amp; sign-in</h3><dl class="definition-list"><div><dt>Email</dt><dd>{{ account.email }}</dd></div><div><dt>Phone</dt><dd>{{ account.phone|default:'Not provided' }}</dd></div><div><dt>Institute</dt><dd>{{ account.institute_name|default:'Not provided' }}</dd></div><div><dt>Last sign-in</dt><dd>{% if account.last_login %}{{ account.last_login|date:'d M Y, H:i' }} IST{% else %}Not recorded{% endif %}</dd></div><div><dt>Recorded sign-ins</dt><dd>{{ logins.paginator.count|intcomma }}</dd></div></dl></section>
   <section class="surface"><h3>Payments at a glance</h3><dl class="definition-list"><div><dt>Captured records</dt><dd>{{ money.captured_count|intcomma }}</dd></div><div><dt>Captured INR amount</dt><dd>₹{{ money.gross_paise|paise }}</dd></div><div><dt>Recorded refunds</dt><dd>₹{{ money.refund_paise|paise }}</dd></div><div><dt>Pending checkouts</dt><dd>{{ money.pending_checkouts }}</dd></div><div><dt>Current gateway</dt><dd>Test only</dd></div></dl><p class="small-note">Payment rows do not record their mode. Amounts are not verified live revenue; refund records may be incomplete.</p></section>
 </div>
+{% if account.role == 'STUDENT' %}
+<section class="surface access-surface" id="series-access">
+  <div class="surface-heading"><div><p class="eyebrow">COMPLIMENTARY SERIES ACCESS</p><h2>Open a paid series for this student</h2><p>No checkout, no payment and no credit grant is created, so this never appears as revenue. The grant is audited, can be revoked, and attempts or results are never removed.</p></div></div>
+  <form method="post" action="{% url 'founder:account_series_access' account.pk %}" class="access-form">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="grant">
+    <label for="access-series">Series</label>
+    <select id="access-series" name="series" required><option value="">Choose a series</option>{% for item in series_options %}<option value="{{ item.pk }}">{{ item.title }} · {{ item.track|upper }}{% if item.price_paise %} · ₹{{ item.price_rupees }}{% else %} · free{% endif %}{% if not item.is_active %} · draft{% endif %}</option>{% endfor %}</select>
+    <label for="access-duration">Lasts</label>
+    <select id="access-duration" name="duration">{% for value, label in access_durations %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+    <label for="access-reason">Reason</label>
+    <select id="access-reason" name="reason">{% for value, label in access_reasons %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select>
+    <label for="access-note">Note</label>
+    <input id="access-note" name="note" maxlength="200" placeholder="Optional, internal only">
+    <button class="button button-coral" type="submit">Give free access</button>
+  </form>
+  {% if series_access %}
+  <div class="table-scroll"><table class="wide-table">
+    <thead><tr><th>Series</th><th>Reason</th><th>Given by</th><th>Lasts until</th><th>State</th><th></th></tr></thead>
+    <tbody>{% for row in series_access %}<tr>
+      <td><strong>{{ row.series.title }}</strong><br><small>#{{ row.series.pk }} · {{ row.series.track|upper }}</small></td>
+      <td>{{ row.get_reason_display }}{% if row.note %}<br><small>{{ row.note }}</small>{% endif %}</td>
+      <td>{% if row.granted_by %}{{ row.granted_by.username }}{% else %}—{% endif %}</td>
+      <td>{% if row.expires_at %}{{ row.expires_at|date:'d M Y' }}{% else %}No expiry{% endif %}</td>
+      <td>{% if row.revoked_at %}<span class="badge-soft badge-warn">Revoked</span>{% elif row.is_active %}<span class="badge-soft badge-good">Active</span>{% else %}<span class="badge-soft">Expired</span>{% endif %}</td>
+      <td>{% if row.is_active %}<form method="post" action="{% url 'founder:account_series_access' account.pk %}">{% csrf_token %}<input type="hidden" name="action" value="revoke"><input type="hidden" name="access" value="{{ row.pk }}"><button class="button button-light button-small" type="submit">Revoke</button></form>{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="small-note">No complimentary access has been given to this account.</p>{% endif %}
+</section>
+{% endif %}
 <div class="subsection"><p class="eyebrow">PRESERVED RECORDS</p><h2>Credits &amp; activity</h2><p>Balances are shown as stored. Revocation and environment settings determine whether a credit is usable. No credit or timer can be changed here.</p></div>
 <section class="surface table-surface" id="grant_page"><div class="table-heading"><div><h2>Credit grants</h2><p>Unexpired-by-design packs; historical records remain visible.</p></div></div>{% if grants %}<div class="table-scroll"><table class="wide-table"><thead><tr><th>Product</th><th>Granted</th><th>Remaining</th><th>State</th><th>Record flag</th><th>Created</th></tr></thead><tbody>{% for item in grants %}<tr><td><strong>{% if item.checkout.product_name %}{{ item.checkout.product_name }}{% else %}{{ item.product|product_label }}{% endif %}</strong></td><td>{{ item.units }}</td><td>{{ item.remaining }}</td><td>{% if item.is_revoked %}<span class="badge-soft badge-warn">Revoked</span>{% else %}<span class="badge-soft badge-good">Not revoked</span>{% endif %}</td><td>{% if item.is_test %}<span class="badge-soft badge-coral">Test grant</span>{% else %}<span class="badge-soft">Non-test flag · verify</span>{% endif %}</td><td>{{ item.created_at|date:'d M Y, H:i' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-table">No credit grants recorded.</div>{% endif %}{% include 'founder/_pagination.html' with page_obj=grants param='grant_page' label='Credit grants' %}</section>
 <section class="surface table-surface" id="use_page"><div class="table-heading"><div><h2>Credit use</h2><p>Free and paid debits, including recorded reversals.</p></div></div>{% if uses %}<div class="table-scroll"><table class="wide-table"><thead><tr><th>Use</th><th>Source</th><th>Status</th><th>Recorded</th></tr></thead><tbody>{% for item in uses %}<tr><td><strong>{{ item.kind|product_label }}</strong></td><td>{% if item.is_free %}Free allowance{% elif item.grant_id %}{% if item.grant.is_test %}Test grant{% else %}Grant · verify flag{% endif %}{% else %}Legacy / other recorded use{% endif %}</td><td>{% if item.reversed_at %}Reversed {{ item.reversed_at|date:'d M Y, H:i' }}{% else %}Not reversed{% endif %}</td><td>{{ item.created_at|date:'d M Y, H:i' }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-table">No credit uses recorded.</div>{% endif %}{% include 'founder/_pagination.html' with page_obj=uses param='use_page' label='Credit uses' %}</section>

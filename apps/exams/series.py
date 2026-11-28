@@ -10,7 +10,7 @@ from django.views import View
 from apps.core.exam_targets import exam_matches_student, targets_for_track
 from apps.core.permissions import AdminRequiredMixin, StudentRequiredMixin
 from apps.core.utils import log_audit
-from apps.payments.packs import has_series_access
+from apps.payments.packs import has_complimentary_access, has_series_access
 from .models import Exam, ExamAttempt, ExamQuestion, SeriesSlot, TestSeries
 
 
@@ -204,4 +204,5 @@ class SeriesDetailView(StudentRequiredMixin, View):
                          "unlocked": slot_is_free(slot) or owned, "attempt": attempts.get(slot.exam_id)})
         from apps.payments.gateway import gateway_ready
         return render(request, "exams/series.html", {"series": series, "rows": rows, "owned": owned,
+                      "complimentary": has_complimentary_access(request.user, series),
                       "on_sale": series_on_sale(series), "gateway_ready": gateway_ready()})

@@ -1,7 +1,7 @@
 from django.contrib import admin
 
 from .models import (Checkout, Payment, PracticeEntitlement, PracticePlan, PracticeUsage, Refund, WebhookEvent,
-                     PackCheckout, PackPayment, PackRefund, CreditGrant, CreditUse)
+                     PackCheckout, PackPayment, PackRefund, CreditGrant, CreditUse, SeriesAccess)
 
 
 class BillingAdminOnly:
@@ -102,3 +102,11 @@ class CreditGrantAdmin(ReadOnlyBillingAdmin):
 @admin.register(CreditUse)
 class CreditUseAdmin(ReadOnlyBillingAdmin):
     list_display = ("user", "kind", "is_free", "grant", "resource_key", "reversed_at", "created_at")
+
+
+@admin.register(SeriesAccess)
+class SeriesAccessAdmin(ReadOnlyBillingAdmin):
+    """Audit view only: complimentary access is given from the founder workspace."""
+    list_display = ("user", "series", "reason", "granted_by", "expires_at", "revoked_at", "created_at")
+    list_filter = ("reason", "revoked_at")
+    search_fields = ("user__username", "user__email", "series__title")

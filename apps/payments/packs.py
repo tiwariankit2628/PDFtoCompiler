@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import F, Q, Sum
 from django.utils import timezone
 
-from .models import CreditGrant, CreditUse
+from .models import CreditGrant, CreditUse, SeriesAccess
 from .services import QuotaExceeded, consume, current_entitlement, lock_practice_user
 
 
@@ -53,12 +53,30 @@ def usable_grants(user, kind):
     return qs
 
 
+def active_complimentary_access(user, series=None):
+    """Complimentary grants that still count: not revoked and not expired."""
+    if user is None or not getattr(user, "is_authenticated", False):
+        return SeriesAccess.objects.none()
+    now = timezone.now()
+    qs = SeriesAccess.objects.filter(user=user, revoked_at__isnull=True).filter(
+        Q(expires_at__isnull=True) | Q(expires_at__gt=now))
+    if series is not None:
+        qs = qs.filter(series=series)
+    return qs
+
+
+def has_complimentary_access(user, series):
+    return active_complimentary_access(user, series).exists()
+
+
 def has_series_access(user, series):
     """A purchase unlocks one series, never every series on the same track.
 
     Historical JEE/NEET products are mapped exclusively to their original
     series. The null-check preserves older/manual ledger entries that predate
-    the migration without allowing a new series to inherit that access.
+    the migration without allowing a new series to inherit that access. Support
+    can also unlock one series for one account without a payment; that grant is
+    never written as money.
     """
     from apps.exams.models import TestSeries
 
@@ -66,6 +84,8 @@ def has_series_access(user, series):
         series = TestSeries.objects.filter(legacy_product=f"series_{series}").first()
     if not series or not series.pk:
         return False
+    if has_complimentary_access(user, series):
+        return True
     matching = Q(checkout__series_id=series.pk, product="series")
     if series.legacy_product:
         matching |= Q(checkout__series_id=series.pk, product=series.legacy_product)

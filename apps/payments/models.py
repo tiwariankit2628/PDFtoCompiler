@@ -251,3 +251,49 @@ class CreditUse(models.Model):
         constraints = [models.UniqueConstraint(fields=["user", "kind"],
             condition=Q(is_free=True, reversed_at__isnull=True), name="one_unreversed_free_use_per_kind")]
         indexes = [models.Index(fields=["user", "kind", "reversed_at"])]
+
+
+class SeriesAccess(models.Model):
+    """Access to a paid series given by support, not bought.
+
+    A complimentary grant is deliberately not a checkout, payment or credit
+    grant: revenue reports must never count it, and a fabricated "paid" row
+    would make the ledger lie. It records who gave it, why, and when it ends,
+    and it can be revoked without touching any attempt or result.
+    """
+
+    class Reason(models.TextChoices):
+        SUPPORT = "support", "Support exception"
+        SCHOLARSHIP = "scholarship", "Scholarship"
+        PARTNER = "partner", "School or partner"
+        TESTING = "testing", "Internal testing"
+        OTHER = "other", "Other (see note)"
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                             related_name="series_access")
+    series = models.ForeignKey("exams.TestSeries", on_delete=models.PROTECT,
+                               related_name="complimentary_access")
+    granted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   null=True, blank=True, related_name="series_access_granted")
+    reason = models.CharField(max_length=20, choices=Reason.choices, default=Reason.SUPPORT)
+    note = models.CharField(max_length=200, blank=True,
+                            help_text="Short internal note; never shown to the student.")
+    expires_at = models.DateTimeField(null=True, blank=True,
+                                      help_text="Blank means the access does not expire.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   null=True, blank=True, related_name="series_access_revoked")
+    revoke_note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["user", "series", "revoked_at"])]
+
+    @property
+    def is_active(self):
+        from django.utils import timezone
+        return self.revoked_at is None and (self.expires_at is None or self.expires_at > timezone.now())
+
+    def __str__(self):
+        return f"Complimentary series #{self.series_id} for account #{self.user_id}"
