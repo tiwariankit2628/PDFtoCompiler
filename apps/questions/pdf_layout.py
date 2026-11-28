@@ -601,9 +601,22 @@ class DigitalQuestionLayout:
         boxes = [box for text, box, _ in self.lines[page_index]
                  if text.strip() and box.intersects(rect) and box.y1 > rect.y0 and box.y0 < rect.y1]
         if not boxes:
-            return True  # only a figure: it belongs to the question
+            # Blank space adds nothing to a finished question. Only artwork —
+            # a figure that belongs to it — keeps the continuation.
+            return self._region_has_artwork(page_index, rect)
         inside = sum(1 for box in boxes if box.x0 >= margin - 3)
         return inside * 2 >= len(boxes)
+
+    def _region_has_artwork(self, page_index, rect) -> bool:
+        """True when a text-free region still holds a figure of its own."""
+        for image in self.images[page_index]:
+            if fitz.Rect(image["bbox"]).intersects(rect) and not self._decorative_image(page_index, image):
+                return True
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.intersects(rect) and box.get_area() >= 400:
+                return True
+        return False
 
     def _is_header_band(self, page_index, top, bottom):
         """True for a thin strip that only repeats the page's running head."""
@@ -667,12 +680,19 @@ class DigitalQuestionLayout:
             if not page_anchors:
                 continue
             column = self._column_of(candidate)
-            same_column = [anchor for anchor in page_anchors if self._column_of(anchor) == column]
+            same_column = [anchor.rect.x0 for anchor in page_anchors
+                           if self._column_of(anchor) == column]
+            if not same_column:
+                # Every anchor of this column was dropped (a cover panel owned
+                # its numbers): read the margin from the printed candidates.
+                same_column = [other.rect.x0 for other in self.numbered
+                               if other.page_index == candidate.page_index
+                               and self._column_of(other) == column]
             if not same_column:
                 continue
             # Questions start at the outer margin of their column; numbered
             # instructions are inset from it.
-            margin = min(anchor.rect.x0 for anchor in same_column)
+            margin = min(same_column)
             if abs(candidate.rect.x0 - margin) > 1.5:
                 continue
             line = self._anchor_line(candidate)
@@ -680,8 +700,12 @@ class DigitalQuestionLayout:
             if len(body) < 25:
                 continue
             ordered = sorted(page_anchors + recovered, key=self._anchor_order)
+            # Only the same column continues below this candidate; a question in
+            # the other column can start at exactly the same height.
             following = next((anchor for anchor in ordered
-                              if self._anchor_order(anchor) > self._anchor_order(candidate)), None)
+                              if anchor.page_index == candidate.page_index
+                              and self._column_of(anchor) == column
+                              and self._anchor_order(anchor) > self._anchor_order(candidate)), None)
             if len(parse_options(self._question_text_after(candidate, following))[1]) < 2:
                 continue
             recovered.append(candidate)
