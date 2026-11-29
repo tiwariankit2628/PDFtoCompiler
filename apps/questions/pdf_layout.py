@@ -460,11 +460,13 @@ class DigitalQuestionLayout:
         neither gets its own option block.
 
         A printed label is followed by a capital letter, a digit or a symbol,
-        and it follows a line that already closed its sentence. Both conditions
-        are required, so a lowercase-looking OCR stem is kept when the line
-        above ended normally.
+        and it continues the line directly above it, which left its sentence
+        open mid-word. A stem that merely begins with a lowercase term ("13.
+        pH-dependent ...", "5. mRNA ...") is kept unless a real continuation
+        sits immediately above it.
         """
         terminators = (".", "?", "!", ":", ";", "\u0964")
+        connectors = (",", "-", "\u2013", "\u2014", "(", "/", "=")
         for collection in (self.numbered, self.prefixed):
             kept = []
             for anchor in collection:
@@ -475,17 +477,37 @@ class DigitalQuestionLayout:
                     kept.append(anchor)
                     continue
                 previous = self._line_above(anchor)
-                if previous is None or previous.rstrip().endswith(terminators):
+                if previous is None:
+                    kept.append(anchor)
+                    continue
+                tail = previous.rstrip()
+                if tail.endswith(terminators):
+                    kept.append(anchor)
+                    continue
+                # A sentence can only continue after a word, comma, dash or an
+                # open bracket. Anything else (a running head, a caption, a
+                # figure label) ends the region and the label below is real.
+                if not (tail[-1].islower() or tail.endswith(connectors)):
                     kept.append(anchor)
                     continue
             collection[:] = kept
 
     def _line_above(self, anchor):
-        """Return the nearest earlier line in the same column, or ``None``."""
-        width = max(self.doc[anchor.page_index].rect.width, 1)
+        """Return the line this label could continue, or ``None``.
+
+        Only the line physically touching the label counts. A running head or
+        footer sits several points higher and is never the sentence being
+        continued, and the page-edge zones are excluded for the same reason.
+        """
+        page = self.doc[anchor.page_index]
+        width = max(page.rect.width, 1)
+        height = max(page.rect.height, 1)
+        closest = anchor.rect.y0 - max(6.0, anchor.rect.height * 0.75)
         best = None
         for text, rect, _ in self.lines[anchor.page_index]:
-            if rect.y1 > anchor.rect.y0 + 2:
+            if rect.y1 > anchor.rect.y0 + 2 or rect.y1 < closest:
+                continue
+            if rect.y0 < height * 0.09 or rect.y1 > height * 0.87:
                 continue
             if abs(rect.x0 - anchor.rect.x0) > width * 0.30:
                 continue

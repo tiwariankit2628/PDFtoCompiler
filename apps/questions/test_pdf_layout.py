@@ -149,6 +149,27 @@ def make_subscript_over_cut_pdf():
     return content
 
 
+def make_running_head_pdf():
+    """A stem may open with a lowercase term right below a running head.
+
+    "pH-dependent", "mRNA" and "pKa" are ordinary openings. The running head
+    sits a few points higher and must never be read as the sentence that this
+    label continues, otherwise a real question disappears and the paper reports
+    a numbering gap.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((30, 20), "NEET CHEMISTRY CHAPTER TEST - BIOMOLECULES", fontsize=8)
+    page.insert_text((30, 52), "1. pH-dependent equilibria of an amino acid are shown:")
+    page.insert_text((45, 70), "Why do amino acids melt above 500 K?")
+    for index, text in enumerate(["Non-polar crystals", "Covalent dimers",
+                                  "Zwitterion lattice", "Positive charge"]):
+        page.insert_text((45, 95 + index * 15), f"({index + 1}) {text}")
+    content = doc.write()
+    doc.close()
+    return content
+
+
 class OptionParsingTests(SimpleTestCase):
     def test_matching_list_precedes_real_answer_options(self):
         statement, options, _, _ = parse_options(
@@ -207,6 +228,15 @@ class DigitalLayoutTests(SimpleTestCase):
         self.assertEqual([option["text"] for option in second.options],
                          ["Statement I only", "Statement II only", "Both statements", "Neither statement"])
         self.assertFalse(any("backwards" in message or "Repeated question" in message for message in logs))
+
+    def test_lowercase_stem_under_a_running_head_is_kept(self):
+        with fitz.open(stream=make_running_head_pdf(), filetype="pdf") as doc:
+            questions = DigitalQuestionLayout(doc, lambda _: None).extract()
+        self.assertEqual([question.number for question in questions], [1])
+        question = questions[0]
+        self.assertTrue(question.text.startswith("pH-dependent equilibria"), question.text)
+        self.assertEqual(len(question.options), 4)
+        self.assertNotIn("BIOMOLECULES", question.text)
 
     def test_previous_choice_subscript_does_not_prefix_the_next_question(self):
         with fitz.open(stream=make_subscript_over_cut_pdf(), filetype="pdf") as doc:
