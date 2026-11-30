@@ -465,6 +465,12 @@ img, svg, video, canvas { max-width: 100%; }
   overflow-wrap: anywhere;
 }
 
+/* Belt and braces: even a row written the old way (label + one long badge)
+   cannot leave its card, because any child of a flex list row may shrink and a
+   badge may wrap onto more than one line. */
+.list-group-item.d-flex > * { min-width: 0; }
+.list-group-item .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
 @media (max-width: 575.98px) {
   /* Stacking keeps both halves readable on a phone. */
   .kv-row { flex-direction: column; gap: .15rem; }

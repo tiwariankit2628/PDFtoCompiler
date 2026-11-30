@@ -92,6 +92,11 @@ class DashboardLongTitleTests(TestCase):
         self.assertIn(".row > * { min-width: 0; }", sheet)
         self.assertIn(".list-row__main { flex: 1 1 auto; min-width: 0; }", sheet)
         self.assertIn(".clamp-2", sheet)
+        self.assertIn(".kv-row__value", sheet)
+        self.assertIn(".badge-wrap", sheet)
+        # Old-style rows must still be contained, not just newly written ones.
+        self.assertIn(".list-group-item.d-flex > * { min-width: 0; }", sheet)
+        self.assertIn(".list-group-item .badge { max-width: 100%;", sheet)
 
 
 @override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
