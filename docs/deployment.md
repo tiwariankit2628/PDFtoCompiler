@@ -61,7 +61,7 @@ locks the founder area.
 
 ```powershell
 .\venv\Scripts\python.exe manage.py migrate
-.\venv\Scripts\python.exe manage.py collectstatic --noinput
+.\venv\Scripts\python.exe manage.py collectstatic --noinput --ignore "*.map"
 .\venv\Scripts\python.exe manage.py createsuperuser
 ```
 

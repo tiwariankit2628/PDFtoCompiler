@@ -15,9 +15,11 @@ whitenoise>=6.7.0
 requests>=2.32.0
 # Official verifier for Google OpenID Connect ID tokens (Google Sign-In).
 google-auth>=2.60,<3
+# Password hashing: Argon2id (memory-hard) with PBKDF2 kept for old hashes.
+argon2-cffi>=23.1
 # Founder step-up authentication: encrypted, server-provisioned TOTP secrets.
 pyotp>=2.9,<3
-cryptography>=44,<47
+cryptography>=50,<51
 # Optional: pure-Python, offline QR codes for classroom join links. The app
 # degrades gracefully (Copy Code / Copy Link) when this is not installed.
 segno>=1.6.0

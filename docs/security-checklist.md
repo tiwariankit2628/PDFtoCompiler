@@ -1,5 +1,8 @@
 # Pre-deployment security checklist
 
+> Full 20-point audit with severity, file/line references and patches:
+> [`docs/security-audit-deploy.md`](security-audit-deploy.md).
+
 Every line below is either *implemented in code with a test* or *a manual step
 for go-live*. Run the automated half with:
 

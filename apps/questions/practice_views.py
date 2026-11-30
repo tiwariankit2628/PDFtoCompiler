@@ -176,6 +176,15 @@ class PracticeUploadView(PrivateStudentMixin, View):
         return render(request, "questions/practice_upload.html", {"form": PracticeUploadForm(user=request.user), "max_pages": settings.PRACTICE_MAX_PDF_PAGES})
 
     def post(self, request):
+        from apps.core import throttle
+        limits = dict(limit_name="THROTTLE_UPLOAD_LIMIT", window_name="THROTTLE_UPLOAD_WINDOW",
+                      default_limit=12, default_window=3600)
+        if throttle.is_blocked("upload", request, str(request.user.pk), **limits):
+            # Parsing a PDF is the most expensive request in the app; the credit
+            # system limits spend, this limits the rate of work per account.
+            messages.error(request, "Too many uploads in the last hour. Your credits are safe — try again shortly.")
+            return redirect("questions:practice_list")
+        throttle.record_failure("upload", request, str(request.user.pk), **limits)
         form = PracticeUploadForm(request.POST, request.FILES, user=request.user)
         if not form.is_valid():
             return render(request, "questions/practice_upload.html", {"form": form, "max_pages": settings.PRACTICE_MAX_PDF_PAGES})

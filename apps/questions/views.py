@@ -233,6 +233,16 @@ class QuestionPaperUploadView(TeacherRequiredMixin, CreateView):
     form_class = QuestionPaperUploadForm
     template_name = "questions/paper_upload.html"
 
+    def post(self, request, *args, **kwargs):
+        from apps.core import throttle
+        limits = dict(limit_name="THROTTLE_UPLOAD_LIMIT", window_name="THROTTLE_UPLOAD_WINDOW",
+                      default_limit=12, default_window=3600)
+        if throttle.is_blocked("paper-upload", request, str(request.user.pk), **limits):
+            messages.error(request, "Too many paper uploads in the last hour. Try again shortly.")
+            return redirect("questions:paper_list")
+        throttle.record_failure("paper-upload", request, str(request.user.pk), **limits)
+        return super().post(request, *args, **kwargs)
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs["user"] = self.request.user

@@ -148,6 +148,23 @@ class Command(BaseCommand):
             and getattr(settings, "THROTTLE_REGISTER_LIMIT", 0) > 0,
             "Login and registration throttles are switched on",
         )
+        hashers = list(getattr(settings, "PASSWORD_HASHERS", []))
+        check(
+            bool(hashers) and hashers[0].endswith("Argon2PasswordHasher"),
+            "New passwords use Argon2id (memory-hard), not PBKDF2 alone",
+        )
+        check(
+            not getattr(settings, "ENABLE_DJANGO_ADMIN", True),
+            "Django admin is off in production (no second factor); use /founder/ "
+            "or enable it behind an allowlist",
+            warn=True,
+        )
+        if static_root and static_root.is_dir():
+            check(
+                not list(static_root.rglob("*.map")),
+                "No JavaScript source maps are published (collectstatic --ignore \"*.map\")",
+                warn=True,
+            )
         try:
             cache.set("deployment-check-probe", 1, 5)
             probe = cache.get("deployment-check-probe") == 1

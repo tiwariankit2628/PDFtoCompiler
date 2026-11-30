@@ -12,7 +12,7 @@ admin.site.index_title = "Commercial CBT Platform Management"
 
 urlpatterns = [
     path("healthz/", core_views.HealthCheckView.as_view(), name="healthz"),
-    path("admin/", admin.site.urls),
+    *([path(f"{settings.DJANGO_ADMIN_PATH}/", admin.site.urls)] if settings.ENABLE_DJANGO_ADMIN else []),
     path("founder/", include("apps.core.founder_urls", namespace="founder")),
     # Public, login-free series pages for sharing and search engines.
     path("test-series/", series_public.PublicSeriesCatalogView.as_view(), name="public_series"),

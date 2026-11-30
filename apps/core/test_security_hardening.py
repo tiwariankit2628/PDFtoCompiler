@@ -208,3 +208,71 @@ class LibraryUploadValidationTests(TestCase):
     def test_a_real_pdf_header_passes(self):
         from apps.library.founder_views import chapter_pdf_problem
         self.assertIsNone(chapter_pdf_problem(self.upload()))
+
+
+class PasswordHashingTests(TestCase):
+    def test_new_passwords_use_argon2id(self):
+        from django.contrib.auth.hashers import identify_hasher, make_password
+        hashed = make_password("CorrectHorse1!")
+        self.assertEqual(identify_hasher(hashed).algorithm, "argon2")
+        self.assertIn("argon2id", hashed)
+
+    def test_an_old_pbkdf2_hash_still_verifies(self):
+        from django.contrib.auth.hashers import PBKDF2PasswordHasher, check_password
+        legacy = PBKDF2PasswordHasher().encode("CorrectHorse1!", PBKDF2PasswordHasher().salt())
+        self.assertTrue(check_password("CorrectHorse1!", legacy))
+
+
+class SeedCommandTests(TestCase):
+    """Demo accounts must never ship with a fixed password."""
+
+    def test_refuses_without_debug(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with self.settings(DEBUG=False):
+            with self.assertRaises(CommandError):
+                call_command("seed_admin", stdout=StringIO())
+
+    def test_generated_passwords_are_random_and_work(self):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        with self.settings(DEBUG=True):
+            call_command("seed_admin", stdout=out)
+        user = User.objects.get(username="admin")
+        self.assertTrue(user.check_password(self._printed_password(out.getvalue(), "admin")))
+        self.assertNotIn("admin12345", out.getvalue())
+
+    @staticmethod
+    def _printed_password(output, username):
+        for line in output.splitlines():
+            if line.startswith(f"{username}: created with password "):
+                return line.split("password ", 1)[1].split(" (shown once)")[0]
+        raise AssertionError(f"no password printed for {username}: {output}")
+
+    def test_a_short_explicit_password_is_rejected(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from django.core.management.base import CommandError
+        with self.settings(DEBUG=True), self.assertRaises(CommandError):
+            call_command("seed_admin", password="short", stdout=StringIO())
+
+
+@override_settings(THROTTLE_UPLOAD_LIMIT=1, THROTTLE_UPLOAD_WINDOW=3600)
+class UploadThrottleTests(TestCase):
+    """Parsing a PDF is the most expensive request; it is rate limited per user."""
+
+    def setUp(self):
+        cache.clear()
+        self.student = User.objects.create_user("upload-student", email="up@example.test",
+                                                password="CorrectHorse1!",
+                                                role="STUDENT", exam_track="neet")
+        self.client.force_login(self.student)
+
+    def test_the_second_upload_in_the_window_is_refused(self):
+        url = reverse("questions:practice_upload")
+        first = self.client.post(url, {})
+        self.assertNotEqual(first.status_code, 302)
+        second = self.client.post(url, {}, follow=True)
+        self.assertContains(second, "Too many uploads")

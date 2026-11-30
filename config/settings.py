@@ -155,6 +155,15 @@ else:
 # ------------------------------------------------------------------------------
 AUTH_USER_MODEL = "accounts.User"
 
+# Argon2id first (memory-hard, no GPU shortcut); PBKDF2 stays listed so
+# existing hashes keep verifying and Django re-hashes them on next login.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {
         "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
@@ -371,6 +380,20 @@ THROTTLE_VERIFY_WINDOW = int(os.environ.get("THROTTLE_VERIFY_WINDOW", "900"))
 THROTTLE_RESET_LIMIT = int(os.environ.get("THROTTLE_RESET_LIMIT", str(5 * _throttle_scale)))
 THROTTLE_RESET_WINDOW = int(os.environ.get("THROTTLE_RESET_WINDOW", "3600"))
 TRUST_PROXY_HEADERS = os.environ.get("TRUST_PROXY_HEADERS", "False").lower() in ("true", "1", "yes")
+
+# Expensive work (PDF parse + OCR + optional cloud extraction) is throttled per
+# user in addition to the credit system.
+THROTTLE_UPLOAD_LIMIT = int(os.environ.get("THROTTLE_UPLOAD_LIMIT", str(12 * _throttle_scale)))
+THROTTLE_UPLOAD_WINDOW = int(os.environ.get("THROTTLE_UPLOAD_WINDOW", "3600"))
+
+# Django's own admin has no second factor, so it is off by default in
+# production; the founder console (TOTP step-up) is the privileged interface.
+# Set ENABLE_DJANGO_ADMIN=True when you really need it, and put it behind an
+# address allowlist or a private path.
+ENABLE_DJANGO_ADMIN = os.environ.get(
+    "ENABLE_DJANGO_ADMIN", "True" if (DEBUG or TESTING) else "False"
+).lower() in ("true", "1", "yes")
+DJANGO_ADMIN_PATH = (os.environ.get("DJANGO_ADMIN_PATH", "admin").strip("/") or "admin")
 
 if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True
