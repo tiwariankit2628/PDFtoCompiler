@@ -140,6 +140,9 @@ correct, reference given), **N/A** (control does not apply to this architecture)
 ```powershell
 .\venv\Scripts\python.exe manage.py deployment_check          # 0 FAIL required
 .\venv\Scripts\python.exe manage.py check --deploy            # Django's own list
+# both of the above judge whatever .env is active; to judge the production file:
+.\venv\Scripts\python.exe manage.py deployment_check --env-file .env.production
+.\venv\Scripts\python.exe tools\check_production_env.py --django-check
 .\venv\Scripts\python.exe manage.py test apps.core.test_security_hardening
 .\venv\Scripts\pip-audit.exe -r requirements.txt              # pip install pip-audit
 ```

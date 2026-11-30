@@ -276,3 +276,41 @@ class UploadThrottleTests(TestCase):
         self.assertNotEqual(first.status_code, 302)
         second = self.client.post(url, {}, follow=True)
         self.assertContains(second, "Too many uploads")
+
+
+class HttpsRedirectTests(TestCase):
+    """A plain-http request must not be served, but the health check stays open.
+
+    The load balancer probes /healthz/ over http; everything else is redirected
+    so a proxy that stops sending X-Forwarded-Proto cannot serve the site
+    unencrypted.
+    """
+
+    PROXY = ("HTTP_X_FORWARDED_PROTO", "https")
+
+    @override_settings(
+        SECURE_SSL_REDIRECT=True,
+        SECURE_PROXY_SSL_HEADER=PROXY,
+        SECURE_REDIRECT_EXEMPT=[r"^healthz/?$"],
+    )
+    def test_the_health_check_answers_over_plain_http(self):
+        self.assertEqual(self.client.get("/healthz/").status_code, 200)
+
+    @override_settings(
+        SECURE_SSL_REDIRECT=True,
+        SECURE_PROXY_SSL_HEADER=PROXY,
+        SECURE_REDIRECT_EXEMPT=[r"^healthz/?$"],
+    )
+    def test_a_proxied_https_request_is_served_then(self):
+        self.assertEqual(
+            self.client.get("/healthz/", HTTP_X_FORWARDED_PROTO="https").status_code, 200)
+
+    @override_settings(
+        SECURE_SSL_REDIRECT=True,
+        SECURE_PROXY_SSL_HEADER=PROXY,
+        SECURE_REDIRECT_EXEMPT=[r"^healthz/?$"],
+    )
+    def test_a_plain_http_page_is_redirected_to_https(self):
+        response = self.client.get("/")
+        self.assertEqual(response.status_code, 301)
+        self.assertTrue(response["Location"].startswith("https://"))

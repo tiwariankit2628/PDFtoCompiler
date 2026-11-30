@@ -101,6 +101,12 @@ papers you actually plan to publish.
 Behind nginx/Caddy, forward `X-Forwarded-Proto` and keep `TRUST_PROXY_HTTPS=True`.
 With Caddy, HTTPS is automatic; with nginx use certbot.
 
+`TRUST_PROXY_HTTPS=True` also switches on Django's own `SECURE_SSL_REDIRECT`, so a
+misconfigured proxy cannot quietly serve the site over plain http. Only
+`/healthz/` stays reachable over http, for the load balancer. Set
+`SECURE_SSL_REDIRECT=False` explicitly if something in front already redirects
+and Django must still answer plain http itself.
+
 ## Step 4 — Verify before telling students
 
 ```powershell

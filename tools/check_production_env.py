@@ -256,6 +256,10 @@ def main(argv=None):
         "--send-test", dest="send_test", metavar="RECIPIENT",
         help="also send one real message, proving Gmail accepts the App password",
     )
+    parser.add_argument(
+        "--django-check", dest="django_check", action="store_true",
+        help="also run Django's own 'manage.py check --deploy' with this file",
+    )
     parser.add_argument("--settings", default="config.settings")
     args = parser.parse_args(argv)
 
@@ -296,6 +300,14 @@ def main(argv=None):
 
     if args.smtp_test or args.send_test:
         return run_smtp(env_path, args.settings, args.send_test)
+
+    if args.django_check:
+        env = django_env(env_path, args.settings)[0]
+        print("Django's own check --deploy, with the same values:")
+        print("")
+        code = run_manage(["check", "--deploy"], env)
+        print("")
+        return code
 
     return run_check(env_path, args.settings)
 

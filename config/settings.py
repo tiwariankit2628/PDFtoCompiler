@@ -40,7 +40,10 @@ if DEBUG:
 
 # Configure trusted origins explicitly when behind a preview/reverse proxy.
 CSRF_TRUSTED_ORIGINS = [origin.strip() for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", "").split(",") if origin.strip()]
-if os.environ.get("TRUST_PROXY_HTTPS", "False").lower() in ("true", "1", "yes"):
+# A reverse proxy that terminates TLS must tell Django the request was https,
+# otherwise every generated link and cookie decision is wrong.
+TRUST_PROXY_HTTPS = os.environ.get("TRUST_PROXY_HTTPS", "False").lower() in ("true", "1", "yes")
+if TRUST_PROXY_HTTPS:
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # ------------------------------------------------------------------------------
@@ -404,6 +407,16 @@ if not DEBUG:
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True
     SECURE_HSTS_PRELOAD = True
+    # Django answers plain-HTTP requests with a redirect to https, so a proxy
+    # that stops sending X-Forwarded-Proto cannot quietly serve the site over
+    # http. Only switched on behind a trusted proxy: without it Django would
+    # redirect its own proxy-to-app requests and loop forever. Health checks
+    # stay reachable over http for the load balancer.
+    _ssl_redirect_default = "True" if TRUST_PROXY_HTTPS and not TESTING else "False"
+    SECURE_SSL_REDIRECT = os.environ.get(
+        "SECURE_SSL_REDIRECT", _ssl_redirect_default
+    ).lower() in ("true", "1", "yes")
+    SECURE_REDIRECT_EXEMPT = [r"^healthz/?$"]
 
 
 # Optional cloud PDF extraction. Each mode is separately disabled by default.
