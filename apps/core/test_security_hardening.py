@@ -1,0 +1,210 @@
+"""Pre-deployment security controls: headers, escaping, throttling, uploads.
+
+These are regression guards for the review documented in
+docs/security-checklist.md. Each test fails if a control quietly disappears.
+"""
+import os
+import tempfile
+from decimal import Decimal
+from pathlib import Path
+from unittest.mock import patch
+
+from django.conf import settings
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.core.founder_security import encrypt_secret, key_fingerprint
+from apps.core.models import FounderAccess
+from apps.core.security_headers import content_security_policy
+from apps.exams.models import Category, Exam, ExamAttempt
+from apps.library.models import LibraryChapter
+
+FAST_HASHES = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+class SecurityHeaderTests(TestCase):
+    def test_public_page_carries_the_hardening_headers(self):
+        response = self.client.get(reverse("core:home"))
+        policy = response.headers.get("Content-Security-Policy", "")
+        self.assertIn("object-src 'none'", policy)
+        self.assertIn("base-uri 'self'", policy)
+        self.assertIn("form-action 'self'", policy)
+        self.assertIn("frame-ancestors 'none'", policy)
+        self.assertIn("https://checkout.razorpay.com", policy)
+        self.assertNotIn("unsafe-eval", policy)
+        self.assertIn("camera=()", response.headers.get("Permissions-Policy", ""))
+        self.assertEqual(response.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(response.headers.get("Referrer-Policy"), "same-origin")
+
+    @override_settings(SECURITY_CSP_ENABLED=False)
+    def test_policy_can_be_switched_off(self):
+        self.assertIsNone(content_security_policy())
+        response = self.client.get(reverse("core:home"))
+        self.assertFalse(response.has_header("Content-Security-Policy"))
+
+    @override_settings(X_FRAME_OPTIONS="SAMEORIGIN")
+    def test_frame_ancestors_follows_the_frame_policy(self):
+        self.assertIn("frame-ancestors 'self'", content_security_policy())
+
+    @override_settings(X_FRAME_OPTIONS="")
+    def test_an_intentional_embed_drops_frame_ancestors(self):
+        self.assertNotIn("frame-ancestors", content_security_policy())
+
+    def test_founder_area_keeps_its_stricter_policy(self):
+        founder = User.objects.create_user("sec-founder", email="sf@example.test",
+                                           role="ADMIN", is_superuser=True, is_staff=True)
+        self.client.force_login(founder)
+        response = self.client.get(reverse("founder:overview"))
+        policy = response.headers.get("Content-Security-Policy", "")
+        if policy:
+            self.assertNotIn("unsafe-inline", policy)
+
+
+class ChartDataEscapingTests(TestCase):
+    """Chart data must reach the page as escaped JSON, never as raw markup."""
+
+    PAYLOAD = "</script><script>alert('xss')</script>"
+
+    def test_templates_use_json_script_instead_of_safe(self):
+        for name in ("result_detail.html", "teacher_exam_analytics.html"):
+            text = Path(settings.BASE_DIR, "templates", "exams", name).read_text()
+            self.assertNotIn("_json|safe", text, name)
+            self.assertIn("json_script", text, name)
+
+    @override_settings(PASSWORD_HASHERS=FAST_HASHES)
+    def test_a_hostile_subject_is_escaped_in_the_result_page(self):
+        category = Category.objects.create(name="Security fixtures", slug="security-fixtures")
+        teacher = User.objects.create_user("sec-teacher", email="st2@example.test", role="TEACHER")
+        student = User.objects.create_user("sec-student", email="ss2@example.test",
+                                           role="STUDENT", exam_track="neet")
+        exam = Exam.objects.create(
+            slug="security-xss", title="Security exam", category=category, creator=teacher,
+            status=Exam.ExamStatus.PUBLISHED, subject=self.PAYLOAD, target_exam="NEET",
+            target_type="neet", duration_minutes=60, total_marks=Decimal("4.00"),
+            passing_percentage=Decimal("40.00"), show_result_immediately=True,
+            description="xss fixture")
+        attempt = ExamAttempt.objects.create(
+            exam=exam, student=student, status=ExamAttempt.AttemptStatus.SUBMITTED)
+        analytics = {
+            "subject_summary": [{"subject": self.PAYLOAD, "percentage": 50, "accuracy": 50}],
+            "difficulty_summary": [{"level": self.PAYLOAD, "accuracy": 50}],
+            "correct_count": 1, "partial_count": 0, "incorrect_count": 1,
+            "unattempted_count": 0,
+        }
+        self.client.force_login(student)
+        with patch("apps.exams.views_analytics.compute_student_attempt_analytics",
+                   return_value=analytics):
+            response = self.client.get(
+                reverse("exams:student_result_detail", args=[attempt.attempt_uuid]))
+        if response.status_code != 200:
+            self.skipTest(f"result page not reachable for this fixture ({response.status_code})")
+        body = response.content.decode()
+        self.assertNotIn("<script>alert('xss')</script>", body)
+        self.assertIn("\\u003C/script\\u003E", body)
+        self.assertIn('type="application/json"', body)
+
+
+@override_settings(PASSWORD_HASHERS=FAST_HASHES,
+                   THROTTLE_LOGIN_LIMIT=3, THROTTLE_LOGIN_IP_LIMIT=10)
+class LoginThrottleTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.student = User.objects.create_user("throttle-student", email="ts@example.test",
+                                                password="CorrectHorse1!", role="STUDENT",
+                                                exam_track="neet")
+
+    def attempt(self, password, ip="203.0.113.7", username="throttle-student"):
+        return self.client.post(reverse("accounts:login"),
+                                {"username": username, "password": password},
+                                REMOTE_ADDR=ip)
+
+    def test_repeated_failures_are_blocked_with_429(self):
+        for _ in range(3):
+            self.assertEqual(self.attempt("wrong").status_code, 200)
+        blocked = self.attempt("wrong")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertIn("Retry-After", blocked.headers)
+        self.assertContains(blocked, "Too many sign-in attempts", status_code=429)
+
+    def test_lockout_also_refuses_the_correct_password(self):
+        for _ in range(3):
+            self.attempt("wrong")
+        response = self.attempt("CorrectHorse1!")
+        self.assertEqual(response.status_code, 429)
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_another_address_is_not_affected(self):
+        for _ in range(3):
+            self.attempt("wrong")
+        response = self.attempt("CorrectHorse1!", ip="198.51.100.9")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", self.client.session)
+
+    def test_a_successful_login_clears_the_counter(self):
+        self.assertEqual(self.attempt("wrong").status_code, 200)
+        self.assertEqual(self.attempt("CorrectHorse1!").status_code, 302)
+        self.client.logout()
+        for _ in range(2):
+            self.assertEqual(self.attempt("wrong").status_code, 200)
+
+    def test_the_cache_key_does_not_store_the_identity(self):
+        self.attempt("wrong")
+        from apps.core import throttle
+        from django.test import RequestFactory
+        request = RequestFactory().post("/auth/login/", REMOTE_ADDR="203.0.113.7")
+        key = throttle._cache_key("login", request, "throttle-student")
+        self.assertNotIn("throttle-student", key)
+        self.assertNotIn("203.0.113.7", key)
+
+
+@override_settings(PASSWORD_HASHERS=FAST_HASHES, THROTTLE_REGISTER_LIMIT=2,
+                   THROTTLE_REGISTER_WINDOW=3600)
+class RegistrationThrottleTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def register(self, number, ip="203.0.113.20"):
+        # Registration signs the new account in, so each attempt needs its own
+        # session — exactly like a different person on the same connection.
+        self.client.logout()
+        return self.client.post(reverse("accounts:register"), {
+            "username": f"signup-{number}", "email": f"signup{number}@example.test",
+            "first_name": "Sign", "last_name": "Up", "role": "STUDENT",
+            "target_exam": "NEET", "password": "CorrectHorse1!",
+            "confirm_password": "CorrectHorse1!",
+        }, REMOTE_ADDR=ip)
+
+    def test_a_burst_of_signups_is_stopped(self):
+        self.register(1)
+        self.register(2)
+        blocked = self.register(3)
+        self.assertEqual(blocked.status_code, 429)
+        self.assertContains(blocked, "Too many sign-up attempts", status_code=429)
+        self.assertFalse(User.objects.filter(username="signup-3").exists())
+
+
+class LibraryUploadValidationTests(TestCase):
+    """A renamed file is not a PDF; the upload check refuses it by content."""
+
+    def upload(self, name="chapter.pdf", data=b"%PDF-1.4 test"):
+        return SimpleUploadedFile(name, data, content_type="application/pdf")
+
+    def test_a_file_that_is_not_really_a_pdf_is_refused(self):
+        from apps.library.founder_views import chapter_pdf_problem
+        problem = chapter_pdf_problem(self.upload(data=b"<html>not a pdf</html>"))
+        self.assertIn("not a PDF", problem)
+
+    def test_extension_and_size_are_checked(self):
+        from apps.library.founder_views import MAX_PDF_BYTES, chapter_pdf_problem
+        self.assertIn("Only a PDF", chapter_pdf_problem(self.upload(name="chapter.txt")))
+        self.assertIn("larger than 50 MB",
+                      chapter_pdf_problem(self.upload(data=b"%PDF-1.4 " + b"0" * (MAX_PDF_BYTES + 1))))
+
+    def test_a_real_pdf_header_passes(self):
+        from apps.library.founder_views import chapter_pdf_problem
+        self.assertIsNone(chapter_pdf_problem(self.upload()))

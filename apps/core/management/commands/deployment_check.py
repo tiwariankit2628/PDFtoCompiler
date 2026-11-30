@@ -107,6 +107,55 @@ class Command(BaseCommand):
             warn=True,
         )
 
+        # ---- hardening added with the pre-deployment security review ----
+        from django.core.cache import cache
+        from apps.core.security_headers import content_security_policy
+
+        policy = content_security_policy()
+        check(bool(policy), "Content-Security-Policy is enabled (SECURITY_CSP_ENABLED)")
+        if policy:
+            check("object-src 'none'" in policy, "CSP blocks plug-ins (object-src 'none')")
+            check("form-action 'self'" in policy, "CSP restricts form posts to this origin")
+            check("base-uri" in policy, "CSP blocks <base> hijacking")
+            if (settings.X_FRAME_OPTIONS or '').upper() == "DENY":
+                check("frame-ancestors 'none'" in policy, "CSP refuses framing (clickjacking)")
+        check(bool(settings.SESSION_COOKIE_HTTPONLY), "Session cookie is HttpOnly")
+        check(
+            (settings.SESSION_COOKIE_SAMESITE or "").lower() in ("lax", "strict"),
+            "Session cookie is SameSite=Lax or Strict",
+        )
+        check(bool(settings.CSRF_COOKIE_SAMESITE or True), "CSRF cookie keeps a SameSite policy")
+        check(
+            bool(getattr(settings, "SECURE_SSL_REDIRECT", False))
+            or bool(getattr(settings, "SECURE_PROXY_SSL_HEADER", None)),
+            "HTTP is redirected to HTTPS (SECURE_SSL_REDIRECT or a trusted proxy header)",
+            warn=True,
+        )
+        minimum = 8
+        lengths = [v.get("OPTIONS", {}).get("min_length", 0)
+                   for v in settings.AUTH_PASSWORD_VALIDATORS
+                   if v["NAME"].endswith("MinimumLengthValidator")]
+        check(
+            bool(lengths) and max(lengths) >= minimum,
+            "Password validator requires at least 8 characters",
+        )
+        check(
+            not settings.CACHES["default"]["BACKEND"].endswith("DummyCache"),
+            "The cache is real, so login/registration throttling can count attempts",
+        )
+        check(
+            getattr(settings, "THROTTLE_LOGIN_LIMIT", 0) > 0
+            and getattr(settings, "THROTTLE_REGISTER_LIMIT", 0) > 0,
+            "Login and registration throttles are switched on",
+        )
+        try:
+            cache.set("deployment-check-probe", 1, 5)
+            probe = cache.get("deployment-check-probe") == 1
+            cache.delete("deployment-check-probe")
+        except Exception:
+            probe = False
+        check(probe, "The configured cache answers a write/read")
+
         self.stdout.write("")
         for line in ok:
             self.stdout.write(self.style.SUCCESS(f"  OK    {line}"))

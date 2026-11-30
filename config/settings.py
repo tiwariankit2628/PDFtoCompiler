@@ -4,6 +4,7 @@ Configured for commercial-grade scalability, security, and modularity.
 """
 
 import os
+import sys
 from pathlib import Path
 from dotenv import load_dotenv
 
@@ -86,6 +87,7 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "apps.core.security_headers.SecurityHeadersMiddleware",
     "apps.core.founder_security.FounderHeadersMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -343,6 +345,32 @@ FOUNDER_TOTP_ENCRYPTION_KEY = os.environ.get("FOUNDER_TOTP_ENCRYPTION_KEY", "").
 # test payment can actually finish.
 if DEBUG:
     SECURE_CROSS_ORIGIN_OPENER_POLICY = None
+
+# Content-Security-Policy and Permissions-Policy are added by
+# apps.core.security_headers. The policy allows this origin plus Razorpay's
+# hosted checkout only; set SECURITY_CSP_ENABLED=False to switch it off, or
+# SECURITY_CSP_EXTRA to append one directive for a new integration.
+SECURITY_CSP_ENABLED = os.environ.get("SECURITY_CSP_ENABLED", "True").lower() in ("true", "1", "yes")
+SECURITY_CSP_EXTRA = os.environ.get("SECURITY_CSP_EXTRA", "").strip()
+
+# Brute-force and abuse limits for public entry points (apps.core.throttle).
+# The counter lives in the cache, so run one shared cache in production.
+# A test run signs in and registers many times from one address on purpose, so
+# the suite gets a high ceiling; any test that needs a low limit overrides the
+# setting explicitly, which still wins.
+TESTING = "test" in sys.argv
+_throttle_scale = 1000 if TESTING else 1
+
+THROTTLE_LOGIN_LIMIT = int(os.environ.get("THROTTLE_LOGIN_LIMIT", str(8 * _throttle_scale)))
+THROTTLE_LOGIN_WINDOW = int(os.environ.get("THROTTLE_LOGIN_WINDOW", "900"))
+THROTTLE_LOGIN_IP_LIMIT = int(os.environ.get("THROTTLE_LOGIN_IP_LIMIT", str(30 * _throttle_scale)))
+THROTTLE_REGISTER_LIMIT = int(os.environ.get("THROTTLE_REGISTER_LIMIT", str(20 * _throttle_scale)))
+THROTTLE_REGISTER_WINDOW = int(os.environ.get("THROTTLE_REGISTER_WINDOW", "3600"))
+THROTTLE_VERIFY_LIMIT = int(os.environ.get("THROTTLE_VERIFY_LIMIT", str(6 * _throttle_scale)))
+THROTTLE_VERIFY_WINDOW = int(os.environ.get("THROTTLE_VERIFY_WINDOW", "900"))
+THROTTLE_RESET_LIMIT = int(os.environ.get("THROTTLE_RESET_LIMIT", str(5 * _throttle_scale)))
+THROTTLE_RESET_WINDOW = int(os.environ.get("THROTTLE_RESET_WINDOW", "3600"))
+TRUST_PROXY_HEADERS = os.environ.get("TRUST_PROXY_HEADERS", "False").lower() in ("true", "1", "yes")
 
 if not DEBUG:
     SECURE_BROWSER_XSS_FILTER = True

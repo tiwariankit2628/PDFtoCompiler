@@ -45,6 +45,19 @@ class UserRegisterView(View):
     def post(self, request):
         if request.user.is_authenticated:
             return redirect("core:dashboard_router")
+        from apps.core import throttle
+        limits = dict(limit_name="THROTTLE_REGISTER_LIMIT", window_name="THROTTLE_REGISTER_WINDOW",
+                      default_limit=5, default_window=3600)
+        if throttle.is_blocked("register", request, "", **limits):
+            # A registration form is a mail-sending door: one address cannot
+            # create a stream of accounts (and verification mails) in a burst.
+            response = render(request, self.template_name, {
+                "form": PublicRegistrationForm(),
+                "throttled": True,
+            }, status=429)
+            response["Retry-After"] = str(limits["default_window"])
+            return response
+        throttle.record_failure("register", request, "", **limits)
         form = PublicRegistrationForm(request.POST)
         if form.is_valid():
             user = form.save(commit=False)
@@ -86,15 +99,35 @@ class UserLoginView(View):
     def post(self, request):
         if request.user.is_authenticated:
             return redirect("core:dashboard_router")
+        from apps.core import throttle
+        identity = (request.POST.get("username") or "").strip()[:120]
+        # Limit per identity and per address: guessing one password and spraying
+        # many usernames from one IP are both slowed to a stop.
+        per_user = dict(limit_name="THROTTLE_LOGIN_LIMIT", window_name="THROTTLE_LOGIN_WINDOW",
+                        default_limit=8, default_window=900)
+        per_ip = dict(limit_name="THROTTLE_LOGIN_IP_LIMIT", window_name="THROTTLE_LOGIN_WINDOW",
+                      default_limit=30, default_window=900)
+        if (throttle.is_blocked("login", request, identity, **per_user)
+                or throttle.is_blocked("login-ip", request, "", **per_ip)):
+            response = render(request, self.template_name, {
+                "form": UserLoginForm(request=request),
+                "throttled": True,
+            }, status=429)
+            response["Retry-After"] = str(per_user["default_window"])
+            return response
         form = UserLoginForm(request=request, data=request.POST)
         if form.is_valid():
             user = form.get_user()
             login(request, user)
+            throttle.clear("login", request, identity, **per_user)
+            throttle.clear("login-ip", request, "", **per_ip)
             messages.success(request, f"Welcome back, {user.get_full_name() or user.username}!")
             next_url = request.GET.get("next")
             if next_url and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
                 return redirect(next_url)
             return redirect("core:dashboard_router")
+        throttle.record_failure("login", request, identity, **per_user)
+        throttle.record_failure("login-ip", request, "", **per_ip)
         return render(request, self.template_name, {"form": form})
 
 
@@ -183,6 +216,13 @@ def verification_resend(request):
     if request.method != "POST":
         return HttpResponseNotAllowed(["POST"])
     from .verification import send_verification, status_message
+    from apps.core import throttle
+    limits = dict(limit_name="THROTTLE_VERIFY_LIMIT", window_name="THROTTLE_VERIFY_WINDOW",
+                  default_limit=6, default_window=900)
+    if throttle.is_blocked("verify-resend", request, str(request.user.pk), **limits):
+        messages.error(request, "Too many verification emails were requested. Wait a few minutes and try again.")
+        return redirect("accounts:verification_pending")
+    throttle.record_failure("verify-resend", request, str(request.user.pk), **limits)
     status_message(request, send_verification(request.user))
     return redirect("accounts:verification_pending")
 
@@ -273,6 +313,19 @@ class CustomPasswordResetView(PasswordResetView):
     email_template_name = "accounts/emails/password_reset_email.html"
     subject_template_name = "accounts/emails/password_reset_subject.txt"
     success_url = reverse_lazy("accounts:password_reset_done")
+
+    def post(self, request, *args, **kwargs):
+        from apps.core import throttle
+        limits = dict(limit_name="THROTTLE_RESET_LIMIT", window_name="THROTTLE_RESET_WINDOW",
+                      default_limit=5, default_window=3600)
+        if throttle.is_blocked("password-reset", request, "", **limits):
+            form = self.get_form()
+            form.add_error(None, "Too many reset requests from here. Wait a while and try again.")
+            response = self.render_to_response(self.get_context_data(form=form), status=429)
+            response["Retry-After"] = str(limits["default_window"])
+            return response
+        throttle.record_failure("password-reset", request, "", **limits)
+        return super().post(request, *args, **kwargs)
 
 
 class CustomPasswordResetDoneView(PasswordResetDoneView):

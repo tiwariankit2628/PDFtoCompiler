@@ -195,12 +195,16 @@
     </div>
 </div>
 
+<!-- Chart data embedded safely: json_script escapes anything that could close the tag -->
+{{ score_distribution_labels|json_script:"chart-score-labels" }}
+{{ score_distribution_values|json_script:"chart-score-values" }}
+{{ question_difficulty|json_script:"chart-difficulty" }}
 <!-- Chart.js Scripts -->
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         // Score Distribution Bar Chart
-        const scoreLabels = {{ score_distribution_labels_json|safe }};
-        const scoreValues = {{ score_distribution_values_json|safe }};
+        const scoreLabels = JSON.parse(document.getElementById('chart-score-labels').textContent);
+        const scoreValues = JSON.parse(document.getElementById('chart-score-values').textContent);
         const scoreCtx = document.getElementById('scoreDistChart');
         if (scoreCtx) {
             new Chart(scoreCtx, {
@@ -228,7 +232,7 @@
         }
 
         // Question Difficulty Doughnut
-        const diffData = {{ question_diff_json|safe }};
+        const diffData = JSON.parse(document.getElementById('chart-difficulty').textContent);
         const diffCtx = document.getElementById('questionDiffChart');
         if (diffCtx) {
             new Chart(diffCtx, {

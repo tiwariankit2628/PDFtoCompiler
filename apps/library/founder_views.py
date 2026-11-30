@@ -26,6 +26,25 @@ def _founder_context(**values):
     return {"section": "library", "now": timezone.now(), **values}
 
 
+def chapter_pdf_problem(upload):
+    """Why this upload cannot be stored, or ``None`` when it is acceptable.
+
+    The extension is only a claim: the first five bytes are checked as well, so
+    a renamed HTML or ZIP file never reaches the disk.
+    """
+    if upload is None:
+        return "Choose the chapter PDF."
+    if not upload.name.lower().endswith(".pdf"):
+        return "Only a PDF can be uploaded."
+    if upload.size > MAX_PDF_BYTES:
+        return "That PDF is larger than 50 MB. Upload one chapter at a time."
+    header = upload.read(5)
+    upload.seek(0)
+    if header != b"%PDF-":
+        return "That file is not a PDF. Export the chapter as PDF and try again."
+    return None
+
+
 class FounderLibraryView(FounderRequiredMixin, View):
     """List every uploaded chapter and accept a new one."""
 
@@ -61,14 +80,9 @@ class FounderLibraryView(FounderRequiredMixin, View):
         if not title:
             messages.error(request, "Give the chapter a title.")
             return redirect("founder:library")
-        if upload is None:
-            messages.error(request, "Choose the chapter PDF.")
-            return redirect("founder:library")
-        if not upload.name.lower().endswith(".pdf"):
-            messages.error(request, "Only a PDF can be uploaded.")
-            return redirect("founder:library")
-        if upload.size > MAX_PDF_BYTES:
-            messages.error(request, "That PDF is larger than 50 MB. Upload one chapter at a time.")
+        problem = chapter_pdf_problem(upload)
+        if problem:
+            messages.error(request, problem)
             return redirect("founder:library")
         chapter = None
         try:

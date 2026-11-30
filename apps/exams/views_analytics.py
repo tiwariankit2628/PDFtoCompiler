@@ -4,7 +4,6 @@ Handles student result scorecards, question-level solution review, PDF scorecard
 public leaderboards, and teacher/administrator cohort performance analytics.
 """
 import csv
-import json
 from decimal import Decimal
 
 from django.contrib import messages
@@ -173,20 +172,22 @@ class StudentResultDetailView(ActiveUserRequiredMixin, PrivateResultRedirectMixi
             analytics = compute_student_attempt_analytics(attempt)
             context["analytics"] = analytics
 
-            # Prepare JSON for Chart.js rendering
-            context["subject_labels_json"] = json.dumps([s["subject"] for s in analytics["subject_summary"]])
-            context["subject_scores_json"] = json.dumps([float(s["percentage"]) for s in analytics["subject_summary"]])
-            context["subject_accuracy_json"] = json.dumps([float(s["accuracy"]) for s in analytics["subject_summary"]])
+            # Chart data stays as Python objects and is embedded with
+            # ``json_script`` in the template, which escapes "</script>" and
+            # friends. Never inject a JSON string with |safe into a <script>.
+            context["subject_labels"] = [s["subject"] for s in analytics["subject_summary"]]
+            context["subject_scores"] = [float(s["percentage"]) for s in analytics["subject_summary"]]
+            context["subject_accuracy"] = [float(s["accuracy"]) for s in analytics["subject_summary"]]
 
-            context["difficulty_labels_json"] = json.dumps([d["level"] for d in analytics["difficulty_summary"]])
-            context["difficulty_accuracy_json"] = json.dumps([float(d["accuracy"]) for d in analytics["difficulty_summary"]])
+            context["difficulty_labels"] = [d["level"] for d in analytics["difficulty_summary"]]
+            context["difficulty_accuracy"] = [float(d["accuracy"]) for d in analytics["difficulty_summary"]]
 
-            context["score_distribution_json"] = json.dumps({
+            context["score_distribution"] = {
                 "Correct": analytics["correct_count"],
                 "Partial credit": analytics["partial_count"],
                 "Incorrect": analytics["incorrect_count"],
                 "Unattempted": analytics["unattempted_count"],
-            })
+            }
 
         # Previous attempts by this student on this examination
         context["other_attempts"] = (
@@ -532,20 +533,21 @@ class TeacherExamAnalyticsView(TeacherRequiredMixin, DetailView):
         analytics = compute_exam_institutional_analytics(exam)
         context["analytics"] = analytics
 
-        # JSON datasets for interactive charts
-        context["score_distribution_labels_json"] = json.dumps(list(analytics["score_distribution"].keys()))
-        context["score_distribution_values_json"] = json.dumps(list(analytics["score_distribution"].values()))
+        # Datasets for interactive charts; the template embeds them with
+        # ``json_script`` so no raw JSON reaches a <script> block.
+        context["score_distribution_labels"] = list(analytics["score_distribution"].keys())
+        context["score_distribution_values"] = list(analytics["score_distribution"].values())
 
         # Question difficulty distribution
         easy_q = sum(1 for q in analytics["question_stats"] if q["difficulty"] == "Easy")
         med_q = sum(1 for q in analytics["question_stats"] if q["difficulty"] == "Medium")
         hard_q = sum(1 for q in analytics["question_stats"] if q["difficulty"] == "Hard")
 
-        context["question_diff_json"] = json.dumps({
+        context["question_difficulty"] = {
             "Easy": easy_q,
             "Medium": med_q,
             "Hard": hard_q,
-        })
+        }
 
         return context
 

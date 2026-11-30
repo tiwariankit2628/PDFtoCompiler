@@ -397,11 +397,20 @@
     </div>
     {% endif %}
 
+    <!-- Chart data: json_script escapes </script> and keeps markup out of JS -->
+    {{ score_distribution|json_script:"chart-score-distribution" }}
+    {{ subject_labels|json_script:"chart-subject-labels" }}
+    {{ subject_scores|json_script:"chart-subject-scores" }}
+    {{ subject_accuracy|json_script:"chart-subject-accuracy" }}
     <!-- Client-Side Chart.js Initialization -->
     <script>
         document.addEventListener('DOMContentLoaded', function() {
+            const chartData = function (id) {
+                const node = document.getElementById(id);
+                return node ? JSON.parse(node.textContent) : null;
+            };
             // 1. Question Outcome Doughnut
-            const distData = {{ score_distribution_json|safe }};
+            const distData = chartData('chart-score-distribution') || {};
             const outcomeCtx = document.getElementById('outcomeChart');
             if (outcomeCtx) {
                 new Chart(outcomeCtx, {
@@ -425,9 +434,9 @@
             }
 
             // 2. Subject Bar Chart
-            const subjLabels = {{ subject_labels_json|safe }};
-            const subjScores = {{ subject_scores_json|safe }};
-            const subjAccuracy = {{ subject_accuracy_json|safe }};
+            const subjLabels = chartData('chart-subject-labels') || [];
+            const subjScores = chartData('chart-subject-scores') || [];
+            const subjAccuracy = chartData('chart-subject-accuracy') || [];
             const subjCtx = document.getElementById('subjectChart');
             if (subjCtx && subjLabels.length > 0) {
                 new Chart(subjCtx, {

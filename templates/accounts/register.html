@@ -17,6 +17,7 @@
             <span class="eyebrow">LET'S GET STARTED</span>
             <h3 class="fw-bold mt-2 mb-1">Make yourself at home.</h3>
             <p class="text-muted small mb-4">Choose your workspace and create an account.</p>
+            {% if throttled %}<div class="alert alert-warning py-2 small" role="alert"><i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i> Too many sign-up attempts from this connection. Wait about an hour, then try again.</div>{% endif %}
             {% include 'accounts/_google_signin.html' with google_mode='signin' %}
             {% if GOOGLE_SIGN_IN_READY %}<p class="google-signin-hint">New here? You will choose your role and exam track after Google sign-in.</p>{% endif %}
             <div class="google-signin-divider"><span>or register with email</span></div>
