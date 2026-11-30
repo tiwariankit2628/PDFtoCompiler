@@ -144,6 +144,28 @@ correct, reference given), **N/A** (control does not apply to this architecture)
 .\venv\Scripts\pip-audit.exe -r requirements.txt              # pip install pip-audit
 ```
 
+### If `deployment_check` fails on your laptop
+
+That is the report doing its job, not a crash. It reads the `.env` in front of
+it; on a development checkout that file says `DEBUG=True`, so DEBUG, the secret
+key, `CSRF_TRUSTED_ORIGINS`, `PUBLIC_BASE_URL`, the two cookie lines and (when
+SMTP is unset) the mail lines fail. Each FAIL now names the variable to set —
+the healthy wording is only printed on the OK line. To judge the real site,
+run the same command with the production environment loaded:
+
+```powershell
+# only for this PowerShell window; nothing is written
+Get-Content .env.production | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+        Set-Item -Path "env:$($matches[1])" -Value $matches[2].Trim().Trim('"')
+    }
+}
+.\venv\Scripts\python.exe manage.py deployment_check
+```
+
+Target: `No blocking item found.` — WARNs are judgement calls, FAILs are
+blockers. (Full walkthrough: `docs/deployment.md`, Step 4.)
+
 ## Remaining manual items (cannot be proven from code)
 
 1. HTTPS certificate + `SECURE_SSL_REDIRECT` or a trusted proxy header.

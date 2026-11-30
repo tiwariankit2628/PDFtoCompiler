@@ -109,7 +109,37 @@ With Caddy, HTTPS is automatic; with nginx use certbot.
 
 It prints OK / WARN / FAIL for DEBUG, the secret key, hosts, CSRF origin, the
 verification origin, SMTP, cookies, HSTS, database engine and static files, and
-exits non-zero while anything blocking remains. It never prints a secret.
+exits non-zero while anything blocking remains. It never prints a secret. Every
+FAIL line names the exact variable to change, so the report *is* the checklist.
+
+### Reading the report on a development machine
+
+On a local checkout the command is expected to fail: it reads your `.env`,
+which has `DEBUG=True`. The report starts with
+
+```text
+Development profile detected (DEBUG=True).
+```
+
+and then fails on `DEBUG`, `SECRET_KEY`, `CSRF_TRUSTED_ORIGINS`,
+`PUBLIC_BASE_URL`, the SMTP lines and the two cookie lines. Nothing is broken
+and no data is touched — those lines only turn OK with production values.
+
+To see the real verdict **without touching your working `.env`**, load the
+production file into one PowerShell session and run the same command:
+
+```powershell
+Get-Content .env.production | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+        Set-Item -Path "env:$($matches[1])" -Value $matches[2].Trim().Trim('"')
+    }
+}
+.\venv\Scripts\python.exe manage.py deployment_check
+```
+
+Close the window afterwards (the variables live only in that session). The goal
+is the last line `No blocking item found.` with only WARNs left; WARNs are
+judgement calls (SQLite, one worker, no HSTS over plain HTTP), FAILs are not.
 
 Then, by hand, in this order:
 
