@@ -135,7 +135,10 @@ To see the real verdict **without touching your working `.env`**, use the helper
 ```
 
 `--fill` asks for the domain, the Gmail address and the App password (typed
-without echo) and writes `DEBUG=False`, `ALLOWED_HOSTS`,
+without echo). No domain yet? Type any host (`parikshara.example`) to rehearse
+the report and re-run `--fill` when the real one exists -- nothing breaks, and
+`docs/server-setup.md` shows a free `yourname.duckdns.org` with real HTTPS.
+It writes and writes `DEBUG=False`, `ALLOWED_HOSTS`,
 `CSRF_TRUSTED_ORIGINS`, `PUBLIC_BASE_URL`, `TRUST_PROXY_HTTPS` and the four
 SMTP lines. Re-run it whenever the domain changes; it replaces lines in place
 instead of adding duplicates.

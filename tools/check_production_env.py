@@ -119,7 +119,10 @@ def fill_values(values, *, domain=None, email=None, app_password=None):
     interactive = domain is None or email is None or app_password is None
     if domain is None:
         if sys.stdin.isatty():
-            print("Which domain will students open? (ip or host, without https://)")
+            print("Which domain will students open? (host only, no https://)")
+            print("  No domain yet? That is fine -- put any host here to rehearse the")
+            print("  check and re-run --fill later; nothing breaks. A free HTTPS name")
+            print("  works today: yourname.duckdns.org (docs/server-setup.md).")
             domain = input("  domain: ")
         else:
             raise SystemExit("--domain is required when stdin is not a terminal")
