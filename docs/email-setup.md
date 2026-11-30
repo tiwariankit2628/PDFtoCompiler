@@ -95,6 +95,42 @@ Reputation rules that matter for a small project:
 6. Register a throwaway student account on the site and open the link from the
    inbox. That is the full loop a real student will take.
 
+### If the app password is lost or forgotten
+
+Google shows an App password **once** and keeps no copy you can read back, so a
+lost one cannot be recovered — it is replaced, not repaired:
+
+1. Open <https://myaccount.google.com/apppasswords> with the sending account
+   (2-Step Verification must already be on, otherwise the page does not exist).
+   Delete the old `PARIKSHARA` entry, then create a new one — same name is fine.
+   Copy the 16 characters; spaces in the display are cosmetic.
+2. Write it into the env file you actually run:
+
+   ```powershell
+   # development .env
+   .\venv\Scripts\python.exe tools\configure_email.py
+
+   # production .env.production
+   .\venv\Scripts\python.exe tools\check_production_env.py --fill
+   ```
+
+   Both hide the typing. Nothing else has to change: the address, the backend
+   and the daily budget stay as they were.
+3. Prove Gmail accepts it, without opening the site:
+
+   ```powershell
+   .\venv\Scripts\python.exe tools\check_production_env.py --smtp-test
+   .\venv\Scripts\python.exe tools\check_production_env.py --send-test you@gmail.com
+   ```
+
+   `--smtp-test` prints the mail wiring and sends nothing; `--send-test` sends
+   one real message. `535 Username and Password not accepted` after a fresh
+   password usually means a stale value was pasted (an old password, or the
+   normal account password) — paste again rather than re-creating it.
+
+Deleting the old App password is what actually kills a leaked one; renaming or
+creating a second one leaves the old key working.
+
 ## The six-digit code, and why it exists
 
 Every verification email carries a **six-digit code** next to the link, and the

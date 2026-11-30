@@ -12,6 +12,8 @@ process only, then runs the same command in it. ``.env`` is never touched.
     .\\venv\\Scripts\\python.exe tools\\check_production_env.py --fill
     # then, any time:
     .\\venv\\Scripts\\python.exe tools\\check_production_env.py
+    # prove the Gmail App password works (nothing is sent without --send-test):
+    .\\venv\\Scripts\\python.exe tools\\check_production_env.py --smtp-test
 
 Exit code is the deployment check's own: 0 = no blocking item.
 """
@@ -172,17 +174,32 @@ def placeholder_keys(values):
     return stale
 
 
-def run_check(env_path, settings_module="config.settings"):
+def django_env(env_path, settings_module):
+    """The child process environment: the env file wins over the local .env.
+
+    settings.py calls load_dotenv(".env") without override=True, so the values
+    below win and an empty value stays empty instead of silently falling back to
+    the development default.
+    """
     values = parse_env(env_path)
     if not values:
         raise SystemExit(f"{env_path} has no KEY=VALUE lines")
-
     env = dict(os.environ)
     env.update(values)
     env["DJANGO_SETTINGS_MODULE"] = settings_module
-    # settings.py calls load_dotenv(".env") without override=True, so the values
-    # above win and an empty value here stays empty instead of silently falling
-    # back to the development default.
+    return env, values
+
+
+def run_manage(arguments, env):
+    sys.stdout.flush()
+    return subprocess.run(
+        [sys.executable, str(BASE_DIR / "manage.py"), *arguments],
+        cwd=str(BASE_DIR), env=env,
+    ).returncode
+
+
+def run_check(env_path, settings_module="config.settings"):
+    env, values = django_env(env_path, settings_module)
 
     stale = placeholder_keys(values)
     if stale:
@@ -192,19 +209,39 @@ def run_check(env_path, settings_module="config.settings"):
 
     print(f"Checking {env_path.name} ({len(values)} settings) -- values are not printed.")
     print("")
-    sys.stdout.flush()
-    result = subprocess.run(
-        [sys.executable, str(BASE_DIR / "manage.py"), "deployment_check"],
-        cwd=str(BASE_DIR), env=env,
-    )
+    code = run_manage(["deployment_check"], env)
     print("")
-    if result.returncode == 0:
+    if code == 0:
         print(f"Verdict from {env_path.name}: no blocking item. Safe to point the domain here.")
         print("SMTP note: a green line only means a value is present. Prove delivery with")
         print("  python manage.py check_smtp_delivery you@gmail.com --confirm-send")
     else:
         print(f"Verdict from {env_path.name}: fix the FAIL lines above, then run this again.")
-    return result.returncode
+    return code
+
+
+def run_smtp(env_path, settings_module, recipient=None):
+    """Prove the App password works, without touching the local .env."""
+    env, _ = django_env(env_path, settings_module)
+    print(f"Mail settings from {env_path.name}:")
+    print("")
+    code = run_manage(["email_status"], env)
+    if recipient:
+        print("")
+        print(f"Sending one real message to {recipient} ...")
+        code = run_manage(["check_smtp_delivery", recipient, "--confirm-send"], env) or code
+        print("")
+        if code == 0:
+            print("Gmail accepted the login and the message left the server.")
+        else:
+            print("Gmail rejected the login. An App password cannot be recovered --")
+            print("create a new one at https://myaccount.google.com/apppasswords")
+            print("(2-Step Verification must be on), then run --fill again.")
+    else:
+        print("")
+        print("To prove delivery too, pass an inbox you control:")
+        print(f"  {sys.executable} tools/check_production_env.py --send-test you@gmail.com")
+    return code
 
 
 def main(argv=None):
@@ -226,6 +263,14 @@ def main(argv=None):
     parser.add_argument(
         "--app-password", dest="app_password",
         help="Gmail App password (prefer the prompt: this form lands in shell history)",
+    )
+    parser.add_argument(
+        "--smtp-test", dest="smtp_test", action="store_true",
+        help="show the mail settings this env file produces (sends nothing)",
+    )
+    parser.add_argument(
+        "--send-test", dest="send_test", metavar="RECIPIENT",
+        help="also send one real message, proving Gmail accepts the App password",
     )
     parser.add_argument("--settings", default="config.settings")
     args = parser.parse_args(argv)
@@ -264,6 +309,9 @@ def main(argv=None):
             f"  {sys.executable} tools/check_production_env.py --init\n"
             f"  {sys.executable} tools/check_production_env.py --fill"
         )
+
+    if args.smtp_test or args.send_test:
+        return run_smtp(env_path, args.settings, args.send_test)
 
     return run_check(env_path, args.settings)
 
