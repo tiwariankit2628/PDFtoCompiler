@@ -1,4 +1,6 @@
 import json
+import logging
+
 import pymupdf as fitz
 from django import forms
 from django.conf import settings
@@ -9,6 +11,8 @@ from apps.core.exam_targets import targets_for_track, track_for_target
 from apps.exams.models import Category
 from .structured_forms import add_tables_editor, clean_tables_editor
 from .models import ExtractedQuestion, QuestionPaperUpload
+
+logger = logging.getLogger(__name__)
 from .answer_key_validation import (canonical_answer, format_numeric_value,
                                     parse_checked_answer_key, staged_question_signature)
 
@@ -80,7 +84,16 @@ class QuestionPaperUploadForm(BootstrapFormMixin, forms.ModelForm):
     MIME type, and PyMuPDF integrity verification.
     """
 
+    # Fallback only: the live ceiling is settings.MAX_UPLOAD_PDF_MB, so the
+    # operator can lower it on a small server without editing code.
     MAX_FILE_SIZE_MB = 25
+
+    @property
+    def max_file_size_mb(self):
+        try:
+            return max(1, int(getattr(settings, "MAX_UPLOAD_PDF_MB", self.MAX_FILE_SIZE_MB)))
+        except (TypeError, ValueError):
+            return self.MAX_FILE_SIZE_MB
     extraction_mode = local_extraction_field()
 
     class Meta:
@@ -129,9 +142,10 @@ class QuestionPaperUploadForm(BootstrapFormMixin, forms.ModelForm):
         if not uploaded_file.name.lower().endswith(".pdf"):
             raise ValidationError("Invalid file format. Only official .pdf files are accepted.")
 
-        # 2. File size check (Max 25MB)
-        if uploaded_file.size > self.MAX_FILE_SIZE_MB * 1024 * 1024:
-            raise ValidationError(f"File size exceeds limit of {self.MAX_FILE_SIZE_MB}MB.")
+        # 2. File size check (settings.MAX_UPLOAD_PDF_MB, 25 MB by default)
+        limit_mb = self.max_file_size_mb
+        if uploaded_file.size > limit_mb * 1024 * 1024:
+            raise ValidationError(f"File size exceeds limit of {limit_mb} MB.")
 
         # 3. File integrity check with PyMuPDF
         try:
@@ -141,8 +155,14 @@ class QuestionPaperUploadForm(BootstrapFormMixin, forms.ModelForm):
                 if len(doc) == 0 or doc.needs_pass:
                     raise ValidationError("The uploaded PDF is empty or password protected.")
                 self.pdf_page_count = len(doc)
-        except Exception as exc:
-            raise ValidationError(f"Invalid or corrupted PDF file: {str(exc)}")
+        except Exception:
+            # The parser's own words can name internal files and offsets; the
+            # student gets one honest sentence, the traceback goes to the log.
+            logger.warning("question paper rejected: unreadable PDF", exc_info=True)
+            raise ValidationError(
+                "That file is not a readable PDF. Try exporting it again or "
+                "uploading a different copy."
+            ) from None
 
         return uploaded_file
 

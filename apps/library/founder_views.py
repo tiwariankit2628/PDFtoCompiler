@@ -17,7 +17,17 @@ from .access import free_page_count
 from .models import LibraryChapter, LibraryPage, LibraryPageQuestion
 from .pdf_import import import_chapter_pages
 
-MAX_PDF_BYTES = 50 * 1024 * 1024
+
+
+def max_pdf_bytes():
+    """Ceiling for one chapter PDF; the operator can lower it in .env."""
+    from django.conf import settings
+
+    try:
+        return max(1, int(getattr(settings, "MAX_LIBRARY_PDF_MB", 50))) * 1024 * 1024
+    except (TypeError, ValueError):
+        return 50 * 1024 * 1024
+
 OPTION_KEYS = ("A", "B", "C", "D")
 
 
@@ -36,8 +46,10 @@ def chapter_pdf_problem(upload):
         return "Choose the chapter PDF."
     if not upload.name.lower().endswith(".pdf"):
         return "Only a PDF can be uploaded."
-    if upload.size > MAX_PDF_BYTES:
-        return "That PDF is larger than 50 MB. Upload one chapter at a time."
+    ceiling = max_pdf_bytes()
+    if upload.size > ceiling:
+        return (f"That PDF is larger than {ceiling // (1024 * 1024)} MB. "
+                "Upload one chapter at a time.")
     header = upload.read(5)
     upload.seek(0)
     if header != b"%PDF-":

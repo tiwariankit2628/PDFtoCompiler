@@ -44,8 +44,9 @@ class PracticeUploadForm(BootstrapFormMixin, forms.Form):
         upload = self.cleaned_data["pdf_file"]
         if not upload.name.lower().endswith(".pdf"):
             raise ValidationError("Choose a PDF file.")
-        if upload.size > 25 * 1024 * 1024:
-            raise ValidationError("The PDF must be 25 MB or smaller.")
+        limit_mb = max(1, int(getattr(settings, "MAX_UPLOAD_PDF_MB", 25) or 25))
+        if upload.size > limit_mb * 1024 * 1024:
+            raise ValidationError(f"The PDF must be {limit_mb} MB or smaller.")
         try:
             data = upload.read()
             with fitz.open(stream=data, filetype="pdf") as document:

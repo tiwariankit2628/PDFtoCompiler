@@ -67,5 +67,47 @@ def record_failure(name, request, ident="", **kwargs):
     return count + 1
 
 
+def backoff_seconds(excess):
+    """Exponential wait for the n-th attempt past the limit (never permanent).
+
+    One failure past the limit waits ``THROTTLE_BACKOFF_BASE`` seconds, then
+    double that, and so on up to ``THROTTLE_BACKOFF_MAX``. The window still
+    expires on its own, so an honest user is never locked out for good -- the
+    wait just grows while the guesses keep coming.
+    """
+    try:
+        base = max(1, int(getattr(settings, "THROTTLE_BACKOFF_BASE", 5) or 5))
+        cap = max(base, int(getattr(settings, "THROTTLE_BACKOFF_MAX", 900) or 900))
+    except (TypeError, ValueError):
+        base, cap = 5, 900
+    try:
+        exponent = max(0, int(excess))
+    except (TypeError, ValueError):
+        exponent = 0
+    # Cap the shift before computing: 2 ** 1000 would hang the worker.
+    if exponent > 20:
+        return cap
+    return min(cap, base * (2 ** exponent))
+
+
+def retry_after(name, request, ident="", **kwargs):
+    """Seconds this caller must wait, or 0 when it is not blocked yet."""
+    count, limit, window = attempts(name, request, ident=ident, **kwargs)
+    if count < limit:
+        return 0
+    return min(window, backoff_seconds(count - limit))
+
+
+def penalise(name, request, ident="", **kwargs):
+    """Report the wait for this blocked attempt, then count it.
+
+    Counting the blocked attempt is what makes the next wait longer; without it
+    a script that keeps knocking is told the same small number for ever.
+    """
+    wait = retry_after(name, request, ident=ident, **kwargs)
+    record_failure(name, request, ident=ident, **kwargs)
+    return wait
+
+
 def clear(name, request, ident="", **kwargs):
     cache.delete(_cache_key(name, request, ident))

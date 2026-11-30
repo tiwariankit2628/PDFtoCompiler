@@ -238,8 +238,12 @@ class QuestionPaperUploadView(TeacherRequiredMixin, CreateView):
         limits = dict(limit_name="THROTTLE_UPLOAD_LIMIT", window_name="THROTTLE_UPLOAD_WINDOW",
                       default_limit=12, default_window=3600)
         if throttle.is_blocked("paper-upload", request, str(request.user.pk), **limits):
-            messages.error(request, "Too many paper uploads in the last hour. Try again shortly.")
-            return redirect("questions:paper_list")
+            wait = throttle.penalise("paper-upload", request, str(request.user.pk), **limits)
+            minutes = max(1, round(wait / 60))
+            messages.error(request, f"Too many paper uploads in the last hour. Try again in about {minutes} minute(s).")
+            retry_response = redirect("questions:paper_list")
+            retry_response["Retry-After"] = str(wait or limits["default_window"])
+            return retry_response
         throttle.record_failure("paper-upload", request, str(request.user.pk), **limits)
         return super().post(request, *args, **kwargs)
 

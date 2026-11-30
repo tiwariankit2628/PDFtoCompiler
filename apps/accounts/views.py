@@ -55,7 +55,8 @@ class UserRegisterView(View):
                 "form": PublicRegistrationForm(),
                 "throttled": True,
             }, status=429)
-            response["Retry-After"] = str(limits["default_window"])
+            response["Retry-After"] = str(
+                throttle.penalise("register", request, "", **limits) or limits["default_window"])
             return response
         throttle.record_failure("register", request, "", **limits)
         form = PublicRegistrationForm(request.POST)
@@ -109,11 +110,16 @@ class UserLoginView(View):
                       default_limit=30, default_window=900)
         if (throttle.is_blocked("login", request, identity, **per_user)
                 or throttle.is_blocked("login-ip", request, "", **per_ip)):
+            wait = max(
+                throttle.penalise("login", request, identity, **per_user),
+                throttle.penalise("login-ip", request, "", **per_ip),
+            )
             response = render(request, self.template_name, {
                 "form": UserLoginForm(request=request),
                 "throttled": True,
+                "retry_after": wait,
             }, status=429)
-            response["Retry-After"] = str(per_user["default_window"])
+            response["Retry-After"] = str(wait or per_user["default_window"])
             return response
         form = UserLoginForm(request=request, data=request.POST)
         if form.is_valid():
@@ -220,7 +226,12 @@ def verification_resend(request):
     limits = dict(limit_name="THROTTLE_VERIFY_LIMIT", window_name="THROTTLE_VERIFY_WINDOW",
                   default_limit=6, default_window=900)
     if throttle.is_blocked("verify-resend", request, str(request.user.pk), **limits):
-        messages.error(request, "Too many verification emails were requested. Wait a few minutes and try again.")
+        wait = throttle.penalise("verify-resend", request, str(request.user.pk), **limits)
+        minutes = max(1, round(wait / 60))
+        messages.error(
+            request,
+            f"Too many verification emails were requested. Try again in about {minutes} minute(s).",
+        )
         return redirect("accounts:verification_pending")
     throttle.record_failure("verify-resend", request, str(request.user.pk), **limits)
     status_message(request, send_verification(request.user))
@@ -322,7 +333,9 @@ class CustomPasswordResetView(PasswordResetView):
             form = self.get_form()
             form.add_error(None, "Too many reset requests from here. Wait a while and try again.")
             response = self.render_to_response(self.get_context_data(form=form), status=429)
-            response["Retry-After"] = str(limits["default_window"])
+            response["Retry-After"] = str(
+                throttle.penalise("password-reset", request, "", **limits)
+                or limits["default_window"])
             return response
         throttle.record_failure("password-reset", request, "", **limits)
         return super().post(request, *args, **kwargs)

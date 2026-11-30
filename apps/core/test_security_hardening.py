@@ -12,7 +12,7 @@ from unittest.mock import patch
 from django.conf import settings
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from django.utils import timezone
@@ -200,10 +200,11 @@ class LibraryUploadValidationTests(TestCase):
         self.assertIn("not a PDF", problem)
 
     def test_extension_and_size_are_checked(self):
-        from apps.library.founder_views import MAX_PDF_BYTES, chapter_pdf_problem
+        from apps.library.founder_views import chapter_pdf_problem, max_pdf_bytes
         self.assertIn("Only a PDF", chapter_pdf_problem(self.upload(name="chapter.txt")))
         self.assertIn("larger than 50 MB",
-                      chapter_pdf_problem(self.upload(data=b"%PDF-1.4 " + b"0" * (MAX_PDF_BYTES + 1))))
+                      chapter_pdf_problem(
+                          self.upload(data=b"%PDF-1.4 " + b"0" * (max_pdf_bytes() + 1))))
 
     def test_a_real_pdf_header_passes(self):
         from apps.library.founder_views import chapter_pdf_problem
@@ -314,3 +315,60 @@ class HttpsRedirectTests(TestCase):
         response = self.client.get("/")
         self.assertEqual(response.status_code, 301)
         self.assertTrue(response["Location"].startswith("https://"))
+
+
+class BackoffTests(TestCase):
+    """A blocked caller waits longer each time, and never for ever."""
+
+    def test_the_wait_doubles_and_stops_at_the_cap(self):
+        from apps.core import throttle
+
+        with self.settings(THROTTLE_BACKOFF_BASE=5, THROTTLE_BACKOFF_MAX=60):
+            self.assertEqual(
+                [throttle.backoff_seconds(i) for i in range(5)], [5, 10, 20, 40, 60])
+            self.assertEqual(throttle.backoff_seconds(50), 60)
+
+    def test_a_silly_value_does_not_hang_the_worker(self):
+        from apps.core import throttle
+
+        with self.settings(THROTTLE_BACKOFF_BASE=5, THROTTLE_BACKOFF_MAX=900):
+            self.assertEqual(throttle.backoff_seconds(10_000), 900)
+            self.assertEqual(throttle.backoff_seconds("not a number"), 5)
+
+    def test_the_login_429_carries_a_growing_retry_after(self):
+        cache.clear()
+        student = User.objects.create_user("backoff-student", email="bo@example.test",
+                                           password="CorrectHorse1!", role="STUDENT",
+                                           exam_track="neet")
+        self.assertTrue(student.pk)
+        with self.settings(THROTTLE_LOGIN_LIMIT=1, THROTTLE_LOGIN_IP_LIMIT=1,
+                           THROTTLE_BACKOFF_BASE=7, THROTTLE_BACKOFF_MAX=900):
+            def attempt(password):
+                return self.client.post(reverse("accounts:login"),
+                                        {"username": "backoff-student", "password": password},
+                                        REMOTE_ADDR="203.0.113.55")
+
+            self.assertEqual(attempt("wrong").status_code, 200)
+            first = attempt("wrong")
+            self.assertEqual(first.status_code, 429)
+            # One attempt past the limit: base * 2 ** 0.
+            self.assertEqual(first.headers["Retry-After"], "7")
+            second = attempt("wrong")
+            self.assertEqual(second.status_code, 429)
+            self.assertEqual(second.headers["Retry-After"], "14")
+
+
+class UploadCeilingTests(SimpleTestCase):
+    """The ceiling is a setting, and the message quotes the configured value."""
+
+    def test_the_question_paper_limit_follows_the_setting(self):
+        from apps.questions.forms import QuestionPaperUploadForm
+
+        with self.settings(MAX_UPLOAD_PDF_MB=3):
+            self.assertEqual(QuestionPaperUploadForm().max_file_size_mb, 3)
+
+    def test_the_library_limit_follows_the_setting(self):
+        from apps.library.founder_views import max_pdf_bytes
+
+        with self.settings(MAX_LIBRARY_PDF_MB=7):
+            self.assertEqual(max_pdf_bytes(), 7 * 1024 * 1024)

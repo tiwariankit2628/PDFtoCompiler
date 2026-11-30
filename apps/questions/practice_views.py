@@ -180,10 +180,15 @@ class PracticeUploadView(PrivateStudentMixin, View):
         limits = dict(limit_name="THROTTLE_UPLOAD_LIMIT", window_name="THROTTLE_UPLOAD_WINDOW",
                       default_limit=12, default_window=3600)
         if throttle.is_blocked("upload", request, str(request.user.pk), **limits):
+            wait = throttle.penalise("upload", request, str(request.user.pk), **limits)
+            minutes = max(1, round(wait / 60))
             # Parsing a PDF is the most expensive request in the app; the credit
             # system limits spend, this limits the rate of work per account.
-            messages.error(request, "Too many uploads in the last hour. Your credits are safe — try again shortly.")
-            return redirect("questions:practice_list")
+            messages.error(request, "Too many uploads in the last hour. Your credits are safe — try "
+                           f"again in about {minutes} minute(s).")
+            retry_response = redirect("questions:practice_list")
+            retry_response["Retry-After"] = str(wait or limits["default_window"])
+            return retry_response
         throttle.record_failure("upload", request, str(request.user.pk), **limits)
         form = PracticeUploadForm(request.POST, request.FILES, user=request.user)
         if not form.is_valid():

@@ -250,3 +250,33 @@ class HealthCheckView(View):
         except Exception:
             return JsonResponse({"status": "degraded", "database": "unavailable"}, status=503)
         return JsonResponse({"status": "ok", "database": "ok"})
+
+
+# ---------------------------------------------------------------------------
+# Error pages
+# ---------------------------------------------------------------------------
+# These render without touching the database: a 500 is often a database outage,
+# and an error page that needs the database turns a small failure into a blank
+# browser. They never echo the exception, a path or a stack trace.
+
+def _error_page(request, status, template, **context):
+    response = render(request, template, context, status=status)
+    response["Cache-Control"] = "no-store"
+    response["X-Robots-Tag"] = "noindex"
+    return response
+
+
+def error_400(request, exception=None):
+    return _error_page(request, 400, "errors/400.html")
+
+
+def error_403(request, exception=None):
+    return _error_page(request, 403, "errors/403.html")
+
+
+def error_404(request, exception=None):
+    return _error_page(request, 404, "errors/404.html")
+
+
+def error_500(request):
+    return _error_page(request, 500, "errors/500.html")

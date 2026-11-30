@@ -389,6 +389,17 @@ TRUST_PROXY_HEADERS = os.environ.get("TRUST_PROXY_HEADERS", "False").lower() in 
 THROTTLE_UPLOAD_LIMIT = int(os.environ.get("THROTTLE_UPLOAD_LIMIT", str(12 * _throttle_scale)))
 THROTTLE_UPLOAD_WINDOW = int(os.environ.get("THROTTLE_UPLOAD_WINDOW", "3600"))
 
+# A blocked caller is told to wait a little, then twice as long, and so on --
+# never a permanent lockout, and never a retry that succeeds instantly.
+THROTTLE_BACKOFF_BASE = int(os.environ.get("THROTTLE_BACKOFF_BASE", "5"))
+THROTTLE_BACKOFF_MAX = int(os.environ.get("THROTTLE_BACKOFF_MAX", "900"))
+
+# Upload ceilings. Lower them on a small VPS; every check reads these values, so
+# the form error and the server-side cap can never disagree.
+MAX_UPLOAD_PDF_MB = int(os.environ.get("MAX_UPLOAD_PDF_MB", "25"))
+MAX_LIBRARY_PDF_MB = int(os.environ.get("MAX_LIBRARY_PDF_MB", "50"))
+MAX_UPLOAD_IMAGE_MB = int(os.environ.get("MAX_UPLOAD_IMAGE_MB", "8"))
+
 # Django's own admin has no second factor, so it is off by default in
 # production; the founder console (TOTP step-up) is the privileged interface.
 # Set ENABLE_DJANGO_ADMIN=True when you really need it, and put it behind an
@@ -418,6 +429,39 @@ if not DEBUG:
     ).lower() in ("true", "1", "yes")
     SECURE_REDIRECT_EXEMPT = [r"^healthz/?$"]
 
+
+# ------------------------------------------------------------------------------
+# LOGGING
+# ------------------------------------------------------------------------------
+# Everything goes to stdout/stderr, which systemd (or the platform) already
+# captures. Two deliberate choices:
+#   * django.db.backends is quiet: when DEBUG=True Django prints every SQL
+#     statement *with its parameters*, which would write emails, answer keys and
+#     password-reset tokens into the log.
+#   * request errors are logged by message only; the traceback stays in the
+#     server log, never in the response.
+LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "standard": {"format": "%(asctime)s %(levelname)s %(name)s %(message)s"},
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "standard",
+            "stream": "ext://sys.stderr",
+        },
+    },
+    "root": {"handlers": ["console"], "level": LOG_LEVEL},
+    "loggers": {
+        "django.request": {"handlers": ["console"], "level": "ERROR", "propagate": False},
+        "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
+        "django.db.backends": {"handlers": [], "level": "WARNING", "propagate": False},
+        "django.utils.autospec": {"handlers": [], "level": "WARNING", "propagate": False},
+    },
+}
 
 # Optional cloud PDF extraction. Each mode is separately disabled by default.
 PDF_CLOUD_ENABLED = os.environ.get("PDF_CLOUD_ENABLED", "False").lower() in ("true", "1", "yes")

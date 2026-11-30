@@ -254,6 +254,22 @@ class Command(BaseCommand):
             "THROTTLE_LOGIN_LIMIT / THROTTLE_REGISTER_LIMIT are 0 -- brute-force protection "
             "is off; set them back to a positive number",
         )
+        base = int(getattr(settings, "THROTTLE_BACKOFF_BASE", 5) or 5)
+        cap = int(getattr(settings, "THROTTLE_BACKOFF_MAX", 900) or 900)
+        check(
+            base >= 1 and cap >= base,
+            "A blocked caller waits, then waits longer (exponential backoff)",
+            f"THROTTLE_BACKOFF_BASE ({base}) / THROTTLE_BACKOFF_MAX ({cap}) are not a "
+            "growing wait -- set base >= 1 and max >= base",
+        )
+        caps = [getattr(settings, name, 0) for name in
+                ("MAX_UPLOAD_PDF_MB", "MAX_LIBRARY_PDF_MB", "MAX_UPLOAD_IMAGE_MB")]
+        check(
+            all(isinstance(value, int) and value > 0 for value in caps),
+            "Upload ceilings are positive numbers of megabytes",
+            "MAX_UPLOAD_PDF_MB / MAX_LIBRARY_PDF_MB / MAX_UPLOAD_IMAGE_MB must be "
+            "positive integers -- a 0 would reject every upload",
+        )
         hashers = list(getattr(settings, "PASSWORD_HASHERS", []))
         check(
             bool(hashers) and hashers[0].endswith("Argon2PasswordHasher"),
