@@ -248,3 +248,39 @@ every security control that was added is covered by a test. The remaining items 
 operational (cache, proxy headers, backups, certificate) plus three deliberate,
 documented gaps: no malware scan, CSP still permits inline script, and throttling
 accuracy depends on a shared cache.
+
+---
+
+# Part B — the 14-point attacker review
+
+Assumption: the attacker controls the whole browser (can edit fields, URLs, JS,
+cookies) and only the server's checks matter.
+
+| # | Issue | Status | Severity | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Admin routes without a server-side role check | **PASS** | — | `config/urls.py:15` mounts `/admin/` only when `ENABLE_DJANGO_ADMIN` (default off in production); Django then requires `is_staff`. Founder console: every view carries `FounderRequiredMixin` (`apps/core/founder_urls.py`), which needs `FounderAccess` + a fresh TOTP step-up. No admin JSON API exists. |
+| 2 | IDOR on orders/profile | **PASS** | — | Objects are fetched already scoped: `library/views.py:70,97,156`, `practice_views.py:309,400,525,559`, `views_candidate.py:468,653` (404/403 on a foreign id). Checkout views filter by `user=request.user`. |
+| 3 | Secrets in the client | **PASS** | — | Every secret is read from `os.environ` in `config/settings.py`; nothing is rendered into a template. The only payment value in HTML is the public Razorpay `key_id`. No build step, so no bundle can inline them. |
+| 4 | Client-supplied price trusted | **PASS** | — | The server always charges `series.price_paise` from the database (`pack_views.py:138`); `expected_price_paise` is only compared for a mismatch (`:115`) and can never raise or lower the amount. |
+| 5 | Quantity tampering | **PASS** | — | Quantity is not a request field: the order is created with `units=1` (`pack_views.py:138`). Amounts are `PositiveIntegerField` + `CheckConstraint`s (`payments/models.py:43`). |
+| 6 | Fake payment / self-marked "paid" | **PASS** | — | Activation only after `verify_payment_signature` (`pack_gateway.py:106-113`) plus a provider API fetch, or a webhook whose HMAC is verified (`payments/views.py:168-180`). The browser cannot set a status field anywhere. |
+| 7 | Coupon abuse | **N/A** | — | No coupon/promo/discount feature exists (`grep coupon|promo|discount` → none). Nothing to race. Long-term access is granted by `has_series_access`, never by a sandbox credit. |
+| 8 | Mass assignment (role/is_staff/credits) | **PASS** | — | Registration forces `role` into `{STUDENT, TEACHER}` and pins `is_staff=False`, `is_superuser=False` (`accounts/forms.py:288-312`). Profile form lists 8 fields and none of them is `role`, `is_staff`, `is_superuser` or credits (`accounts/forms.py:365-375`). |
+| 9 | OTP / login brute force | **PASS** | — | Login limited per identity and per IP with growing `Retry-After` (`accounts/views.py:106-131`, `core/throttle.py`). Code: 6 digits, 15-minute life (`verification.py:77`), 5 attempts then locked (`:109-115`), resend throttled. |
+| 10 | Prompt injection | **N/A** | — | There is no conversational agent and no tool/function calling anywhere. The AI paths are single-shot transformations with fixed prompts (answer suggestion, OCR comparison) against a local model or an explicitly configured Gemini key; the model cannot call a function, read another user's data or change a record. |
+| 11 | XSS | **PASS** | — | Autoescape is on everywhere; the single `\|safe` (`templates/founder/activity.html:7`) goes through `safe_audit_detail`, which returns a fixed string or a whitelisted pattern match (`templatetags/founder_display.py:78-87`). Every `innerHTML` write uses a constant or a class name (`static/js/*`, `exam_session.html:1015`). No `document.write`, no `eval`. |
+| 12 | Upload type/size/content, storage, execution | **FAIL → fixed at the edge** | **Medium** | Type + size + magic bytes + real parse: `forms.py:130-160`, `practice_forms.py:44-62`, `founder_views.py:29`. Student-private files live outside the web root (`private_storage.py`) and are served with `no-store`. **Gap:** the original uploaded paper (`pdf_file`, `upload_to="question_papers/%Y/%m/"`) sat under the public media alias, so a guessed URL returned the founder's source PDF without a login. No template ever links it. **Fix:** nginx now returns 404 for `/media/question_papers/` and for dotfiles/backups/db/maps, with `nosniff` on media (`deploy/nginx/parikshara.conf:24-57`). Follow-up: move the field to `PrivatePracticeStorage` (needs a data migration). |
+| 13 | Exposed files (.env, .git, backups, maps, debug) | **PASS → hardened** | Low | Only `/static/` and `/media/` are aliased; the repo root is never a docroot. Vendor `.map` files were deleted in the earlier audit. Added: dotfile and `*.bak/*.sqlite3/*.map/*.env/*.log` blanket 404s, `autoindex off`. `/healthz/` returns only `{"status": …}`. `DEBUG` must be `False` in production or `deployment_check` fails the deploy. |
+| 14 | SQL/NoSQL injection, RLS | **PASS / N/A** | — | ORM only; the two raw calls are constant (`core/views.py:247` `SELECT 1`, `smoke_test.py:48`). No NoSQL store. Row-level security is N/A for a single-tenant install whose every query is already user-scoped at fetch time (see #2). |
+
+## The three to ship first
+
+1. **#12 — keep the source question papers off the public web.** Fixed at nginx
+   today; the durable fix is moving `QuestionPaperUpload.pdf_file` onto
+   `PrivatePracticeStorage` with a migration and an authorised view.
+2. **#9 — shared cache for the throttles.** The limit only holds with Redis or the
+   database cache; with several workers and `LocMemCache` each process counts
+   separately. `deployment_check` warns, but it is an infrastructure step.
+3. **#1 — keep `ENABLE_DJANGO_ADMIN=False` and `DEBUG=False`.** Both are enforced
+   by the go-live check, and both are the difference between a hardened install
+   and an open one.
