@@ -64,3 +64,24 @@ marketing copy can never promise more than the code grants.
 - `templates/exams/classroom/result.html` — the upsell card.
 - `templates/exams/series.html` — dashboard unlock card copy.
 - `apps/exams/test_series_public.py` — 12 tests for listing, hiding and leak-safety.
+
+## Where to look (local `runserver`)
+
+| What | URL | Login? |
+| --- | --- | --- |
+| Public catalogue | `/test-series/` | no |
+| One public series page | `/test-series/<series id>/` | no |
+| Landing page (new hero + pricing links) | `/` | no |
+| Student series list | `/exams/series/` (sidebar: "JEE/NEET Test Series") | student |
+| Result after the free test (upsell card) | `/exams/result/<attempt uuid>/` | that student |
+| Page-wise NCERT library | `/library/` (sidebar: "NCERT Pages") | student |
+| Founder series authoring | `/founder/series/` | founder |
+| Founder library upload | `/founder/library/` | founder |
+
+The series id is the number in the founder URL: `/founder/series/3/` is
+`/test-series/3/` in public.
+
+An empty `/test-series/` means no series is *ready*: it needs `is_active`, at
+least one published slot whose keys are confirmed, and (to be on sale) a price.
+The founder series page lists the exact blockers under "Why students cannot buy
+this series yet".
