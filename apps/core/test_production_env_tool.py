@@ -98,3 +98,30 @@ class FillTests(SimpleTestCase):
         values = {"ALLOWED_HOSTS": "yourdomain.com"}
         self.assertEqual(self.tool.placeholder_keys(values), ["ALLOWED_HOSTS"])
         self.assertEqual(self.tool.placeholder_keys({"ALLOWED_HOSTS": "a.example"}), [])
+
+
+class EnvFileModuleTests(SimpleTestCase):
+    """The shared parser is used by the command too, so pin its behaviour here."""
+
+    def test_merged_environ_lays_the_file_on_top(self):
+        import tempfile
+        from pathlib import Path as _Path
+
+        from apps.core.env_file import merged_environ
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = _Path(folder) / ".env.production"
+            path.write_text("DEBUG=False\nEMAIL_HOST_PASSWORD=\n", encoding="utf-8")
+            env = merged_environ(path, settings_module="config.settings")
+        self.assertEqual(env["DEBUG"], "False")
+        self.assertEqual(env["EMAIL_HOST_PASSWORD"], "")
+        self.assertEqual(env["DJANGO_SETTINGS_MODULE"], "config.settings")
+
+
+class EnvFileOptionTests(SimpleTestCase):
+    def test_a_missing_env_file_exits_with_code_two(self):
+        from django.core.management import call_command
+
+        with self.assertRaises(SystemExit) as caught:
+            call_command("deployment_check", "--env-file", "no-such-file.env")
+        self.assertEqual(caught.exception.code, 2)

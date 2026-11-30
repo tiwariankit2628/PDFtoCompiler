@@ -28,32 +28,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from apps.core.env_file import parse_env  # noqa: E402  (stdlib-only module)
 DEFAULT_ENV_FILE = ".env.production"
 LINE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$")
 
 # Lines the template cannot guess, written by --fill.
 PLACEHOLDER_DOMAIN = "yourdomain.com"
 SMTP_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
-
-
-def parse_env(path):
-    """KEY=VALUE lines only; quotes and trailing comments are tolerated."""
-    values = {}
-    for raw in path.read_text(encoding="utf-8-sig").splitlines():
-        if not raw.strip() or raw.lstrip().startswith("#"):
-            continue
-        match = LINE.match(raw)
-        if not match:
-            continue
-        key, value = match.group(1), match.group(2).strip()
-        if value[:1] in ('"', "'") and value[-1:] == value[:1] and len(value) > 1:
-            value = value[1:-1]
-        else:
-            # .env.example documents values inline ("7200     # MinerU is slow").
-            # python-dotenv stops at " #" for unquoted values, so do the same.
-            value = re.split(r"\s+#", value, maxsplit=1)[0].strip()
-        values[key] = value
-    return values
 
 
 def write_values(path, updates):

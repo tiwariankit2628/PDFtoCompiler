@@ -125,8 +125,16 @@ and then fails on `DEBUG`, `SECRET_KEY`, `CSRF_TRUSTED_ORIGINS`,
 `PUBLIC_BASE_URL`, the SMTP lines and the two cookie lines. Nothing is broken
 and no data is touched — those lines only turn OK with production values.
 
-To see the real verdict **without touching your working `.env`**, use the helper
-(it creates the file, then checks it in a child process, printing no values):
+To see the real verdict **without touching your working `.env`**, point the same
+command at the production file — it re-runs itself with those values and prints
+nothing secret:
+
+```powershell
+.\venv\Scripts\python.exe manage.py deployment_check --env-file .env.production
+```
+
+If the file does not exist yet, the helper creates and fills it (it prints no
+values):
 
 ```powershell
 .\venv\Scripts\python.exe tools\check_production_env.py --init   # once

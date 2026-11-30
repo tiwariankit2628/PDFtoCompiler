@@ -14,6 +14,9 @@ cookie / origin lines fail. Those are unanswered go-live requirements, not a
 crash — point the same command at the production ``.env`` to see them turn OK.
 """
 import os
+import subprocess
+import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -22,10 +25,27 @@ from django.core.management.base import BaseCommand
 INSECURE_KEY_PREFIX = "django-insecure"
 
 
+CHILD_MARKER = "DEPLOYMENT_CHECK_CHILD"
+
+
 class Command(BaseCommand):
     help = "Check the settings a live deployment needs (read-only, no secrets printed)."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--env-file", dest="env_file", metavar="PATH",
+            help="check that env file instead of the running settings "
+                 "(e.g. --env-file .env.production); nothing is written",
+        )
+
     def handle(self, *args, **options):
+        env_file = options.get("env_file")
+        if env_file and not os.environ.get(CHILD_MARKER):
+            # Settings are already loaded at import time, so re-run this command
+            # in a child process with the file's values -- the only honest way to
+            # report on a different environment.
+            self._recheck_with_env_file(env_file)
+            return
         problems = []
         warnings = []
         ok = []
@@ -43,12 +63,19 @@ class Command(BaseCommand):
 
         # ---- a development checkout is allowed to fail: say so up front ----
         if settings.DEBUG:
-            self.stdout.write(self.style.WARNING(
-                "Development profile detected (DEBUG=True).\n"
-                "  This is the local .env, not the production one: the DEBUG, SECRET_KEY,\n"
-                "  cookie and PUBLIC_BASE_URL lines below will fail until the command runs\n"
-                "  with the production environment (docs/deployment.md, Step 4).\n"
-                "  Nothing is broken and no data is touched."))
+            lines = [
+                "Development profile detected (DEBUG=True).",
+                "  This is the local .env, not the production one: the DEBUG, SECRET_KEY,",
+                "  cookie and PUBLIC_BASE_URL lines below will fail until the command runs",
+                "  with the production environment (docs/deployment.md, Step 4).",
+                "  Nothing is broken and no data is touched.",
+            ]
+            production = Path(settings.BASE_DIR) / ".env.production"
+            if production.is_file():
+                lines.append("")
+                lines.append(f"  {production.name} exists. To judge the real site instead:")
+                lines.append(f"    python manage.py deployment_check --env-file {production.name}")
+            self.stdout.write(self.style.WARNING("\n".join(lines)))
             self.stdout.write("")
 
         check(not settings.DEBUG,
@@ -291,3 +318,28 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS(
             "No blocking item found. Still confirm by hand: HTTPS certificate, a real "
             "verification email to an outside inbox, one full attempt, and a database backup."))
+
+    # ------------------------------------------------------------------ helpers
+    def _recheck_with_env_file(self, env_file):
+        from apps.core.env_file import merged_environ
+
+        path = Path(env_file)
+        if not path.is_absolute():
+            path = Path(settings.BASE_DIR) / path
+        if not path.is_file():
+            self.stderr.write(self.style.ERROR(f"{path} not found"))
+            raise SystemExit(2)
+
+        env = merged_environ(path, os.environ.get("DJANGO_SETTINGS_MODULE", "config.settings"))
+        env[CHILD_MARKER] = "1"
+        self.stdout.write(
+            f"Checking {path.name} instead of the running settings "
+            "(values are not printed).")
+        self.stdout.write("")
+        sys.stdout.flush()
+        result = subprocess.run(
+            [sys.executable, str(Path(settings.BASE_DIR) / "manage.py"),
+             "deployment_check", "--env-file", str(path)],
+            cwd=str(settings.BASE_DIR), env=env,
+        )
+        raise SystemExit(result.returncode)

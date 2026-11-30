@@ -153,7 +153,13 @@ SMTP is unset) the mail lines fail. Each FAIL now names the variable to set —
 the healthy wording is only printed on the OK line. To judge the real site,
 run the same command with the production environment loaded:
 
-Easiest, one command (no values printed, `.env` untouched):
+One command, no helper needed (re-runs the check with that file, prints no values):
+
+```powershell
+.\venv\Scripts\python.exe manage.py deployment_check --env-file .env.production
+```
+
+If `.env.production` does not exist yet, the helper creates and fills it:
 
 ```powershell
 .\venv\Scripts\python.exe tools\check_production_env.py --init   # once
