@@ -203,6 +203,11 @@ class SeriesDetailView(StudentRequiredMixin, View):
                          "is_open": bool(slot.exam_id and slot.exam.status == Exam.ExamStatus.PUBLISHED),
                          "unlocked": slot_is_free(slot) or owned, "attempt": attempts.get(slot.exam_id)})
         from apps.payments.gateway import gateway_ready
+        from apps.library.models import LibraryChapter
+        library_pages = (LibraryChapter.objects
+                         .filter(track=series.track, is_active=True)
+                         .aggregate(total=Count("pages"))["total"] or 0)
         return render(request, "exams/series.html", {"series": series, "rows": rows, "owned": owned,
                       "complimentary": has_complimentary_access(request.user, series),
+                      "library_pages": library_pages,
                       "on_sale": series_on_sale(series), "gateway_ready": gateway_ready()})

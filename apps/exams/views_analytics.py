@@ -95,6 +95,29 @@ class StudentResultDetailView(ActiveUserRequiredMixin, PrivateResultRedirectMixi
             return ["exams/classroom/result.html"]
         return super().get_template_names()
 
+    @staticmethod
+    def _series_upsell(attempt, is_series, user):
+        """The moment after a free test is the honest moment to offer the rest.
+
+        Shown only to the candidate on their own attempt, only when the series
+        has a real price and they do not already own it. Nothing here grants
+        access; checkout still runs through the verified payment path.
+        """
+        if not is_series or not user.is_student or attempt.student_id != user.pk:
+            return None
+        slot = attempt.exam.series_slot
+        series = slot.series
+        if not series.price_paise:
+            return None
+        from apps.payments.packs import has_complimentary_access, has_series_access
+        if has_series_access(user, series) or has_complimentary_access(user, series):
+            return None
+        remaining = (series.slots.filter(exam__isnull=False)
+                     .exclude(pk=slot.pk).count())
+        if not remaining:
+            return None
+        return {"series": series, "remaining": remaining}
+
     def get_object(self, queryset=None):
         attempt = super().get_object(queryset)
         user = self.request.user
@@ -140,6 +163,7 @@ class StudentResultDetailView(ActiveUserRequiredMixin, PrivateResultRedirectMixi
                 context["security_logs"] = attempt.security_logs.all()[:200]
                 context["security_tab_switches"] = attempt.tab_switch_warnings
                 context["security_locked"] = attempt.is_security_locked
+            context["series_upsell"] = self._series_upsell(attempt, is_series, user)
             return context
 
         if can_view_scores and attempt.has_ungraded_keys:

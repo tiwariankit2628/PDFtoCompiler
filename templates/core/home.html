@@ -13,6 +13,7 @@
                 <p>From a paper on your desk to a test on your screen. Make space for the kind of practice that moves you forward.</p>
                 <div class="hero-actions">
                     {% if user.is_authenticated %}<a href="{% url 'core:dashboard_router' %}" class="button-primary">Open your workspace <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>{% else %}<a href="{% url 'accounts:register' %}?role=STUDENT" class="button-primary">Start practising <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>{% endif %}
+                    <a href="{% url 'public_series' %}" class="button-text"><span class="play-icon"><i class="bi bi-layers-fill" aria-hidden="true"></i></span> See the live test series</a>
                     <a href="#how-it-works" class="button-text"><span class="play-icon"><i class="bi bi-play-fill" aria-hidden="true"></i></span> See how it works</a>
                 </div>
                 <div class="hero-footnote"><span><i class="bi bi-check2-circle" aria-hidden="true"></i> Your paper, your practice</span><span><i class="bi bi-check2-circle" aria-hidden="true"></i> Made for students &amp; teachers</span></div>

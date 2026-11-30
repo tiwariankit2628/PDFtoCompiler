@@ -4,6 +4,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from apps.core import views as core_views
+from apps.exams import series_public
 
 admin.site.site_header = f"{getattr(settings, 'PLATFORM_NAME', 'PARIKSHARA')} Administration"
 admin.site.site_title = f"{getattr(settings, 'PLATFORM_NAME', 'PARIKSHARA')} Portal"
@@ -13,6 +14,10 @@ urlpatterns = [
     path("healthz/", core_views.HealthCheckView.as_view(), name="healthz"),
     path("admin/", admin.site.urls),
     path("founder/", include("apps.core.founder_urls", namespace="founder")),
+    # Public, login-free series pages for sharing and search engines.
+    path("test-series/", series_public.PublicSeriesCatalogView.as_view(), name="public_series"),
+    path("test-series/<int:pk>/", series_public.PublicSeriesDetailView.as_view(),
+         name="public_series_detail"),
     path("", include("apps.core.urls", namespace="core")),
     path("auth/", include("apps.accounts.urls", namespace="accounts")),
     path("exams/", include("apps.exams.urls", namespace="exams")),

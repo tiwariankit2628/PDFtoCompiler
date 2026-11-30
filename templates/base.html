@@ -45,6 +45,7 @@
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#showcase">The experience</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-student">For students</a></li>
                     <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-teacher">For teachers</a></li>
+                    <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'public_series' or request.resolver_match.url_name == 'public_series_detail' %} is-current{% endif %}" href="{% url 'public_series' %}">Test series</a></li>
                     <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'plans' %} is-current{% endif %}" href="{% url 'core:home' %}#pricing">Pricing</a></li>
                     <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'contact' %} is-current{% endif %}" href="{% url 'core:contact' %}">Contact</a></li>
                 </ul>
@@ -105,7 +106,7 @@
                 <div class="col-6 col-lg-2">
                     <h2 class="footer-heading">Product</h2>
                     <ul class="list-unstyled">
-                        <li><a href="{% url 'core:home' %}#showcase">Test series</a></li>
+                        <li><a href="{% url 'public_series' %}">Test series</a></li>
                         <li><a href="{% url 'core:home' %}#role-student">PDF practice</a></li>
                         <li><a href="{% url 'core:home' %}#role-teacher">Classroom tests</a></li>
                         <li><a href="{% url 'core:home' %}#pricing">Pricing</a></li>
