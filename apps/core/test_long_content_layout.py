@@ -12,7 +12,8 @@ from django.utils.html import escape
 from django.urls import reverse
 
 from apps.accounts.models import User
-from apps.exams.models import Category, Exam, ExamAttempt
+from apps.exams.models import Category, Exam, ExamAttempt, ExamQuestion
+from apps.questions.models import AnswerStatus, Question
 
 LONG_TITLE = ("The Living World & Biological Classification (Taxonomy, Binomial "
               "Nomenclature and the Five Kingdom System) — Revision Paper 2027")
@@ -119,3 +120,45 @@ class PageMarkupTests(TestCase):
         self.client.logout()
         for url in (reverse("core:home"), reverse("public_series")):
             self.assert_balanced(url)
+
+
+@override_settings(PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class ExamChecklistLayoutTests(TestCase):
+    """The checklist on the instructions page must wrap long subjects/sections."""
+
+    LONG_SUBJECT = ("Biology (Botany & Zoology) — Complete 24-Slot NCERT Chapterwise "
+                    "Series (NMC 2027 Syllabus)")
+
+    def setUp(self):
+        self.category = Category.objects.create(name="Checklist fixtures", slug="checklist-fixtures")
+        self.teacher = User.objects.create_user("check-teacher", email="ct@example.test",
+                                                role="TEACHER")
+        self.student = User.objects.create_user("check-student", email="cs@example.test",
+                                                role="STUDENT", exam_track="neet")
+        self.exam = Exam.objects.create(
+            slug="checklist-exam", title="Checklist exam", category=self.category,
+            creator=self.teacher, status=Exam.ExamStatus.PUBLISHED,
+            subject=self.LONG_SUBJECT, target_exam="NEET", target_type="neet",
+            duration_minutes=180, total_marks=Decimal("4.00"),
+            passing_percentage=Decimal("40.00"), description="Checklist fixture")
+        question = Question.objects.create(
+            category=self.category, target_type="neet", subject="Biology",
+            question_text="A short stem", question_type=Question.QuestionType.MCQ_SINGLE,
+            answer_status=AnswerStatus.MANUALLY_VERIFIED, creator=self.teacher,
+            is_classroom_snapshot=True)
+        ExamQuestion.objects.create(exam=self.exam, question=question, order=1,
+                                    section=self.LONG_SUBJECT,
+                                    positive_marks=Decimal("4.00"),
+                                    negative_marks=Decimal("1.00"))
+
+    def test_long_subject_and_section_wrap_inside_the_checklist(self):
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("exams:exam_instructions", args=[self.exam.slug]))
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertIn(escape(self.LONG_SUBJECT), body)
+        self.assertIn("kv-row", body)
+        self.assertIn("kv-row__value", body)
+        self.assertIn("badge-wrap", body)
+        self.assertNotIn("text-truncate", body)
+        self.assertEqual(unbalanced_tags(body), [])

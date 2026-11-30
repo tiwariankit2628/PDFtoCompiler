@@ -437,3 +437,36 @@ img, svg, video, canvas { max-width: 100%; }
   .list-row__action > .btn,
   .list-row__action > .badge { width: 100%; text-align: center; }
 }
+
+/* ---------------------------------------------------------------------------
+   Label / value rows (exam checklist, question details)
+   A long subject or section name wraps inside its value column instead of
+   stretching the card past the screen.
+--------------------------------------------------------------------------- */
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .75rem;
+  width: 100%;
+}
+.kv-row__label { flex: 0 0 auto; }
+.kv-row__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.badge-wrap {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 575.98px) {
+  /* Stacking keeps both halves readable on a phone. */
+  .kv-row { flex-direction: column; gap: .15rem; }
+  .kv-row__value { text-align: left; }
+}

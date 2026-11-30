@@ -105,55 +105,77 @@
             </div>
             <div class="card-body p-0">
                 <ul class="list-group list-group-flush small">
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Item ID:</span>
-                        <strong>#{{ question.pk }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Item ID:</span>
+                            <span class="kv-row__value"><strong>#{{ question.pk }}</strong></span>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Category:</span>
-                        <strong>{{ question.category.name }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Category:</span>
+                            <span class="kv-row__value"><strong>{{ question.category.name }}</strong></span>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Subject:</span>
-                        <strong>{{ question.subject }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Subject:</span>
+                            <span class="kv-row__value"><strong>{{ question.subject }}</strong></span>
+                        </div>
                     </li>
                     {% if question.topic %}
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Topic:</span>
-                        <strong>{{ question.topic }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Topic:</span>
+                            <span class="kv-row__value"><strong>{{ question.topic }}</strong></span>
+                        </div>
                     </li>
                     {% endif %}
                     {% if question.chapter %}
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Chapter:</span>
-                        <strong>{{ question.chapter }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Chapter:</span>
+                            <span class="kv-row__value"><strong>{{ question.chapter }}</strong></span>
+                        </div>
                     </li>
                     {% endif %}
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Difficulty:</span>
-                        <span class="badge {% if question.difficulty == 'easy' %}bg-success{% elif question.difficulty == 'medium' %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ question.get_difficulty_display }}</span>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Difficulty:</span>
+                            <span class="kv-row__value"><span class="badge {% if question.difficulty == 'easy' %}bg-success{% elif question.difficulty == 'medium' %}bg-warning text-dark{% else %}bg-danger{% endif %}">{{ question.get_difficulty_display }}</span></span>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Language:</span>
-                        <strong>{{ question.get_language_display }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Language:</span>
+                            <span class="kv-row__value"><strong>{{ question.get_language_display }}</strong></span>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Author / Creator:</span>
-                        <strong>{{ question.creator.username|default:"System Imported" }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Author / Creator:</span>
+                            <span class="kv-row__value"><strong>{{ question.creator.username|default:"System Imported" }}</strong></span>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Added On:</span>
-                        <strong>{{ question.created_at|date:"M d, Y" }}</strong>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Added On:</span>
+                            <span class="kv-row__value"><strong>{{ question.created_at|date:"M d, Y" }}</strong></span>
+                        </div>
                     </li>
                     {% if question.source_paper %}
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Source PDF:</span>
-                        <a href="{% url 'questions:paper_review' question.source_paper.pk %}" class="text-truncate" style="max-width: 160px;">{{ question.source_paper.title }}</a>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Source PDF:</span>
+                            <span class="kv-row__value"><a href="{% url 'questions:paper_review' question.source_paper.pk %}">{{ question.source_paper.title }}</a></span>
+                        </div>
                     </li>
                     {% endif %}
-                    <li class="list-group-item d-flex justify-content-between">
-                        <span class="text-muted">Assigned Exams:</span>
-                        <span class="badge bg-secondary">{{ question.assigned_exams.count }} Exams</span>
+                    <li class="list-group-item">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Assigned Exams:</span>
+                            <span class="kv-row__value"><span class="badge bg-secondary">{{ question.assigned_exams.count }} Exams</span></span>
+                        </div>
                     </li>
                 </ul>
             </div>

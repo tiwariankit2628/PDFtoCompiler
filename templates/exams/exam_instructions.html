@@ -177,25 +177,37 @@
                 <h5 class="fw-bold text-dark mb-3">Examination Checklist</h5>
 
                 <ul class="list-group list-group-flush mb-4 small">
-                    <li class="list-group-item d-flex justify-content-between px-0">
-                        <span class="text-muted">Target Exam:</span>
-                        <strong class="text-dark">{{ exam.target_exam|default:"General Practice" }}</strong>
+                    <li class="list-group-item px-0">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Target Exam:</span>
+                            <strong class="kv-row__value text-dark">{{ exam.target_exam|default:"General Practice" }}</strong>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between px-0">
-                        <span class="text-muted">Subject:</span>
-                        <strong class="text-dark">{{ exam.subject|default:"Comprehensive" }}</strong>
+                    <li class="list-group-item px-0">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Subject:</span>
+                            <strong class="kv-row__value text-dark">{{ exam.subject|default:"Comprehensive" }}</strong>
+                        </div>
                     </li>
-                    <li class="list-group-item d-flex justify-content-between px-0">
-                        <span class="text-muted">Sections:</span>
-                        <span class="badge bg-light text-dark border">{{ sections|join:", " }}</span>
+                    <li class="list-group-item px-0">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Sections:</span>
+                            <div class="kv-row__value d-flex flex-wrap gap-1 justify-content-end">
+                                {% for section in sections %}<span class="badge bg-light text-dark border badge-wrap">{{ section }}</span>{% empty %}<span class="text-muted">—</span>{% endfor %}
+                            </div>
+                        </div>
                     </li>
-                    {% if not exam.is_private_practice %}<li class="list-group-item d-flex justify-content-between px-0">
-                        <span class="text-muted">Passing Score:</span>
-                        <strong class="text-success">{{ exam.passing_percentage }}%</strong>
+                    {% if not exam.is_private_practice %}<li class="list-group-item px-0">
+                        <div class="kv-row">
+                            <span class="kv-row__label text-muted">Passing Score:</span>
+                            <strong class="kv-row__value text-success">{{ exam.passing_percentage }}%</strong>
+                        </div>
                     </li>{% endif %}
-                    <li class="list-group-item d-flex justify-content-between px-0">
-                        <span class="text-muted">Attempt Limit:</span>
-                        <strong>{% if series_exam %}{{ completed_count }}/1 used{% elif exam.is_private_practice %}{% if private_attempt_limit != None %}{{ completed_count }}/{{ private_attempt_limit }} used{% else %}Unlimited{% endif %}{% elif exam.max_attempts %}{{ completed_count }}/{{ exam.max_attempts }} Used{% else %}Unlimited{% endif %}</strong>
+                    <li class="list-group-item px-0">
+                        <div class="kv-row">
+                        <span class="kv-row__label text-muted">Attempt Limit:</span>
+                        <strong class="kv-row__value">{% if series_exam %}{{ completed_count }}/1 used{% elif exam.is_private_practice %}{% if private_attempt_limit != None %}{{ completed_count }}/{{ private_attempt_limit }} used{% else %}Unlimited{% endif %}{% elif exam.max_attempts %}{{ completed_count }}/{{ exam.max_attempts }} Used{% else %}Unlimited{% endif %}</strong>
+                        </div>
                     </li>
                 </ul>
 

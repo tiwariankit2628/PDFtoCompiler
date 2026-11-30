@@ -30,9 +30,14 @@ button out of its card or widen the page on a phone.
    words (`overflow-wrap: anywhere`).
 4. **Never give a flex child a fixed pixel width that exceeds a phone screen**
    (except form controls with `max-width`).
-5. **Tables go inside `.table-responsive`** (or `.table-scroll` / `.wide-table`
+5. **Use `.kv-row` for "label: value" panels** (exam checklist, question
+   properties). The value column wraps, and under 576px the label sits above
+   the value. Long section names use `.badge-wrap` so a badge can span lines
+   instead of running out of the card.
+
+6. **Tables go inside `.table-responsive`** (or `.table-scroll` / `.wide-table`
    in the founder area) so they scroll inside the card.
-6. Headers that pair a long title with buttons/badges get `flex-wrap`.
+7. Headers that pair a long title with buttons/badges get `flex-wrap`.
 
 ## Guarded by tests
 
