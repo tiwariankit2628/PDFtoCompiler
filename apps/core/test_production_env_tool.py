@@ -42,3 +42,59 @@ class EnvFileParsingTests(SimpleTestCase):
     def test_comment_lines_and_blank_lines_are_skipped(self):
         values = self.parse("# DEBUG=True\n\nDEBUG=False\n")
         self.assertEqual(values, {"DEBUG": "False"})
+
+
+class FillTests(SimpleTestCase):
+    """--fill must write real values over the template, without duplicating keys."""
+
+    def setUp(self):
+        import tempfile
+        self._tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self._tmp.name) / ".env.production"
+        self.path.write_text(
+            "DEBUG=True\n"
+            "SECRET_KEY=django-insecure-dev\n"
+            "ALLOWED_HOSTS=localhost\n"
+            'DEFAULT_FROM_EMAIL="PARIKSHARA <x@gmail.com>"\n',
+            encoding="utf-8",
+        )
+        self.tool = load_tool()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_fill_writes_smtp_and_the_https_origin(self):
+        updates, has_password = self.tool.fill_values(
+            self.tool.parse_env(self.path),
+            domain="https://parikshara.example/",
+            email="support@parikshara.example",
+            app_password="abcd-efgh-ijkl-mnop",
+        )
+        self.tool.write_values(self.path, updates)
+        values = self.tool.parse_env(self.path)
+        self.assertTrue(has_password)
+        self.assertEqual(values["DEBUG"], "False")
+        self.assertEqual(values["ALLOWED_HOSTS"], "parikshara.example")
+        self.assertEqual(values["CSRF_TRUSTED_ORIGINS"], "https://parikshara.example")
+        self.assertEqual(values["PUBLIC_BASE_URL"], "https://parikshara.example")
+        self.assertEqual(values["EMAIL_BACKEND"], self.tool.SMTP_BACKEND)
+        self.assertEqual(values["DEFAULT_FROM_EMAIL"], "PARIKSHARA <support@parikshara.example>")
+
+    def test_an_existing_key_is_replaced_not_appended_twice(self):
+        updates, _ = self.tool.fill_values(
+            self.tool.parse_env(self.path), domain="a.example",
+            email="a@b.example", app_password="x",
+        )
+        self.tool.write_values(self.path, updates)
+        body = self.path.read_text(encoding="utf-8")
+        self.assertEqual(body.count("ALLOWED_HOSTS="), 1)
+        self.assertEqual(body.count("DEFAULT_FROM_EMAIL="), 1)
+
+    def test_a_port_is_kept_and_a_path_is_dropped(self):
+        self.assertEqual(self.tool.clean_domain("http://a.example:8000/x"), "a.example:8000")
+        self.assertEqual(self.tool.clean_domain("a.example"), "a.example")
+
+    def test_the_template_domain_is_reported_as_stale(self):
+        values = {"ALLOWED_HOSTS": "yourdomain.com"}
+        self.assertEqual(self.tool.placeholder_keys(values), ["ALLOWED_HOSTS"])
+        self.assertEqual(self.tool.placeholder_keys({"ALLOWED_HOSTS": "a.example"}), [])

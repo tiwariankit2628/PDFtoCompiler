@@ -156,7 +156,8 @@ run the same command with the production environment loaded:
 Easiest, one command (no values printed, `.env` untouched):
 
 ```powershell
-.\venv\Scripts\python.exe tools\check_production_env.py --init   # once, then edit the 6 lines
+.\venv\Scripts\python.exe tools\check_production_env.py --init   # once
+.\venv\Scripts\python.exe tools\check_production_env.py --fill   # domain + Gmail + app password
 .\venv\Scripts\python.exe tools\check_production_env.py
 ```
 

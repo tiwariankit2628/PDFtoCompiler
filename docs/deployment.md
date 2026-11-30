@@ -130,9 +130,15 @@ To see the real verdict **without touching your working `.env`**, use the helper
 
 ```powershell
 .\venv\Scripts\python.exe tools\check_production_env.py --init   # once
-notepad .env.production                                            # fill the 6 lines it lists
+.\venv\Scripts\python.exe tools\check_production_env.py --fill   # answers 3 questions
 .\venv\Scripts\python.exe tools\check_production_env.py
 ```
+
+`--fill` asks for the domain, the Gmail address and the App password (typed
+without echo) and writes `DEBUG=False`, `ALLOWED_HOSTS`,
+`CSRF_TRUSTED_ORIGINS`, `PUBLIC_BASE_URL`, `TRUST_PROXY_HTTPS` and the four
+SMTP lines. Re-run it whenever the domain changes; it replaces lines in place
+instead of adding duplicates.
 
 The long form, if you prefer to do it by hand, is to load the production file
 into one PowerShell session and run the same command:
