@@ -35,6 +35,9 @@ staticfiles/
 
 # Environment variables
 .env
+# Production/staging env files created by tools/check_production_env.py --init.
+.env.*
+!.env.example
 
 # IDEs & System
 .vscode/

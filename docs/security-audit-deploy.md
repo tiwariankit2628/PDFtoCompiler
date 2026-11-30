@@ -153,6 +153,15 @@ SMTP is unset) the mail lines fail. Each FAIL now names the variable to set —
 the healthy wording is only printed on the OK line. To judge the real site,
 run the same command with the production environment loaded:
 
+Easiest, one command (no values printed, `.env` untouched):
+
+```powershell
+.\venv\Scripts\python.exe tools\check_production_env.py --init   # once, then edit the 6 lines
+.\venv\Scripts\python.exe tools\check_production_env.py
+```
+
+By hand instead:
+
 ```powershell
 # only for this PowerShell window; nothing is written
 Get-Content .env.production | ForEach-Object {

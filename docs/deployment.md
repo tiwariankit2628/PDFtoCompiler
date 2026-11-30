@@ -125,8 +125,17 @@ and then fails on `DEBUG`, `SECRET_KEY`, `CSRF_TRUSTED_ORIGINS`,
 `PUBLIC_BASE_URL`, the SMTP lines and the two cookie lines. Nothing is broken
 and no data is touched — those lines only turn OK with production values.
 
-To see the real verdict **without touching your working `.env`**, load the
-production file into one PowerShell session and run the same command:
+To see the real verdict **without touching your working `.env`**, use the helper
+(it creates the file, then checks it in a child process, printing no values):
+
+```powershell
+.\venv\Scripts\python.exe tools\check_production_env.py --init   # once
+notepad .env.production                                            # fill the 6 lines it lists
+.\venv\Scripts\python.exe tools\check_production_env.py
+```
+
+The long form, if you prefer to do it by hand, is to load the production file
+into one PowerShell session and run the same command:
 
 ```powershell
 Get-Content .env.production | ForEach-Object {
