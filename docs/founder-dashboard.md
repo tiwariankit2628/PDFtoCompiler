@@ -76,6 +76,14 @@ python manage.py founder_access revoke --username EXACT_EXISTING_USERNAME --conf
 
 Revocation does not require the encryption key and invalidates unlocked sessions on their next request; it cannot cancel a response that already passed authorization and is in progress. To replace a lost authenticator, revoke and then grant again in a trusted terminal. There are no recovery codes or self-service reset. If the encryption key is lost or replaced, existing seeds cannot be recovered without its protected backup; revoke and re-enroll **each** affected founder under the replacement key. Back up the key separately from the database, limit operator access, and test your recovery procedure. CLI grant/revoke events are attributed to “System”; use separately protected host/operator logs to identify the human operator.
 
+## Page-wise study library
+
+**Page library** in the founder workspace uploads one chapter PDF at a time and
+turns every page into a private image with its own question. Students read the
+page and answer in place; the first few pages of every chapter are free, and any
+paid (or complimentary) series on the student's track unlocks the rest. Full
+details, settings and the rights warning are in `docs/ncert-library.md`.
+
 ## Replacing the PDF on a card
 
 A published test can still get a different paper while **no candidate has

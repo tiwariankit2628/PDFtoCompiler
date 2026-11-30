@@ -18,6 +18,7 @@ urlpatterns = [
     path("exams/", include("apps.exams.urls", namespace="exams")),
     path("questions/", include("apps.questions.urls", namespace="questions")),
     path("payments/", include("apps.payments.urls", namespace="payments")),
+    path("library/", include("apps.library.urls", namespace="library")),
 ]
 
 if settings.DEBUG:

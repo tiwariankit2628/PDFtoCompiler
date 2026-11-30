@@ -129,6 +129,11 @@
                             </a>
                         </li>
                         <li class="nav-item">
+                            <a class="nav-link text-dark {% if active_key == 'library' %}active bg-primary text-white fw-semibold{% endif %}"{% if active_key == 'library' %} aria-current="page"{% endif %} href="{% url 'library:index' %}">
+                                <i class="bi bi-journal-bookmark me-2 {% if active_key == 'library' %}text-white{% else %}text-primary{% endif %}"></i> NCERT Pages
+                            </a>
+                        </li>
+                        <li class="nav-item">
                             <a class="nav-link text-dark {% if active_key == 'pdf_practice' %}active bg-primary text-white fw-semibold{% endif %}"{% if active_key == 'pdf_practice' %} aria-current="page"{% endif %} href="{% url 'questions:practice_list' %}">
                                 <i class="bi bi-file-earmark-pdf me-2 {% if active_key == 'pdf_practice' %}text-white{% else %}text-danger{% endif %}"></i> My PDF Practice
                             </a>

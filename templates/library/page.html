@@ -1,0 +1,60 @@
+{% extends 'dashboard_base.html' %}
+{% block title %}Page {{ page.sequence }} · {{ chapter.title }}{% endblock %}
+{% block dashboard_content %}
+<a href="{% url 'library:chapter' chapter.pk %}" class="small fw-bold text-decoration-none">← {{ chapter.title }}</a>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 my-3">
+  <h1 class="h4 fw-bold mb-0">Page {{ page.sequence }}</h1>
+  <div class="d-flex gap-2">
+    {% if previous %}<a class="btn btn-sm btn-outline-dark" href="{% url 'library:page' previous %}">← Previous</a>{% endif %}
+    {% if next %}<a class="btn btn-sm btn-outline-dark" href="{% url 'library:page' next %}">Next →</a>{% endif %}
+  </div>
+</div>
+
+{% if not readable %}
+<div class="surface-card p-4">
+  <h2 class="h5 fw-bold">This page is locked.</h2>
+  <p class="text-muted">The first {{ free_pages }} page{{ free_pages|pluralize }} of every chapter are free. Buying any test series on your track unlocks every page, and the access lasts as long as your series access does.</p>
+  <a class="btn btn-cbt-primary" href="{% url 'exams:series' %}">See the test series</a>
+</div>
+{% else %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="surface-card p-2">
+      <img class="img-fluid rounded" alt="Page {{ page.sequence }} of {{ chapter.title }}"
+           src="{% url 'library:page_image' page.pk %}">
+    </div>
+    {% if page.text %}<details class="mt-2"><summary class="small text-muted">Page text (for search and screen readers)</summary><pre class="small text-wrap">{{ page.text }}</pre></details>{% endif %}
+  </div>
+  <div class="col-lg-5">
+    {% for card in cards %}
+    <article class="surface-card p-3 mb-3" id="question-{{ card.question.pk }}">
+      <p class="small text-uppercase text-muted fw-bold mb-1">Question {{ forloop.counter }}</p>
+      <p class="fw-semibold">{{ card.question.question_text }}</p>
+      <form method="post" action="{% url 'library:page' page.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="question" value="{{ card.question.pk }}">
+        {% for option in card.options %}
+        <div class="form-check mb-1">
+          <input class="form-check-input" type="radio" name="option" id="q{{ card.question.pk }}-{{ option.option_key }}"
+                 value="{{ option.option_key }}" required
+                 {% if card.answer and card.answer.chosen_key == option.option_key %}checked{% endif %}>
+          <label class="form-check-label" for="q{{ card.question.pk }}-{{ option.option_key }}">
+            ({{ option.option_key }}) {{ option.option_text }}
+          </label>
+        </div>
+        {% endfor %}
+        <button class="btn btn-sm btn-cbt-primary mt-2" type="submit">Check answer</button>
+      </form>
+      {% if card.answer %}
+      <p class="small mt-2 mb-0 {% if card.answer.is_correct %}text-success{% else %}text-danger{% endif %}">
+        {% if card.answer.is_correct %}Correct.{% else %}Not correct — read the page again and try once more.{% endif %}
+      </p>
+      {% endif %}
+    </article>
+    {% empty %}
+    <div class="surface-card p-3"><p class="mb-0 text-muted">No question has been written for this page yet.</p></div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

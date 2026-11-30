@@ -43,6 +43,9 @@ SIDEBAR_SECTIONS = {
         "payments:verify", "payments:cancel_subscription", "payments:pack_start", "payments:pack_checkout", "payments:pack_verify",
     },
     "series": {"exams:series", "exams:series_detail"},
+    "library": {
+        "library:index", "library:chapter", "library:page", "library:page_image",
+    },
     "exams": {
         "exams:exam_catalog",
     },

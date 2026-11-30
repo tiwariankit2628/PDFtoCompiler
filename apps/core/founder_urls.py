@@ -1,4 +1,7 @@
 from django.urls import path
+
+from apps.library import founder_views as library_views
+
 from . import founder_series, founder_studio, founder_views
 
 app_name = "founder"
@@ -36,6 +39,11 @@ urlpatterns = [
     path("questions/<int:pk>/source/<int:page_number>/", founder_series.FounderSourcePageView.as_view(), name="source_page"),
     path("questions/<int:pk>/image/", founder_series.FounderExtractedImageView.as_view(), name="extracted_image"),
     path("figures/<int:pk>/file/", founder_series.FounderFigureFileView.as_view(), name="figure_file"),
+    path("library/", library_views.FounderLibraryView.as_view(), name="library"),
+    path("library/<int:pk>/", library_views.FounderLibraryChapterView.as_view(), name="library_chapter"),
+    path("library/pages/<int:pk>/", library_views.FounderLibraryPageView.as_view(), name="library_page"),
+    path("library/pages/<int:pk>/image/", library_views.FounderLibraryPageImageView.as_view(),
+         name="library_page_image"),
     path("payments/",  founder_views.FounderPaymentsView.as_view(), name="payments"),
     path("activity/", founder_views.FounderActivityView.as_view(), name="activity"),
 

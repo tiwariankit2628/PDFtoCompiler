@@ -79,6 +79,7 @@ LOCAL_APPS = [
     "apps.exams.apps.ExamsConfig",
     "apps.questions.apps.QuestionsConfig",
     "apps.payments.apps.PaymentsConfig",
+    "apps.library.apps.LibraryConfig",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -209,6 +210,11 @@ PRIVATE_PRACTICE_ROOT = os.environ.get("PRIVATE_PRACTICE_ROOT", str(BASE_DIR / "
 PRACTICE_MIN_DURATION_MINUTES = int(os.environ.get("PRACTICE_MIN_DURATION_MINUTES", "5"))
 PRACTICE_MAX_DURATION_MINUTES = int(os.environ.get("PRACTICE_MAX_DURATION_MINUTES", "360"))
 PRACTICE_MAX_PDF_PAGES = int(os.environ.get("PRACTICE_MAX_PDF_PAGES", "100"))
+
+# Page-wise study library: how many pages of every chapter stay free, and the
+# resolution used when a chapter PDF is rendered into private page images.
+LIBRARY_FREE_PAGES = int(os.environ.get("LIBRARY_FREE_PAGES", "3"))
+LIBRARY_PAGE_DPI = int(os.environ.get("LIBRARY_PAGE_DPI", "140"))
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
