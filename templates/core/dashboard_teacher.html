@@ -123,7 +123,7 @@
         <h5 class="fw-bold mb-0">Your recent tests</h5><a href="{% url 'exams:exam_list' %}" class="small text-decoration-none">View all <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
     </div>
     {% if recent_created_exams %}<div class="list-group list-group-flush">{% for exam in recent_created_exams %}
-    <div class="list-group-item bg-transparent d-flex justify-content-between align-items-center gap-3"><div><strong class="d-block">{{ exam.title }}</strong><span class="small text-muted">{{ exam.get_status_display }} · {{ exam.created_at|date:'d M Y' }}</span></div><a href="{% url 'exams:exam_edit' exam.pk %}" class="btn btn-sm btn-cbt-outline flex-shrink-0">Edit</a></div>
+    <div class="list-group-item bg-transparent"><div class="list-row"><div class="list-row__main"><strong class="d-block list-row__title clamp-2">{{ exam.title }}</strong><span class="small text-muted">{{ exam.get_status_display }} · {{ exam.created_at|date:'d M Y' }}</span></div><div class="list-row__action"><a href="{% url 'exams:exam_edit' exam.pk %}" class="btn btn-sm btn-cbt-outline">Edit</a></div></div></div>
     {% endfor %}</div>{% else %}<div class="empty-state py-4"><div class="empty-ico"><i class="bi bi-journal-plus"></i></div><h6 class="fw-bold mb-1">Nothing here yet</h6><p class="small mb-2">Your own tests will appear here once you create them.</p><a href="{% url 'exams:exam_create' %}" class="small fw-bold text-decoration-none">Create a test <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></div>{% endif %}
 </div>
 
@@ -162,12 +162,16 @@
             {% if recent_attempts %}
             <div class="list-group list-group-flush">
                 {% for attempt in recent_attempts %}
-                <div class="list-group-item d-flex justify-content-between align-items-center bg-transparent">
-                    <div class="pe-2">
-                        <strong class="d-block text-truncate">{{ attempt.student.get_full_name|default:attempt.student.username }}</strong>
-                        <span class="small text-muted text-truncate d-block">{{ attempt.exam.title }} · {{ attempt.started_at|date:"M d, H:i" }}</span>
+                <div class="list-group-item bg-transparent">
+                    <div class="list-row">
+                        <div class="list-row__main">
+                            <strong class="d-block list-row__title clamp-2">{{ attempt.student.get_full_name|default:attempt.student.username }}</strong>
+                            <span class="small text-muted d-block clamp-2">{{ attempt.exam.title }} · {{ attempt.started_at|date:"M d, H:i" }}</span>
+                        </div>
+                        <div class="list-row__action">
+                            {% if attempt.status == 'in_progress' %}<span class="badge text-bg-light border">In progress</span>{% elif attempt.classroom_session_id %}<a href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline">View result</a>{% elif attempt.has_ungraded_keys %}<span class="badge text-bg-light border">Partial · unranked</span>{% else %}<span class="badge text-bg-light border">{{ attempt.score_obtained }} / {{ attempt.total_marks }}</span>{% endif %}
+                        </div>
                     </div>
-                    {% if attempt.status == 'in_progress' %}<span class="badge text-bg-light border flex-shrink-0">In progress</span>{% elif attempt.classroom_session_id %}<a href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline flex-shrink-0">View result</a>{% elif attempt.has_ungraded_keys %}<span class="badge text-bg-light border flex-shrink-0">Partial · unranked</span>{% else %}<span class="badge text-bg-light border flex-shrink-0">{{ attempt.score_obtained }} / {{ attempt.total_marks }}</span>{% endif %}
                 </div>
                 {% endfor %}
             </div>

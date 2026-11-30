@@ -112,16 +112,20 @@
             {% if recent_practice_attempts %}
             <div class="list-group list-group-flush">
                 {% for attempt in recent_practice_attempts %}
-                <div class="list-group-item d-flex justify-content-between align-items-center bg-transparent">
-                    <div class="pe-2">
-                        <strong class="d-block text-truncate">{{ attempt.exam.title }}</strong>
-                        <span class="small text-muted">{{ attempt.started_at|date:'d M Y, H:i' }} · {{ attempt.get_status_display }}</span>
+                <div class="list-group-item bg-transparent">
+                    <div class="list-row">
+                        <div class="list-row__main">
+                            <strong class="d-block list-row__title clamp-2">{{ attempt.exam.title }}</strong>
+                            <span class="small text-muted">{{ attempt.started_at|date:'d M Y, H:i' }} · {{ attempt.get_status_display }}</span>
+                        </div>
+                        <div class="list-row__action">
+                            {% if attempt.status == 'in_progress' %}
+                            <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary">Resume</a>
+                            {% else %}
+                            <a href="{% url 'questions:practice_result' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline">Insights</a>
+                            {% endif %}
+                        </div>
                     </div>
-                    {% if attempt.status == 'in_progress' %}
-                        <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary flex-shrink-0">Resume</a>
-                    {% else %}
-                        <a href="{% url 'questions:practice_result' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline flex-shrink-0">Insights</a>
-                    {% endif %}
                 </div>
                 {% endfor %}
             </div>
@@ -147,18 +151,20 @@
             <div class="list-group list-group-flush">
                 {% for attempt in recent_attempts %}
                 <div class="list-group-item bg-transparent">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div class="pe-2">
-                            <strong class="d-block text-truncate">{{ attempt.exam.title }}</strong>
+                    <div class="list-row">
+                        <div class="list-row__main">
+                            <strong class="d-block list-row__title clamp-2">{{ attempt.exam.title }}</strong>
                             <span class="small text-muted">{{ attempt.started_at|date:"M d, Y H:i" }} · {% if attempt.classroom_session_id %}Classroom{% elif attempt.exam.series_slot %}Test series{% else %}{{ attempt.exam.category.name }}{% endif %}</span>
                         </div>
+                        <div class="list-row__action">
                         {% if attempt.status == 'in_progress' %}
-                            <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary flex-shrink-0"><i class="bi bi-play-fill"></i> Resume</a>
+                            <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary"><i class="bi bi-play-fill"></i> Resume</a>
                         {% elif attempt.classroom_session_id and attempt.classroom_session.student_results_visible or not attempt.classroom_session_id and attempt.exam.show_result_immediately or attempt.exam.series_slot %}
-                            <a href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline flex-shrink-0">Scorecard</a>
+                            <a href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline">Scorecard</a>
                         {% else %}
-                            <span class="badge text-bg-light border flex-shrink-0">Under evaluation</span>
+                            <span class="badge text-bg-light border">Under evaluation</span>
                         {% endif %}
+                        </div>
                     </div>
                     {% if attempt.status != 'in_progress' and attempt.exam.series_slot %}
                     <div class="mt-1"><span class="badge text-bg-light border">Score · {{ attempt.score_obtained }}{% if attempt.has_ungraded_keys %} · partial{% endif %}</span></div>

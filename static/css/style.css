@@ -395,3 +395,45 @@ a:focus-visible, button:focus-visible,
 .review-hero-subtitle { color: rgba(255,255,255,.65); }
 .review-hero-link     { color: var(--amber); text-decoration: underline; }
 .review-hero-link:hover { color: #fff; }
+
+/* ---------------------------------------------------------------------------
+   Long-content safety
+   A long exam title, student name or category must never push a button out of
+   its card, and never widen the page on a phone. Grid columns are allowed to
+   shrink below their content (Bootstrap does not do this by default), and list
+   rows use .list-row so the text column shrinks while the action stays whole.
+--------------------------------------------------------------------------- */
+.row > * { min-width: 0; }
+
+/* Long e-mails, URLs and unbroken names wrap instead of creating sideways scroll. */
+body { overflow-wrap: break-word; }
+img, svg, video, canvas { max-width: 100%; }
+
+.min-w-0 { min-width: 0 !important; }
+
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  width: 100%;
+}
+.list-row__main { flex: 1 1 auto; min-width: 0; }
+.list-row__title, .list-row__main > strong { overflow-wrap: anywhere; }
+.list-row__action { flex: 0 0 auto; max-width: 100%; }
+
+@media (max-width: 575.98px) {
+  /* On a phone the action drops under the title instead of squeezing it. */
+  .list-row { flex-wrap: wrap; align-items: flex-start; }
+  .list-row__action { width: 100%; }
+  .list-row__action > .btn,
+  .list-row__action > .badge { width: 100%; text-align: center; }
+}

@@ -53,7 +53,7 @@
           {% for row in session_rows %}
           <a href="{% url 'exams:classroom_session' row.session.pk %}" class="text-decoration-none">
             <div class="d-flex justify-content-between align-items-center border rounded-3 p-3 bg-white">
-              <div class="overflow-hidden">
+              <div class="overflow-hidden min-w-0">
                 <div class="fw-semibold text-dark text-truncate">{{ row.session.exam.title }}</div>
                 <div class="small text-muted">{{ row.session.label|default:"" }}
                   <span class="badge bg-light text-dark border ms-1">Code {{ row.session.code }}</span>
@@ -62,7 +62,7 @@
                   {% else %}<span class="badge bg-warning text-dark">Closed</span>{% endif %}
                 </div>
               </div>
-              <div class="text-end small text-muted">
+              <div class="text-end small text-muted flex-shrink-0 ms-3">
                 <div><strong>{{ row.counts.joined }}</strong> joined · <strong>{{ row.counts.submitted }}</strong> submitted</div>
               </div>
             </div>

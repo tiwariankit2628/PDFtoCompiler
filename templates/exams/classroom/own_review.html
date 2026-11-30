@@ -6,7 +6,7 @@
 <h1 class="fw-bold mt-3">Your answer review</h1><p class="text-muted">{{ exam.title }} · Your recorded responses and outcomes</p>
 <div class="alert alert-light border small">Your score and choices are available now. Correct keys and explanations become visible when {% if attempt.classroom_session_id %}your teacher{% else %}the series administrator{% endif %} releases them. A score can reveal whether your own choice was correct; original question images may themselves contain printed answers.</div>
 {% for item in reviewed_questions %}<article class="surface-card p-4 mb-3">
-<div class="d-flex justify-content-between gap-2"><h2 class="h5 fw-bold">Question {{ item.order }}</h2><span class="badge bg-{{ item.badge_class }}">{{ item.status_label }}</span></div>
+<div class="d-flex flex-wrap justify-content-between gap-2"><h2 class="h5 fw-bold">Question {{ item.order }}</h2><span class="badge bg-{{ item.badge_class }}">{{ item.status_label }}</span></div>
 {% if item.original_image_missing %}<p class="small text-danger">The original question image is unavailable. Available text and supporting images are shown below.</p>{% endif %}
 {% if item.primary_crops %}
   {% for figure in item.primary_crops %}<img loading="lazy" class="img-fluid rounded border my-2" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Original question image{% if item.primary_crops|length > 1 %}, part {{ forloop.counter }}{% endif %}">{% endfor %}
