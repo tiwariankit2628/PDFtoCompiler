@@ -65,6 +65,22 @@ locks the founder area.
 .\venv\Scripts\python.exe manage.py createsuperuser
 ```
 
+### After every code update (existing install)
+
+`runserver` prints, in red, "*You have N unapplied migration(s) ... for app(s): x*"
+whenever new code ships a migration. Nothing is broken: the database is simply
+older than the code. Stop the server, back up, migrate, restart:
+
+```powershell
+Copy-Item db.sqlite3 "db-$(Get-Date -Format yyyyMMdd-HHmm).bak"
+.\venv\Scripts\python.exe manage.py migrate
+.\venv\Scripts\python.exe manage.py migrate --check
+```
+
+`migrate --check` prints nothing and exits 0 when the database is up to date.
+Until you migrate, the new screens fail with "no such table" — for example the
+page-wise library (`library`) or the paid-series access table (`payments`).
+
 `media/` (uploaded PDFs and extracted images) must be on a **persistent disk**.
 Most free tiers wipe the filesystem on redeploy, which silently deletes every
 uploaded paper. Mount a volume, or use object storage, before inviting students.
