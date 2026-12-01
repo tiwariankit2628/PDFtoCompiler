@@ -109,9 +109,13 @@ class Command(BaseCommand):
             return
         out("")
         out(f"Reachability to {host} (no login, no mail):")
-        for port, label, mode in ((settings.EMAIL_PORT, "configured port", None),
-                                  (587, "STARTTLS", "starttls"),
-                                  (465, "SSL", "ssl")):
+        reachable = {}
+        targets = [(settings.EMAIL_PORT, "configured port", None)]
+        if settings.EMAIL_PORT != 587:
+            targets.append((587, "STARTTLS", "starttls"))
+        if settings.EMAIL_PORT != 465:
+            targets.append((465, "SSL", "ssl"))
+        for port, label, mode in targets:
             try:
                 with socket.create_connection((host, port), timeout=8) as raw:
                     if mode == "ssl":
@@ -123,10 +127,44 @@ class Command(BaseCommand):
                         if raw.recv(200):
                             raw.sendall(b"EHLO localhost\r\n")
                             raw.recv(400)
+                reachable[port] = True
                 out(f"  port {port:<4} reachable ({label})")
             except Exception as exc:  # noqa: BLE001 - the point is to report it
+                reachable[port] = False
                 out(f"  port {port:<4} blocked or refused ({type(exc).__name__}) ({label})")
-        out("  If 587 is blocked but 465 answers: EMAIL_PORT=465, EMAIL_USE_SSL=True,"
-            " EMAIL_USE_TLS=False.")
-        out("  If both are blocked: antivirus/firewall or network policy; a server on"
-            " a normal host is usually unaffected.")
+        for line in probe_advice(reachable, settings.EMAIL_PORT):
+            out("  " + line)
+
+
+def probe_advice(reachable, configured_port):
+    """One concrete next step from the port results, instead of a list."""
+    configured_ok = reachable.get(configured_port)
+    if configured_ok:
+        return [
+            f"Port {configured_port} answers, so the network is fine: a failure now is",
+            "the Gmail login itself. Create a new App password and paste all 16",
+            "characters into EMAIL_HOST_PASSWORD, then run check_smtp_delivery again.",
+        ]
+    if reachable.get(465):
+        return [
+            f"Port {configured_port} is blocked but 465 answers. Put these three lines",
+            "in .env, restart the server, then run the delivery check again:",
+            "    EMAIL_PORT=465",
+            "    EMAIL_USE_SSL=True",
+            "    EMAIL_USE_TLS=False",
+        ]
+    if reachable.get(587):
+        return [
+            f"Port {configured_port} is blocked but 587 answers. Put these three lines",
+            "in .env, restart the server, then run the delivery check again:",
+            "    EMAIL_PORT=587",
+            "    EMAIL_USE_SSL=False",
+            "    EMAIL_USE_TLS=True",
+        ]
+    return [
+        "Both 587 and 465 are blocked from this machine: an antivirus, a campus or an",
+        "ISP filter is stopping SMTP before any password is read. Allow this Python",
+        "executable in the antivirus, try a mobile hotspot, or use the console backend",
+        "while developing (EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend).",
+        "A normal VPS is usually unaffected.",
+    ]

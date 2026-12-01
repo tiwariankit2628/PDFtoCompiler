@@ -491,3 +491,27 @@ class SmtpAdviceTests(SimpleTestCase):
         source = inspect.getsource(Command._probe)
         self.assertNotIn("send_mail", source)
         self.assertNotIn("login", source.replace("no login", ""))
+
+
+class SmtpProbeAdviceTests(SimpleTestCase):
+    """The probe must end with one action, not a menu."""
+
+    def advice(self, reachable, port):
+        from apps.accounts.management.commands.email_status import probe_advice
+
+        return " ".join(probe_advice(reachable, port))
+
+    def test_a_blocked_configured_port_falls_back_to_the_open_one(self):
+        text = self.advice({587: False, 465: True}, 587)
+        self.assertIn("EMAIL_PORT=465", text)
+        self.assertIn("EMAIL_USE_SSL=True", text)
+
+    def test_an_open_configured_port_blames_the_login_not_the_network(self):
+        text = self.advice({587: True, 465: True}, 587)
+        self.assertIn("App password", text)
+        self.assertNotIn("EMAIL_PORT=465", text)
+
+    def test_everything_blocked_points_at_the_local_filter_and_console(self):
+        text = self.advice({587: False, 465: False}, 587)
+        self.assertIn("antivirus", text)
+        self.assertIn("console backend", text)
