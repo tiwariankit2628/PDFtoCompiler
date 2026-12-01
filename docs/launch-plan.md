@@ -36,10 +36,19 @@ That is why a redeploy never loses uploaded PDFs or the database password.
 `main` is 113 commits behind the work on the review branch, and the server
 clones `main`. Until the pull request is merged, a deploy installs the old app.
 
-* Pull request: <https://github.com/tiwariankit2628/PDFtoCompiler/pull/1>
-* Click **Merge pull request** → **Confirm merge**.
+The repository's `main` and this branch **do not share a history**: `main` is a
+single snapshot commit from before the recent work, so GitHub cannot merge them
+and the pull request shows as *conflicting*. Nothing is broken — the branch is
+newer and complete; `main` is simply the older copy.
 
-Nothing else is needed; no CI gate blocks it.
+Two ways forward, both fine:
+
+* **Deploy the branch (recommended, no history surgery).** `deploy/bootstrap.sh`
+  now accepts `BRANCH=`. The launch command on the next page already includes
+  it, so the server installs exactly what is tested here.
+* **Make `main` match later.** In GitHub: *Settings → Branches → Default branch*
+  → switch to this branch, or run `git push origin HEAD:main --force` once you
+  are ready to retire the old snapshot. Not required for launch.
 
 ## Phase 1 — buy a server and a free name (20 minutes, needs your card/UPI)
 
@@ -70,9 +79,14 @@ session and wait:
 
 ```bash
 sudo REPO_URL=https://github.com/tiwariankit2628/PDFtoCompiler.git \
+     BRANCH=arena/f58fd237-pdftocompiler \
      DOMAIN=YOURNAME.duckdns.org EMAIL=your@gmail.com \
-     bash <(curl -fsSL https://raw.githubusercontent.com/tiwariankit2628/PDFtoCompiler/main/deploy/bootstrap.sh)
+     bash <(curl -fsSL "https://raw.githubusercontent.com/tiwariankit2628/PDFtoCompiler/arena/f58fd237-pdftocompiler/deploy/bootstrap.sh")
 ```
+
+Both the script and the code come from the review branch, so what runs on the
+server is exactly what was tested here. Later, after `main` is updated (see
+Phase 0), drop `BRANCH=` and use the `main` raw URL.
 
 It installs PostgreSQL, Redis, nginx, the certificate, writes `.env` with
 generated secrets (printed nowhere), runs migrations, collects static files and

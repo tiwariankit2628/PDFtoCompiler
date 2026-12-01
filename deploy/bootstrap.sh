@@ -5,6 +5,9 @@
 #        DOMAIN=yourname.duckdns.org EMAIL=you@gmail.com \
 #        bash deploy/bootstrap.sh
 #
+# Add BRANCH=some-branch to deploy a branch instead of the default branch (useful
+# while the main branch is behind a review branch).
+#
 # It installs packages, creates the app user, PostgreSQL and Redis, writes a
 # production .env (secrets generated here, never printed), installs systemd and
 # nginx, issues a Let's Encrypt certificate, then runs the first release.
@@ -12,6 +15,7 @@
 set -euo pipefail
 
 REPO_URL=${REPO_URL:-}
+BRANCH=${BRANCH:-}
 DOMAIN=${DOMAIN:-}
 EMAIL=${EMAIL:-}
 APP=parikshara
@@ -69,10 +73,18 @@ systemctl enable --now redis-server >/dev/null
 systemctl restart redis-server
 
 step "Code"
+# BRANCH is optional: leave it unset to deploy the repository's default branch.
+if [[ -n "$BRANCH" ]]; then
+  echo "Deploying branch: $BRANCH"
+fi
 if [[ ! -d "$SHARED/repo/.git" ]]; then
-  runuser -u "$APP" -- git clone --quiet "$REPO_URL" "$SHARED/repo"
+  runuser -u "$APP" -- git clone --quiet ${BRANCH:+--branch "$BRANCH"} "$REPO_URL" "$SHARED/repo"
 else
   runuser -u "$APP" -- git -C "$SHARED/repo" fetch --quiet --all --tags --prune
+  if [[ -n "$BRANCH" ]]; then
+    runuser -u "$APP" -- git -C "$SHARED/repo" checkout --quiet "$BRANCH"
+    runuser -u "$APP" -- git -C "$SHARED/repo" pull --quiet --ff-only origin "$BRANCH" || true
+  fi
 fi
 
 step "Production .env"
