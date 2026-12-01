@@ -328,6 +328,11 @@ EMAIL_USE_SSL = os.environ.get("EMAIL_USE_SSL", "False").lower() in ("true", "1"
 EMAIL_TIMEOUT = int(os.environ.get("EMAIL_TIMEOUT", "15"))
 # Never build verification links from an untrusted request Host header.
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
+if not PUBLIC_BASE_URL and DEBUG:
+    # Local development convenience: a constant loopback origin, never the Host
+    # header, so verification links work on a fresh clone without an .env entry.
+    # DEBUG=False has no such default -- a live site must state its own origin.
+    PUBLIC_BASE_URL = "http://127.0.0.1:8000"
 EMAIL_VERIFICATION_MAX_AGE = 24 * 60 * 60
 # Password reset links are single use and expire sooner than Django's 3-day default.
 PASSWORD_RESET_TIMEOUT = int(os.environ.get("PASSWORD_RESET_TIMEOUT", str(24 * 60 * 60)))

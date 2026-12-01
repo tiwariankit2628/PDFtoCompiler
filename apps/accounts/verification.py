@@ -167,7 +167,10 @@ def redeem_verification_code(user, code):
 def send_verification(user):
     base = base_url()
     if not base:
-        return "unavailable"
+        # A student cannot act on this one, but the operator can: the address the
+        # site is published under is missing or malformed (PUBLIC_BASE_URL).
+        logger.warning("Verification email skipped: PUBLIC_BASE_URL is missing or invalid.")
+        return "no_origin"
     from apps.payments.services import lock_practice_user
     try:
         with transaction.atomic():
@@ -175,7 +178,7 @@ def send_verification(user):
             # well as PostgreSQL; never issue a link using a stale address.
             locked = lock_practice_user(user)
             if not locked.is_active:
-                return "unavailable"
+                return "inactive"
             if locked.is_verified:
                 return "verified"
             if locked.verification_sent_at and (timezone.now() - locked.verification_sent_at).total_seconds() < settings.EMAIL_VERIFICATION_RESEND_SECONDS:
@@ -186,11 +189,11 @@ def send_verification(user):
             token = signing.dumps({"uid": locked.pk, "email": locked.email, "nonce": str(locked.verification_token)}, salt=SALT, compress=True)
             address = locked.email
     except User.DoesNotExist:
-        return "unavailable"
+        return "inactive"
     except OperationalError as exc:
         if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
             raise
-        return "unavailable"
+        return "busy"
     url = base + reverse("accounts:verify_email", kwargs={"token": token})
     remaining = daily_quota_remaining()
     if remaining is not None and remaining <= 0:
@@ -208,12 +211,15 @@ def send_verification(user):
             settings.DEFAULT_FROM_EMAIL, [address], fail_silently=False,
         )
         if count != 1:
-            return "unavailable"
+            return "send_failed"
         record_sent_message()
-    except Exception:
-        # Never log the URL, token, password or provider error details.
-        logger.warning("Verification email could not be submitted to the configured backend.")
-        return "unavailable"
+    except Exception as exc:
+        # The class name is enough for the operator (SMTPAuthenticationError,
+        # ConnectionRefusedError, ...); the message can contain hostnames and is
+        # never logged, and the URL/token/password never leave the process.
+        logger.warning("Verification email could not be submitted to the configured "
+                       "backend (%s).", type(exc).__name__)
+        return "send_failed"
     if settings.EMAIL_BACKEND == "django.core.mail.backends.console.EmailBackend":
         return "console"
     return "sent"
@@ -265,5 +271,23 @@ def status_message(request, status):
             messages.warning(request, "A verification email was requested moments ago. Please wait before requesting another one.")
     elif status == "quota":
         messages.error(request, "The daily verification email limit has been reached. Please contact support and try again tomorrow.")
-    elif status == "unavailable":
-        messages.error(request, "Verification email is not configured or could not be sent. Please contact the site administrator or retry later.")
+    elif status == "no_origin":
+        # This is a server configuration gap, not something the student did.
+        messages.error(
+            request,
+            "This site's public address is not configured yet, so the verification "
+            "link cannot be created. The account exists — please tell the site owner "
+            "to set PUBLIC_BASE_URL, then request the email again.")
+    elif status == "send_failed":
+        messages.error(
+            request,
+            "The mail service did not accept the verification email. Try again in a "
+            "minute; if it keeps failing, contact support — the account itself is fine.")
+    elif status == "busy":
+        messages.warning(
+            request,
+            "The site was busy while sending the email. Nothing was lost — request it again.")
+    elif status in ("inactive", "unavailable"):
+        messages.error(
+            request,
+            "This account cannot receive a verification email right now. Please contact support.")

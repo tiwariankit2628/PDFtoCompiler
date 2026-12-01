@@ -103,10 +103,13 @@ class EmailVerificationTests(TestCase):
             self.assertEqual(base_url(), "")
             self.register()
             self.assertEqual(len(mail.outbox), 0)
-            self.assertContains(self.client.get(reverse("accounts:verification_pending")), "not configured or could not be sent")
+            self.assertContains(self.client.get(reverse("accounts:verification_pending")),
+                                "public address is not configured yet")
         user = User.objects.get(username="newverify")
         with patch("apps.accounts.verification.send_mail", side_effect=OSError("secret smtp details")):
-            self.assertEqual(send_verification(user), "unavailable")
+            # A send failure is its own outcome, so the page can say "the mail
+            # service refused" instead of blaming the whole configuration.
+            self.assertEqual(send_verification(user), "send_failed")
         user.refresh_from_db()
         self.assertFalse(user.is_verified)
         with override_settings(DEBUG=False, PUBLIC_BASE_URL="http://insecure.example.test"):
@@ -118,10 +121,10 @@ class EmailVerificationTests(TestCase):
     def test_resend_does_not_mail_a_deleted_or_deactivated_account(self):
         user = User.objects.create_user("verify-disabled", email="disabled@example.test", role="STUDENT",
                                         is_active=False, verification_required=True)
-        self.assertEqual(send_verification(user), "unavailable")
+        self.assertEqual(send_verification(user), "inactive")
         self.assertEqual(len(mail.outbox), 0)
         user.delete()
-        self.assertEqual(send_verification(user), "unavailable")
+        self.assertEqual(send_verification(user), "inactive")
         self.assertEqual(len(mail.outbox), 0)
 
     def test_admin_email_edits_require_new_verification_for_students_and_teachers(self):

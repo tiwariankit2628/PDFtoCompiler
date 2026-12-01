@@ -219,6 +219,9 @@ Then, by hand, in this order:
 | `CSRF verification failed` on login | origin missing from `CSRF_TRUSTED_ORIGINS`, or wrong scheme behind a proxy | add `https://domain`, set `TRUST_PROXY_HTTPS=True` |
 | Verification link points at `127.0.0.1` | `PUBLIC_BASE_URL` still local | set the real https origin, restart |
 | Static files 404, page unstyled | `collectstatic` not run, or `DEBUG=False` without WhiteNoise | run it, redeploy |
+| "This site's public address is not configured yet" after sign-up | `PUBLIC_BASE_URL` is empty or malformed, so no verification link can be built | set `PUBLIC_BASE_URL` to the exact origin students open, restart, then resend |
+| "The mail service did not accept the verification email" | Gmail rejected the login — usually a stale App password or a From address that differs from `EMAIL_HOST_USER` | create a new App password, run `manage.py email_status`, then `check_smtp_delivery you@gmail.com --confirm-send` |
+| Local testing without setting up Gmail | `EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend` prints each code and link in the `runserver` window | use it in development; switch to SMTP before real students |
 | Uploaded PDFs vanish after deploy | non-persistent disk | mount a volume or use object storage |
 | Everyone stuck on "Check your inbox" | no SMTP credentials on the server | see [email-setup.md](email-setup.md) |
 | Long PDF upload times out | worker/request timeout | raise the timeout, or extract in smaller parts |
