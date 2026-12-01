@@ -274,8 +274,8 @@ class Command(BaseCommand):
         check(
             bool(hashers) and hashers[0].endswith("Argon2PasswordHasher"),
             "New passwords use Argon2id (memory-hard), not PBKDF2 alone",
-            "PASSWORD_HASHERS does not start with Argon2PasswordHasher -- "
-            "pip install argon2-cffi and keep settings.PASSWORD_HASHERS",
+            "argon2-cffi is not installed, so new passwords fall back to PBKDF2 -- "
+            "run: pip install -r requirements.txt (then restart)",
         )
         check(
             not getattr(settings, "ENABLE_DJANGO_ADMIN", True),

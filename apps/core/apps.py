@@ -7,6 +7,7 @@ class CoreConfig(AppConfig):
     verbose_name = "Core & Public Portal"
 
     def ready(self):
+        from . import checks  # noqa: F401 -- registers the start-up warnings
         from . import signals  # noqa: F401 -- connects the successful-sign-in receiver
         _ensure_runtime_dirs()
 

@@ -160,12 +160,20 @@ AUTH_USER_MODEL = "accounts.User"
 
 # Argon2id first (memory-hard, no GPU shortcut); PBKDF2 stays listed so
 # existing hashes keep verifying and Django re-hashes them on next login.
-PASSWORD_HASHERS = [
-    "django.contrib.auth.hashers.Argon2PasswordHasher",
-    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
-    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
-    "django.contrib.auth.hashers.ScryptPasswordHasher",
-]
+# Argon2id is the target hasher, but a missing argon2-cffi must never take the
+# sign-in and sign-up pages down: a list that names an uninstallable hasher makes
+# Django raise ValueError on the first password read or write. See
+# apps/core/password_policy.py for the rule and deployment_check for the gate.
+try:
+    import argon2  # noqa: F401
+except ImportError:  # pragma: no cover - exercised on a machine without argon2-cffi
+    ARGON2_AVAILABLE = False
+else:
+    ARGON2_AVAILABLE = True
+
+from apps.core.password_policy import password_hashers  # noqa: E402  (needs ARGON2_AVAILABLE)
+
+PASSWORD_HASHERS = password_hashers(ARGON2_AVAILABLE)
 
 AUTH_PASSWORD_VALIDATORS = [
     {

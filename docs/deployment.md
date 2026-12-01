@@ -67,6 +67,19 @@ locks the founder area.
 
 ### After every code update (existing install)
 
+**First, install the dependencies** — a pull can add a package:
+
+```powershell
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Skipping this shows up as a crash page rather than a missing package, for
+example `Couldn't load 'Argon2PasswordHasher' algorithm library: No module
+named 'argon2'` on the sign-up page. The site now survives that case on
+PBKDF2 with a `core.W001` warning at start-up and a blocking
+`deployment_check` line, but the fix is still one command.
+
+
 `runserver` prints, in red, "*You have N unapplied migration(s) ... for app(s): x*"
 whenever new code ships a migration. Nothing is broken: the database is simply
 older than the code. Stop the server, back up, migrate, restart:

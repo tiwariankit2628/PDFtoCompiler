@@ -208,6 +208,15 @@ python manage.py test apps.core.test_error_pages          → 4 tests OK
 `apps.accounts` still shows its known SQLite concurrency/authoring-safety failures;
 they fail identically before these changes and are unrelated to this work.
 
+### Password hashing is fail-soft, not fail-open
+
+`PASSWORD_HASHERS` is built by `apps/core/password_policy.py` from what is
+actually importable. Without `argon2-cffi` the site hashes with PBKDF2-SHA256
+(salted, ~600k iterations) and keeps verifying legacy hashes, so sign-up and
+sign-in never break; a `core.W001` start-up warning and a blocking
+`deployment_check` row make the fallback loud, so production cannot ship that
+way unnoticed.
+
 ## Remaining risks
 
 1. **Shared cache** — throttling is only exact with Redis/database cache and

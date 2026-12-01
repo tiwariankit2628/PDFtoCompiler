@@ -405,3 +405,54 @@ class GoogleSignInClickTests(TestCase):
         self.assertIn("Continue with Google", body)
         self.assertIn("not set up on this site yet", body)
         self.assertIn("disabled", body)
+
+
+class PasswordPolicyFallbackTests(SimpleTestCase):
+    """A missing argon2-cffi must degrade, never break sign-up or sign-in."""
+
+    def test_argon2_comes_first_when_installed(self):
+        from apps.core.password_policy import ARGON2, password_hashers
+
+        self.assertEqual(password_hashers(True)[0], ARGON2)
+
+    def test_the_fallback_still_hashes_and_keeps_legacy_verifiers(self):
+        from django.contrib.auth.hashers import PBKDF2PasswordHasher, make_password
+
+        from apps.core.password_policy import ARGON2, PBKDF2, password_hashers
+
+        fallback = password_hashers(False)
+        self.assertNotIn(ARGON2, fallback)
+        self.assertEqual(fallback[0], PBKDF2)
+        self.assertIn("PBKDF2SHA1PasswordHasher", " ".join(fallback))
+        self.assertIn("ScryptPasswordHasher", " ".join(fallback))
+        # Hashing still works on the fallback path, with a real salt.
+        encoded = make_password("CorrectHorse1!", hasher="pbkdf2_sha256")
+        self.assertTrue(encoded.startswith("pbkdf2_sha256$"))
+        self.assertTrue(PBKDF2PasswordHasher().verify("CorrectHorse1!", encoded))
+
+    def test_the_live_install_uses_argon2(self):
+        from django.conf import settings
+
+        from apps.core.password_policy import ARGON2
+
+        self.assertEqual(settings.PASSWORD_HASHERS[0], ARGON2)
+
+
+class Argon2StartupCheckTests(SimpleTestCase):
+    def test_a_missing_argon2_is_reported_at_startup(self):
+        from django.core.checks import Warning
+
+        from apps.core.checks import argon2_hasher_check
+
+        with self.settings(PASSWORD_HASHERS=[
+                "django.contrib.auth.hashers.PBKDF2PasswordHasher"]):
+            messages = argon2_hasher_check(None)
+        self.assertEqual(len(messages), 1)
+        self.assertIsInstance(messages[0], Warning)
+        self.assertEqual(messages[0].id, "core.W001")
+        self.assertIn("pip install", messages[0].hint)
+
+    def test_a_correct_install_is_quiet(self):
+        from apps.core.checks import argon2_hasher_check
+
+        self.assertEqual(argon2_hasher_check(None), [])
