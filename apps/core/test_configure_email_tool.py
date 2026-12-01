@@ -36,3 +36,23 @@ class ModeSelectionTests(SimpleTestCase):
         # Exactly one of TLS/SSL may be on, or Django refuses to send.
         for port, use_tls, use_ssl in tool.MODES.values():
             self.assertNotEqual(use_tls, use_ssl)
+
+
+class ExistingPasswordTests(SimpleTestCase):
+    def test_the_stored_password_is_found_and_unquoted(self):
+        tool = load_tool()
+        text = 'DEBUG=True\nEMAIL_HOST_PASSWORD="abcd efgh ijkl mnop"\n'
+        self.assertEqual(tool.existing_password(text), "abcdefghijklmnop")
+
+    def test_a_missing_or_commented_value_counts_as_absent(self):
+        tool = load_tool()
+        self.assertEqual(tool.existing_password("DEBUG=True\n"), "")
+        self.assertEqual(tool.existing_password("# EMAIL_HOST_PASSWORD=x\n"), "")
+
+
+class ExistingValueTests(SimpleTestCase):
+    def test_the_public_url_is_reused_instead_of_asking(self):
+        tool = load_tool()
+        text = 'PUBLIC_BASE_URL="http://127.0.0.1:8000/"\n'
+        self.assertEqual(tool.existing_value(text, "PUBLIC_BASE_URL").rstrip("/"),
+                         "http://127.0.0.1:8000")

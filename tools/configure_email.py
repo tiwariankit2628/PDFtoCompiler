@@ -67,6 +67,23 @@ def apply_settings(text: str, values: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def existing_value(text: str, wanted: str) -> str:
+    """The value already in the env file, or "" when the key is absent."""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key.strip() == wanted:
+            return value.strip().strip('"').strip("'")
+    return ""
+
+
+def existing_password(text: str) -> str:
+    """The App password already in the env file, spaces removed, or ""."""
+    return existing_value(text, "EMAIL_HOST_PASSWORD").replace(" ", "")
+
+
 def prompt(label: str, default: str | None = None) -> str:
     suffix = f" [{default}]" if default else ""
     answer = input(f"{label}{suffix}: ").strip()
@@ -133,6 +150,25 @@ def main() -> int:
         print("That does not look like an email address.")
         return 1
     password = ""
+    if args.keep_password:
+        stored = existing_password(current)
+        if not stored:
+            # --keep-password with nothing to keep would silently write a config
+            # that cannot log in; ask for the value instead.
+            print("There is no App password in the env file yet, so there is nothing to keep.")
+            print("Create one at https://myaccount.google.com/apppasswords (16 characters).")
+            try:
+                if args.password_stdin:
+                    password = sys.stdin.readline().strip().replace(" ", "")
+                else:
+                    password = prompt_secret("Google app password").replace(" ", "")
+            except EOFError:
+                # No terminal (a script or CI call): say so instead of a traceback.
+                print("No terminal to ask for the password. Pass --password-stdin.")
+                return 1
+            if not password:
+                print("No app password entered. Nothing was written.")
+                return 1
     if not args.keep_password:
         if args.password_stdin:
             password = sys.stdin.readline().strip().replace(" ", "")
@@ -148,8 +184,14 @@ def main() -> int:
         if len(password) != 16:
             print(f"Warning: an app password is 16 characters, this one is {len(password)}. Saving anyway.")
 
-    base_url = args.base_url or prompt(
-        "Public address students open (no trailing slash)", "http://127.0.0.1:8000")
+    stored_base = existing_value(current, "PUBLIC_BASE_URL").rstrip("/")
+    try:
+        base_url = (args.base_url
+                    or (prompt("Public address students open (no trailing slash)",
+                               stored_base or "http://127.0.0.1:8000")))
+    except EOFError:
+        base_url = stored_base or "http://127.0.0.1:8000"
+    base_url = base_url.rstrip("/")
 
     mode = args.mode or "tls"
     if mode == "auto":
