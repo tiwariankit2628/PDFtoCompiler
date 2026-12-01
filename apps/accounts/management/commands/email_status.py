@@ -13,6 +13,13 @@ from django.core.management.base import BaseCommand
 class Command(BaseCommand):
     help = "Show how verification email is configured (no mail is sent)."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--probe", action="store_true",
+            help="also check that the mail ports are reachable from this machine "
+                 "(a TCP connect only: no login, no message)",
+        )
+
     def handle(self, *args, **options):
         out = self.stdout.write
         backend = settings.EMAIL_BACKEND
@@ -34,6 +41,8 @@ class Command(BaseCommand):
         out(f"  link lifetime    : {settings.EMAIL_VERIFICATION_MAX_AGE // 3600}h")
         out(f"  code lifetime    : {settings.EMAIL_VERIFICATION_CODE_MAX_AGE // 60} min"
             f" ({settings.EMAIL_VERIFICATION_CODE_ATTEMPTS} attempts)")
+        if options.get("probe"):
+            self._probe(host, out)
         out("")
 
         problems = []
@@ -82,3 +91,42 @@ class Command(BaseCommand):
             out("No configuration problem found.")
             out("Delivery is still not guaranteed: run "
                 "python manage.py check_smtp_delivery you@gmail.com --confirm-send")
+
+
+    def _probe(self, host, out):
+        """Can this machine even open a connection to the mail server?
+
+        A bare TCP connect (no login, no message) separates "the network blocks
+        SMTP" from "the password or From address is wrong" -- the two failures
+        look identical in a Django error.
+        """
+        import socket
+        import ssl
+
+        if not host:
+            out("")
+            out("Reachability: skipped (EMAIL_HOST is empty).")
+            return
+        out("")
+        out(f"Reachability to {host} (no login, no mail):")
+        for port, label, mode in ((settings.EMAIL_PORT, "configured port", None),
+                                  (587, "STARTTLS", "starttls"),
+                                  (465, "SSL", "ssl")):
+            try:
+                with socket.create_connection((host, port), timeout=8) as raw:
+                    if mode == "ssl":
+                        context = ssl.create_default_context()
+                        with context.wrap_socket(raw, server_hostname=host):
+                            pass
+                    elif mode == "starttls":
+                        raw.settimeout(8)
+                        if raw.recv(200):
+                            raw.sendall(b"EHLO localhost\r\n")
+                            raw.recv(400)
+                out(f"  port {port:<4} reachable ({label})")
+            except Exception as exc:  # noqa: BLE001 - the point is to report it
+                out(f"  port {port:<4} blocked or refused ({type(exc).__name__}) ({label})")
+        out("  If 587 is blocked but 465 answers: EMAIL_PORT=465, EMAIL_USE_SSL=True,"
+            " EMAIL_USE_TLS=False.")
+        out("  If both are blocked: antivirus/firewall or network policy; a server on"
+            " a normal host is usually unaffected.")

@@ -196,6 +196,7 @@ check whether the address matches the account exactly.
 | --- | --- | --- |
 | Nothing at all, page says the email was not configured | `PUBLIC_BASE_URL` empty, or `.env` was edited without a restart | Fill it in with the helper, restart, re-check `email_status` |
 | The terminal prints the message instead of sending | console backend is still selected | Choose the SMTP backend (the helper does this) |
+| `SMTPServerDisconnected` / connection dropped before login | antivirus HTTPS/SSL inspection, a campus or ISP block on 587, or the wrong TLS mode `|` run `manage.py email_status --probe`; if 465 answers use `EMAIL_PORT=465`, `EMAIL_USE_SSL=True`, `EMAIL_USE_TLS=False`; if all ports are blocked, allow the Python executable in the firewall or test from a hotspot |
 | `535 Username and Password not accepted` | a normal password, or 2-Step Verification is off | Create an app password and paste it into the helper |
 | `530` / "less secure app" error | the old "less secure apps" switch was removed by Google | Use an app password instead |
 | Students find the mail in Spam | new sender reputation | Ask them to mark "Not spam"; a custom domain with SPF/DKIM fixes it permanently |

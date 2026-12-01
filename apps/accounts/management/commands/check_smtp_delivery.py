@@ -46,7 +46,52 @@ class Command(BaseCommand):
             )
         except Exception as exc:
             # Do not echo SMTP credentials, provider response, or the recipient.
-            raise CommandError(f"SMTP submission failed ({type(exc).__name__}). No delivery is confirmed.") from None
+            raise CommandError(
+                f"SMTP submission failed ({type(exc).__name__}). No delivery is confirmed.\n"
+                + _advice_for(exc)
+            ) from None
         if count != 1:
             raise CommandError("SMTP backend did not report one accepted message; delivery is not confirmed.")
         self.stdout.write("SMTP server accepted one diagnostic message. Check the controlled inbox and Spam; acceptance is not delivery.")
+
+
+def _advice_for(exc):
+    """What this failure usually means, and the next command to run."""
+    import socket
+    import ssl
+
+    name = type(exc).__name__
+    if name in ("SMTPAuthenticationError", "SMTPNotSupportedError"):
+        return (
+            "  Cause: Gmail rejected the login.\n"
+            "  Fix: create a new App password (Google Account > Security > 2-Step\n"
+            "       Verification > App passwords), put it in EMAIL_HOST_PASSWORD and\n"
+            "       make sure DEFAULT_FROM_EMAIL uses the same Gmail address."
+        )
+    if name in ("SMTPServerDisconnected", "SMTPConnectError", "ConnectionRefusedError",
+                "ConnectionResetError", "TimeoutError", "socket.timeout"):
+        return (
+            "  Cause: the connection to the mail server was refused or dropped before\n"
+            "         the login. Usually an antivirus/web filter, a campus or ISP block,\n"
+            "         or the wrong TLS mode. The password is not implicated yet.\n"
+            "  Fix: 1) python manage.py email_status --probe\n"
+            "       2) if 587 is blocked but 465 answers, set EMAIL_PORT=465,\n"
+            "          EMAIL_USE_SSL=True, EMAIL_USE_TLS=False\n"
+            "       3) if both ports are blocked, allow the app in your antivirus\n"
+            "          firewall, or test from a mobile hotspot; the production server\n"
+            "          is usually unaffected."
+        )
+    if name in ("SSLError", "SSLCertVerificationError"):
+        return (
+            "  Cause: the TLS handshake failed -- often antivirus HTTPS inspection.\n"
+            "  Fix: allow this Python executable in the antivirus, or switch between\n"
+            "       port 587 (TLS) and port 465 (SSL)."
+        )
+    if name in ("SMTPRecipientsRefused", "SMTPSenderRefused"):
+        return (
+            "  Cause: the server refused the sender or recipient address.\n"
+            "  Fix: DEFAULT_FROM_EMAIL must be the Gmail address you sign in with."
+        )
+    if "gaierror" in name or isinstance(exc, socket.gaierror):
+        return "  Cause: the host name did not resolve. Check EMAIL_HOST and the network."
+    return "  Run: python manage.py email_status --probe"

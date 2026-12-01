@@ -456,3 +456,38 @@ class Argon2StartupCheckTests(SimpleTestCase):
         from apps.core.checks import argon2_hasher_check
 
         self.assertEqual(argon2_hasher_check(None), [])
+
+
+class SmtpAdviceTests(SimpleTestCase):
+    """A mail failure must name the likely cause, not just its class name."""
+
+    def advice(self, exc):
+        from apps.accounts.management.commands.check_smtp_delivery import _advice_for
+
+        return _advice_for(exc)
+
+    def test_a_rejected_login_points_at_the_app_password(self):
+        from smtplib import SMTPAuthenticationError
+
+        text = self.advice(SMTPAuthenticationError(535, b"bad credentials super-secret"))
+        self.assertIn("App password", text)
+        self.assertNotIn("super-secret", text)
+
+    def test_a_dropped_connection_points_at_the_network_and_the_probe(self):
+        from smtplib import SMTPServerDisconnected
+
+        text = self.advice(SMTPServerDisconnected("connection reset"))
+        self.assertIn("email_status --probe", text)
+        self.assertIn("465", text)
+        self.assertNotIn("connection reset", text)
+
+    def test_the_probe_never_logs_in(self):
+        # The probe only opens a TCP/TLS connection; it must not import or call
+        # the mail backend, so it can never send or authenticate anything.
+        import inspect
+
+        from apps.accounts.management.commands.email_status import Command
+
+        source = inspect.getsource(Command._probe)
+        self.assertNotIn("send_mail", source)
+        self.assertNotIn("login", source.replace("no login", ""))
