@@ -36,8 +36,17 @@ def content_security_policy():
         "manifest-src 'self'",
         "object-src 'none'",
         "base-uri 'self'",
+        # Google Sign-In is a form post to our own view, which redirects to
+        # accounts.google.com. Browsers apply form-action to redirect targets
+        # too, so without this origin the click is silently blocked and the
+        # button appears dead. Only added when the integration is configured,
+        # so the policy stays tight on a password-only install.
         "form-action 'self'",
     ]
+
+    if (getattr(settings, "GOOGLE_SIGN_IN_ENABLED", False)
+            and getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "")):
+        directives[-1] = "form-action 'self' https://accounts.google.com"
 
     frame_options = (getattr(settings, "X_FRAME_OPTIONS", "DENY") or "").upper()
     if frame_options == "DENY":

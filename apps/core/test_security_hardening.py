@@ -372,3 +372,36 @@ class UploadCeilingTests(SimpleTestCase):
 
         with self.settings(MAX_LIBRARY_PDF_MB=7):
             self.assertEqual(max_pdf_bytes(), 7 * 1024 * 1024)
+
+
+class GoogleSignInClickTests(TestCase):
+    """The Google button must never be a dead click.
+
+    Two ways it used to die silently: the CSP blocked the redirect to
+    accounts.google.com (form-action applies to redirect targets), and the
+    unconfigured state rendered a disabled button that looked clickable.
+    """
+
+    def test_the_csp_allows_the_google_redirect_when_configured(self):
+        from apps.core.security_headers import content_security_policy
+
+        with self.settings(GOOGLE_SIGN_IN_ENABLED=True,
+                           GOOGLE_OAUTH_CLIENT_ID="123.apps.googleusercontent.com"):
+            policy = content_security_policy()
+        self.assertIn("form-action 'self' https://accounts.google.com", policy)
+
+    def test_the_csp_stays_tight_without_google(self):
+        from apps.core.security_headers import content_security_policy
+
+        with self.settings(GOOGLE_SIGN_IN_ENABLED=False):
+            policy = content_security_policy()
+        self.assertIn("form-action 'self'", policy)
+        self.assertNotIn("accounts.google.com", policy.split("form-action")[1])
+
+    def test_an_unconfigured_site_explains_the_disabled_button(self):
+        with self.settings(GOOGLE_SIGN_IN_ENABLED=False):
+            response = self.client.get(reverse("accounts:login"))
+        body = response.content.decode()
+        self.assertIn("Continue with Google", body)
+        self.assertIn("not set up on this site yet", body)
+        self.assertIn("disabled", body)
