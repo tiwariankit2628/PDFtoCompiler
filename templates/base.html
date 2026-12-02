@@ -130,7 +130,7 @@
                     <p class="footer-mail-note">Opens Gmail &middot; <a href="{{ PLATFORM_SUPPORT_MAILTO }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}">use your mail app instead</a></p>
                     <ul class="list-unstyled footer-support-list">
                         <li><a href="{% url 'core:contact' %}">Contact page <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></li>
-                        <li><span>Payments run in test mode during verification</span></li>
+                        <li><span>{% if PAYMENTS_LIVE %}Payments are processed securely by Razorpay{% else %}Payments run in test mode during verification{% endif %}</span></li>
                     </ul>
                 </div>
             </div>

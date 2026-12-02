@@ -3,7 +3,7 @@
 Test mode must never take real money, live mode must never hand out a sandbox
 entitlement, and either mismatch closes checkout instead of guessing.
 """
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
 from apps.payments import gateway
@@ -105,3 +105,44 @@ class PlansPageWordingTests(TestCase):
         self.assertNotContains(response, "Test-mode billing history")
         self.assertContains(response, "Secure payments")
         self.assertContains(response, reverse("core:refund_policy"))
+        # The pack card itself must stop selling sandbox credits: it used to say
+        # "TEST MODE", ask the student to accept "test-mode terms" and offer a
+        # "Continue in test mode" button even with live keys installed.
+        self.assertNotContains(response, "ONE-TIME · TEST MODE")
+        self.assertNotContains(response, "Continue in test mode")
+        self.assertNotContains(response, "test-mode terms")
+        self.assertContains(response, "Continue to secure payment")
+
+
+SANDBOX_PHRASES = ("test mode", "test-mode", "no real money", "sandbox")
+
+
+class TemplateWordingGuardTests(SimpleTestCase):
+    """Every sandbox phrase in a student-facing template must be mode-gated.
+
+    A hard-coded "TEST MODE" card shipped once while live keys were installed;
+    this keeps that mistake from coming back in any of these templates.
+    """
+
+    TEMPLATES = (
+        "templates/payments/plans.html",
+        "templates/payments/pack_checkout.html",
+        "templates/payments/checkout.html",
+        "templates/base.html",
+        "templates/core/home.html",
+        "templates/founder/payments.html",
+    )
+
+    def test_sandbox_words_are_inside_a_mode_check(self):
+        import pathlib
+        from django.conf import settings
+
+        root = pathlib.Path(settings.BASE_DIR)
+        offenders = []
+        for name in self.TEMPLATES:
+            source = (root / name).read_text(encoding="utf-8")
+            for number, line in enumerate(source.splitlines(), start=1):
+                lowered = line.lower()
+                if any(phrase in lowered for phrase in SANDBOX_PHRASES) and "PAYMENTS_LIVE" not in line:
+                    offenders.append(f"{name}:{number}")
+        self.assertEqual(offenders, [], "sandbox wording leaked outside a PAYMENTS_LIVE branch")
