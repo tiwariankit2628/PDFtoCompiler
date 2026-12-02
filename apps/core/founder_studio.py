@@ -538,8 +538,14 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
             with transaction.atomic():
                 user = lock_founder_for_write(request)
                 series = get_object_or_404(TestSeries.objects.select_for_update(), pk=series_pk)
+                # of=("self",) is not cosmetic: source_paper is nullable, so
+                # select_related() turns the query into a LEFT OUTER JOIN and
+                # PostgreSQL refuses "FOR UPDATE" on the nullable side. SQLite
+                # (the local test database) accepts it, which is how this
+                # reached production once already.
                 slot = get_object_or_404(
-                    SeriesSlot.objects.select_for_update().select_related("source_paper"),
+                    SeriesSlot.objects.select_for_update(of=("self",))
+                    .select_related("source_paper"),
                     pk=slot_pk, series=series)
                 if slot.exam_id:
                     # Replacing a published test is allowed only while nobody
@@ -764,7 +770,8 @@ class AdminSlotActionView(FounderRequiredMixin, View):
             user = lock_founder_for_write(request)
             series = get_object_or_404(TestSeries.objects.select_for_update(), pk=series_pk)
             slot = get_object_or_404(
-                SeriesSlot.objects.select_for_update().select_related("exam"), pk=slot_pk, series=series)
+                SeriesSlot.objects.select_for_update(of=("self",)).select_related("exam"),
+                pk=slot_pk, series=series)
             exam = (Exam.objects.select_for_update().get(pk=slot.exam_id)
                     if slot.exam_id else None)
             if action in ("open", "close"):

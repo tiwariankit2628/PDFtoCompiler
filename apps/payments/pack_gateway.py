@@ -209,7 +209,11 @@ def apply_refund(payment_id, data, request=None):
         raise InvalidPayment("Payment for refund not found.")
     with transaction.atomic():
         lock_practice_user(initial.checkout.user)
-        payment = PackPayment.objects.select_for_update().select_related("checkout").get(pk=initial.pk)
+        # Both rows are written below, and checkout is a non-nullable FK, so
+        # name both tables: PostgreSQL refuses an unnamed FOR UPDATE that spans
+        # any outer join, and being explicit costs nothing here.
+        payment = PackPayment.objects.select_for_update(
+            of=("self", "checkout")).select_related("checkout").get(pk=initial.pk)
         refund_id, amount = data.get("id", ""), data.get("amount")
         if (not re.fullmatch(r"rfnd_[A-Za-z0-9]+", str(refund_id)) or type(amount) is not int or amount <= 0
                 or data.get("payment_id") != payment.provider_payment_id
