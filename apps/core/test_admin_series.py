@@ -3,6 +3,7 @@ import os
 import tempfile
 import uuid
 from decimal import Decimal
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.test import Client, TestCase, override_settings
@@ -778,3 +779,43 @@ class CardSolutionsEntryTests(StudioTestCase):
         source = client.get(reverse("founder:paper_review", args=[paper.pk]))
         self.assertEqual(source.status_code, 200)
         self.assertContains(source, solutions_url)
+
+
+class SlotUploadResilienceTests(StudioTestCase):
+    """The upload page must survive a broken side panel.
+
+    The founder reached /founder/admin/series/<n>/slot/<n>/upload/ and got a 500,
+    which blocks every series from ever being filled. The upload form is the
+    door to the whole workflow, so the optional panels (paid buyers, reviewed
+    tests to attach) may fail on real data without taking the page down.
+    """
+
+    def url(self, series, slot):
+        return reverse("founder:admin_slot_pdf_upload",
+                       kwargs={"series_pk": series.pk, "slot_pk": slot.pk})
+
+    def test_the_upload_page_renders_even_when_the_panels_explode(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        client = self.unlocked()
+        with patch("apps.core.founder_studio._series_paid_buyers", side_effect=RuntimeError("boom")), \
+                patch("apps.core.founder_studio.eligible_attach_exams", side_effect=RuntimeError("boom")):
+            response = client.get(self.url(series, slot))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Upload PDF")
+
+    def test_a_reviewed_paper_with_unreadable_assets_is_not_offered(self):
+        from apps.core.founder_studio import eligible_attach_exams
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        self.make_ready_exam(slot, attach=False)
+        with patch("apps.exams.series.series_content_is_private",
+                   side_effect=RuntimeError("private storage is unreadable")):
+            self.assertEqual(eligible_attach_exams(self.founder, series), [])
+
+    def test_the_upload_page_still_offers_the_form_for_a_fresh_card(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        response = self.unlocked().get(self.url(series, slot))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "pdf_file")

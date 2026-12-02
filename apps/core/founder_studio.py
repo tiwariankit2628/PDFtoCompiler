@@ -14,6 +14,7 @@ Access rules:
 * source PDFs and question assets stay in private storage;
 * paid-series content can never be replaced after publication.
 """
+import logging
 import random
 from datetime import timedelta
 from decimal import Decimal
@@ -42,6 +43,8 @@ from apps.questions.practice_views import _private_file_response
 from .founder_metrics import CAPTURED
 from .founder_security import FounderRequiredMixin, founder_audit, lock_founder_for_write
 from .founder_series import FounderPaperReviewView
+
+logger = logging.getLogger(__name__)
 
 PUBLISHED = Exam.ExamStatus.PUBLISHED
 DRAFT = Exam.ExamStatus.DRAFT
@@ -74,6 +77,20 @@ def _series_has_records(series):
 
 def _series_has_checkouts(series):
     return PackCheckout.objects.filter(series=series).exists()
+
+
+def _optional_panel(builder, fallback, label):
+    """Side panels must never stop a founder from uploading a paper.
+
+    The upload form is the door to the whole series workflow; a broken review
+    row, a lost file or a storage error in an unrelated panel may at worst
+    hide that panel, never turn the page into a 500.
+    """
+    try:
+        return builder()
+    except Exception:  # noqa: BLE001 - the page is more important than the panel
+        logger.exception("Founder slot page: %s panel failed", label)
+        return fallback
 
 
 def _series_paid_buyers(series):
@@ -493,8 +510,11 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
         return render(request, "founder/admin_slot_pdf_upload.html",
                       context(series=series, slot=slot, form=form,
                               replacing=bool(slot.source_paper_id or slot.exam_id),
-                              paid_buyers=_series_paid_buyers(series),
-                              attachable=eligible_attach_exams(request.user, series)))
+                              paid_buyers=_optional_panel(
+                                  lambda: _series_paid_buyers(series), 0, "paid buyers"),
+                              attachable=_optional_panel(
+                                  lambda: eligible_attach_exams(request.user, series), [],
+                                  "reviewed tests to attach")))
 
     def post(self, request, series_pk, slot_pk):
         series, slot = self._slot(series_pk, slot_pk)
@@ -597,14 +617,26 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
 
 
 def eligible_attach_exams(founder, series):
-    """Reviewed, privately stored tests that can still be placed on a card."""
+    """Reviewed, privately stored tests that can still be placed on a card.
+
+    One unreadable paper must not hide the list (or the page): a test whose
+    private assets cannot be checked is simply not offered.
+    """
     from apps.exams.series import series_content_is_private
     targets = [target for target in ExamTarget.values if track_for_target(target) == series.track]
     candidates = (Exam.objects.filter(creator_id=founder.pk, is_private_practice=False,
                                      is_classroom_only=False, target_type__in=targets,
                                      series_slot__isnull=True, exam_questions__isnull=False)
                   .distinct().order_by("-created_at"))
-    return [exam for exam in candidates if series_content_is_private(exam)]
+    safe = []
+    for exam in candidates:
+        try:
+            if series_content_is_private(exam):
+                safe.append(exam)
+        except Exception:  # noqa: BLE001 - an unreadable paper is not attachable
+            logger.exception("Series %s: could not check attachment safety for exam %s",
+                             series.pk, exam.pk)
+    return safe
 
 
 class AdminSlotAttachView(FounderRequiredMixin, View):
