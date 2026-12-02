@@ -29,6 +29,21 @@ def payments_live():
     return getattr(settings, "PAYMENTS_MODE", "test") == "live"
 
 
+def credits_allowed():
+    """May a verified capture mint access right now?
+
+    Live mode always may - taking real money and not honouring it is theft.
+    Test mode may only while sandbox credits are explicitly enabled, so a
+    sandbox payment can never be mistaken for a real one.
+    """
+    return payments_live() or bool(settings.ALLOW_TEST_PAYMENT_CREDITS)
+
+
+def grant_is_test():
+    """Real captures must be stored as real grants, sandbox ones as test grants."""
+    return not payments_live()
+
+
 def _weak(value):
     return not (value or "").strip() or any(marker in value.lower() for marker in WEAK_SECRET_MARKERS)
 
@@ -69,6 +84,10 @@ def client():
 
 
 def create_provider_checkout(checkout):
+    if payments_live():
+        # Legacy practice plans are no longer sold, and their entitlement path
+        # is sandbox-only: taking live money for one would grant nothing.
+        raise GatewayUnavailable("Earlier practice plans are not sold while live payments are on.")
     api = client()
     if checkout.billing == PracticePlan.Billing.ONE_TIME:
         obj = api.order.create({"amount": checkout.amount_paise, "currency": checkout.currency,
@@ -238,7 +257,7 @@ def record_reported_refund(checkout_id, payment_data, request=None):
     Legacy partial refunds historically retain access; a full refund revokes it.
     Recurring paid periods cannot safely be reconstructed from an API refund.
     """
-    if not settings.ALLOW_TEST_PAYMENT_CREDITS or payment_data.get("captured") is not True:
+    if not credits_allowed() or payment_data.get("captured") is not True:
         raise InvalidPayment("Provider did not confirm a captured payment.")
     if payment_data.get("status") not in ("captured", "refunded"):
         raise InvalidPayment("Invalid refunded payment state.")
@@ -286,7 +305,7 @@ def record_reported_refund(checkout_id, payment_data, request=None):
 
 def record_reported_subscription_refund(checkout_id, payment_data, subscription_data, request=None):
     """Record a refunded legacy subscription payment without guessing its period."""
-    if not settings.ALLOW_TEST_PAYMENT_CREDITS or payment_data.get("captured") is not True:
+    if not credits_allowed() or payment_data.get("captured") is not True:
         raise InvalidPayment("Provider did not confirm a captured payment.")
     if payment_data.get("status") not in ("captured", "refunded"):
         raise InvalidPayment("Invalid refunded payment state.")

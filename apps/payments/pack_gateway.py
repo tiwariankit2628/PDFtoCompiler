@@ -1,6 +1,5 @@
 """Razorpay TEST order verification and exactly-once pack accounting."""
 import re
-from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Sum
 
@@ -58,8 +57,8 @@ def _validate_capture_snapshot(checkout, payment_data, *, refund_recovery=False)
 
 
 def activate_capture(checkout_id, payment_data, request=None, *, refund_recovery=False):
-    if not settings.ALLOW_TEST_PAYMENT_CREDITS:
-        raise InvalidPayment("Test payment credits are disabled outside a sandbox.")
+    if not gateway.credits_allowed():
+        raise InvalidPayment("Payments cannot grant access in this configuration.")
     with transaction.atomic():
         initial = PackCheckout.objects.select_related("user").get(pk=checkout_id)
         lock_practice_user(initial.user)
@@ -96,10 +95,16 @@ def activate_capture(checkout_id, payment_data, request=None, *, refund_recovery
                 raise InvalidPayment("Payment requires reconciliation.")
             return checkout
         CreditGrant.objects.create(checkout=checkout, user=checkout.user, product=checkout.product,
-                                   units=checkout.units, remaining=checkout.units, is_test=True)
+                                   units=checkout.units, remaining=checkout.units,
+                                   is_test=gateway.grant_is_test())
         checkout.status = PackCheckout.Status.PAID
         checkout.save(update_fields=["status", "updated_at"])
-        log_audit(checkout.user, "PACK_TEST_PAYMENT_CAPTURED", f"Verified test payment for {checkout.reference}.", request=request)
+        if gateway.payments_live():
+            log_audit(checkout.user, "PACK_PAYMENT_CAPTURED",
+                      f"Verified live payment for {checkout.reference}.", request=request)
+        else:
+            log_audit(checkout.user, "PACK_TEST_PAYMENT_CAPTURED",
+                      f"Verified test payment for {checkout.reference}.", request=request)
         return checkout
 
 
@@ -133,7 +138,7 @@ def suspend_reported_refund(checkout_id, payment_data, request=None):
     Its capture marker and revocation commit atomically. Individual refund IDs
     are recorded later, from separately signed refund.processed webhooks.
     """
-    if not settings.ALLOW_TEST_PAYMENT_CREDITS or payment_data.get("captured") is not True:
+    if not gateway.credits_allowed() or payment_data.get("captured") is not True:
         raise InvalidPayment("Provider did not confirm a captured payment.")
     if payment_data.get("status") not in ("captured", "refunded"):
         raise InvalidPayment("Invalid refunded payment state.")

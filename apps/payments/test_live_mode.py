@@ -3,10 +3,14 @@
 Test mode must never take real money, live mode must never hand out a sandbox
 entitlement, and either mismatch closes checkout instead of guessing.
 """
+import hashlib
+import hmac
+import json
+
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 
-from apps.payments import gateway
+from apps.payments import gateway, pack_gateway
 
 LIVE_KEY = "rzp_live_Test1234abcd"
 TEST_KEY = "rzp_test_Unit123"
@@ -146,3 +150,104 @@ class TemplateWordingGuardTests(SimpleTestCase):
                 if any(phrase in lowered for phrase in SANDBOX_PHRASES) and "PAYMENTS_LIVE" not in line:
                     offenders.append(f"{name}:{number}")
         self.assertEqual(offenders, [], "sandbox wording leaked outside a PAYMENTS_LIVE branch")
+
+
+class LiveCaptureGrantTests(TestCase):
+    """Real money must create real, usable access - not a sandbox grant.
+
+    The first live payment on the site was captured and then refused with
+    "Payment could not be verified", because activation was still hard-wired
+    to the sandbox flag and every grant was written with is_test=True. These
+    tests pin both halves: the capture must be accepted, and the grant must be
+    one the live site treats as paid.
+    """
+
+    def setUp(self):
+        from apps.accounts.models import User
+        from apps.payments.models import PackCheckout
+
+        self.student = User.objects.create_user(
+            "live-buyer", "live-buyer@example.test", "Str0ng-Pass-9x!",
+            role=User.Roles.STUDENT, exam_track="jee", is_verified=True)
+        self.checkout = PackCheckout.objects.create(
+            user=self.student, product="classroom", product_name="Classroom student pack",
+            amount_paise=9900, units=20, provider_order_id="order_LiveTest0001")
+
+    def payment(self, **overrides):
+        data = {"id": "pay_LiveTest0001", "status": "captured", "captured": True,
+                "amount": 9900, "currency": "INR", "order_id": "order_LiveTest0001",
+                "amount_refunded": 0, "refund_status": None}
+        data.update(overrides)
+        return data
+
+    def credits(self):
+        from apps.payments.packs import balances
+        return {row["kind"]: row["paid"] for row in balances(self.student)}
+
+    @override_settings(PAYMENTS_MODE="live", RAZORPAY_KEY_ID=LIVE_KEY,
+                       RAZORPAY_KEY_SECRET="live-secret-value",
+                       RAZORPAY_WEBHOOK_SECRET="webhook-secret-value",
+                       ALLOW_TEST_PAYMENT_CREDITS=False)
+    def test_a_live_capture_is_accepted_and_grants_usable_credits(self):
+        from apps.payments.models import CreditGrant, PackCheckout
+
+        pack_gateway.activate_capture(self.checkout.pk, self.payment())
+
+        grant = CreditGrant.objects.get(checkout=self.checkout)
+        self.assertFalse(grant.is_test, "live money must never be stored as a sandbox grant")
+        self.assertEqual(grant.remaining, 20)
+        self.assertEqual(PackCheckout.objects.get(pk=self.checkout.pk).status,
+                         PackCheckout.Status.PAID)
+        self.assertEqual(self.credits()["classroom"], 20)
+
+    @override_settings(PAYMENTS_MODE="live", RAZORPAY_KEY_ID=LIVE_KEY,
+                       RAZORPAY_KEY_SECRET="live-secret-value",
+                       RAZORPAY_WEBHOOK_SECRET="webhook-secret-value",
+                       ALLOW_TEST_PAYMENT_CREDITS=False)
+    def test_an_underpaid_live_capture_is_still_refused(self):
+        from apps.payments.gateway import InvalidPayment
+        from apps.payments.models import CreditGrant
+
+        with self.assertRaises(InvalidPayment):
+            pack_gateway.activate_capture(self.checkout.pk, self.payment(amount=100))
+        self.assertFalse(CreditGrant.objects.filter(checkout=self.checkout).exists())
+
+    @override_settings(PAYMENTS_MODE="live", RAZORPAY_KEY_ID=LIVE_KEY,
+                       RAZORPAY_KEY_SECRET="live-secret-value",
+                       RAZORPAY_WEBHOOK_SECRET="webhook-secret-value",
+                       ALLOW_TEST_PAYMENT_CREDITS=False)
+    def test_the_signed_capture_webhook_unlocks_a_live_pack(self):
+        from apps.payments.models import PackCheckout
+        from django.test import Client
+
+        body = json.dumps({"event": "payment.captured",
+                           "payload": {"payment": {"entity": self.payment()}}})
+        signature = hmac.new(b"webhook-secret-value", body.encode(), hashlib.sha256).hexdigest()
+        response = Client().post("/payments/razorpay/webhook/", data=body,
+                                 content_type="application/json",
+                                 HTTP_X_RAZORPAY_SIGNATURE=signature,
+                                 HTTP_X_RAZORPAY_EVENT_ID="event_live_capture_1")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(PackCheckout.objects.get(pk=self.checkout.pk).status,
+                         PackCheckout.Status.PAID)
+        self.assertEqual(self.credits()["classroom"], 20)
+
+    @override_settings(PAYMENTS_MODE="test", RAZORPAY_KEY_ID=TEST_KEY,
+                       RAZORPAY_KEY_SECRET="test-secret-value",
+                       ALLOW_TEST_PAYMENT_CREDITS=True)
+    def test_a_test_capture_still_creates_a_test_grant(self):
+        from apps.payments.models import CreditGrant
+
+        pack_gateway.activate_capture(self.checkout.pk, self.payment())
+        self.assertTrue(CreditGrant.objects.get(checkout=self.checkout).is_test)
+
+    @override_settings(PAYMENTS_MODE="test", RAZORPAY_KEY_ID=TEST_KEY,
+                       RAZORPAY_KEY_SECRET="test-secret-value",
+                       ALLOW_TEST_PAYMENT_CREDITS=False)
+    def test_test_mode_without_sandbox_credits_still_refuses_to_grant(self):
+        from apps.payments.gateway import InvalidPayment
+        from apps.payments.models import CreditGrant
+
+        with self.assertRaises(InvalidPayment):
+            pack_gateway.activate_capture(self.checkout.pk, self.payment())
+        self.assertFalse(CreditGrant.objects.filter(checkout=self.checkout).exists())
