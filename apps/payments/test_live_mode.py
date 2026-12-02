@@ -251,3 +251,44 @@ class LiveCaptureGrantTests(TestCase):
         with self.assertRaises(InvalidPayment):
             pack_gateway.activate_capture(self.checkout.pk, self.payment())
         self.assertFalse(CreditGrant.objects.filter(checkout=self.checkout).exists())
+
+
+class RazorpayBrandingTests(SimpleTestCase):
+    """The payer must see the site's name and logo, not the account holder."""
+
+    @override_settings(PUBLIC_BASE_URL="https://parikshara.in")
+    def test_the_checkout_logo_is_an_absolute_url_to_a_real_file(self):
+        import os
+
+        from django.conf import settings
+        from django.test import RequestFactory
+
+        from apps.core.context_processors import platform_context
+
+        data = platform_context(RequestFactory().get("/"))
+        self.assertEqual(data["RAZORPAY_CHECKOUT_LOGO"],
+                         "https://parikshara.in/static/brand/parikshara-logo.png")
+        self.assertTrue(os.path.exists(
+            os.path.join(settings.BASE_DIR, "static", "brand", "parikshara-logo.png")))
+        self.assertTrue(data["RAZORPAY_THEME_COLOR"].startswith("#"))
+        self.assertEqual(data["PLATFORM_NAME"], "PARIKSHARA")
+
+    @override_settings(PUBLIC_BASE_URL="")
+    def test_without_a_public_base_url_no_logo_option_is_sent(self):
+        from django.test import RequestFactory
+
+        from apps.core.context_processors import platform_context
+
+        self.assertEqual(platform_context(RequestFactory().get("/"))["RAZORPAY_CHECKOUT_LOGO"], "")
+
+    def test_both_checkout_pages_hand_the_brand_to_razorpay(self):
+        import os
+
+        from django.conf import settings
+
+        for name in ("templates/payments/pack_checkout.html", "templates/payments/checkout.html"):
+            source = open(os.path.join(settings.BASE_DIR, name), encoding="utf-8").read()
+            self.assertIn("RAZORPAY_CHECKOUT_LOGO", source, name)
+            self.assertIn("image:", source, name)
+            self.assertIn("PLATFORM_NAME", source, name)
+            self.assertNotIn("name:'Practice plan'", source, name)

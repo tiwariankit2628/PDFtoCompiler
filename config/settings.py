@@ -324,6 +324,9 @@ LOCAL_PRACTICE_AI_MAX_QUESTIONS = os.environ.get("LOCAL_PRACTICE_AI_MAX_QUESTION
 RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+# Colour of the pay button inside Razorpay's checkout window; the brand name
+# and logo we pass there come from PLATFORM_NAME and static/brand/.
+RAZORPAY_THEME_COLOR = os.environ.get("RAZORPAY_THEME_COLOR", "#101528").strip()
 # "test" (default) accepts only rzp_test_ keys and needs sandbox credits on;
 # "live" accepts only rzp_live_ keys and refuses sandbox credits outright, so a
 # real customer can never be handed a test entitlement. Anything else falls back

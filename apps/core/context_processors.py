@@ -2,6 +2,13 @@ from datetime import datetime
 from urllib.parse import quote
 
 from django.conf import settings
+from django.templatetags.static import static
+
+
+def _absolute_static(path):
+    """A full https:// URL, because Razorpay fetches the logo itself."""
+    base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").rstrip("/")
+    return base + static(path) if base else ""
 
 
 def platform_context(request):
@@ -47,6 +54,11 @@ def platform_context(request):
         # Real money or sandbox? Templates change their wording, never the logic
         # (the gateway decides that), so a live site never says "test mode".
         "PAYMENTS_LIVE": getattr(settings, "PAYMENTS_MODE", "test") == "live",
+        # Razorpay's checkout window shows whatever brand we hand it. Without a
+        # logo and a name the payer only sees the account holder's legal name,
+        # so the shop looks like a person rather than the site they bought from.
+        "RAZORPAY_CHECKOUT_LOGO": _absolute_static("brand/parikshara-logo.png"),
+        "RAZORPAY_THEME_COLOR": getattr(settings, "RAZORPAY_THEME_COLOR", "#101528"),
         "DJANGO_ADMIN_HREF": (
             "/" + settings.DJANGO_ADMIN_PATH.strip("/") + "/"
             if getattr(settings, "ENABLE_DJANGO_ADMIN", False) else ""

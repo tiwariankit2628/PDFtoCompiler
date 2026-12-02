@@ -8,7 +8,7 @@
  const button=document.getElementById('pay-button'), output=document.getElementById('checkout-message');
  button.addEventListener('click', function(){
   if(typeof Razorpay === 'undefined'){output.textContent='Razorpay Checkout could not load. No payment has been confirmed.';return;}
-  const options={key:'{{ public_key|escapejs }}',name:'Practice plan',description:'{{ checkout.plan.name|escapejs }}',
+  const options={key:'{{ public_key|escapejs }}',name:'{{ PLATFORM_NAME|escapejs }}',description:'{{ checkout.plan.name|escapejs }}',{% if RAZORPAY_CHECKOUT_LOGO %}image:'{{ RAZORPAY_CHECKOUT_LOGO|escapejs }}',{% endif %}theme:{color:'{{ RAZORPAY_THEME_COLOR|escapejs }}'},
    {% if checkout.billing == 'recurring' %}subscription_id:'{{ checkout.provider_subscription_id|escapejs }}',{% else %}order_id:'{{ checkout.provider_order_id|escapejs }}',amount:{{ checkout.amount_paise }},currency:'INR',{% endif %}
    handler:function(result){button.disabled=true;output.textContent='Verifying with the server…';fetch('{% url "payments:verify" checkout.reference %}',{method:'POST',headers:{'Content-Type':'application/json','X-CSRFToken':document.querySelector('#csrf-holder input[name=csrfmiddlewaretoken]').value},body:JSON.stringify(result)})
     .then(async function(response){const data=await response.json();output.textContent=data.message||'Verification unavailable.';if(response.ok&&data.status==='verified'){window.location.href='{% url "payments:plans" %}';}else{button.disabled=false;}})
