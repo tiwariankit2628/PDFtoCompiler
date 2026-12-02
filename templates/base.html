@@ -61,7 +61,7 @@
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 py-2" aria-labelledby="userMenuButton">
                             <li><a class="dropdown-item py-2" href="{% url 'core:dashboard_router' %}"><i class="bi bi-grid me-2" aria-hidden="true"></i> Dashboard</a></li>
                             <li><a class="dropdown-item py-2" href="{% url 'accounts:profile' %}"><i class="bi bi-person me-2" aria-hidden="true"></i> My Profile</a></li>
-                            {% if user.is_staff or user.is_admin_role %}<li><a class="dropdown-item py-2" href="{% url 'admin:index' %}" target="_blank" rel="noopener"><i class="bi bi-gear me-2" aria-hidden="true"></i> Django Admin</a></li>{% endif %}
+                            {% if DJANGO_ADMIN_HREF and user.is_staff %}<li><a class="dropdown-item py-2" href="{{ DJANGO_ADMIN_HREF }}" target="_blank" rel="noopener"><i class="bi bi-gear me-2" aria-hidden="true"></i> Django Admin</a></li>{% endif %}
                             <li><hr class="dropdown-divider"></li>
                             <li><a class="dropdown-item py-2 text-danger" href="{% url 'accounts:logout' %}"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i> Sign Out</a></li>
                         </ul>
@@ -136,7 +136,7 @@
             </div>
             <div class="footer-bottom">
                 <span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }} · ALL RIGHTS RESERVED</span>
-                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="{{ PLATFORM_SUPPORT_GMAIL }}" target="_blank" rel="noopener">Support</a><span>MADE IN INDIA</span></span>
+                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="{% url 'core:terms' %}">Terms</a><a href="{% url 'core:privacy' %}">Privacy</a><a href="{% url 'core:refund_policy' %}">Refunds</a><a href="{{ PLATFORM_SUPPORT_GMAIL }}" target="_blank" rel="noopener">Support</a><span>MADE IN INDIA</span></span>
             </div>
         </div>
     </footer>

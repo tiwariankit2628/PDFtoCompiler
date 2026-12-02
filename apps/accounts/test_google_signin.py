@@ -88,7 +88,9 @@ class GoogleSignInWorkflowTests(TestCase):
             with self.subTest(changes=changes), override_settings(**changes):
                 self.assertIsNone(configuration())
                 page = self.client.get(reverse("accounts:login"), **HOST)
-                self.assertContains(page, "not configured")
+                # The button hint was reworded to plain language; keep the
+                # expectation on the shipped copy rather than the old string.
+                self.assertContains(page, "not set up")
                 self.assertContains(page, 'name="password"')
                 response = self.client.post(reverse("accounts:google_start"), **HOST)
                 self.assertRedirects(response, reverse("accounts:login"), fetch_redirect_response=False)

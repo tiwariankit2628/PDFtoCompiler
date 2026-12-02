@@ -1,0 +1,119 @@
+{% extends 'base.html' %}
+
+{% block title %}Privacy Policy{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-9">
+            <div class="mb-4">
+                <span class="badge text-bg-primary-subtle text-primary border border-primary-subtle mb-2 px-3 py-1">Legal</span>
+                <h1 class="fw-bold mb-2">Privacy Policy</h1>
+                <p class="text-muted mb-0">{{ POLICY.entity }} · {{ POLICY.address }} · Last updated {{ POLICY.effective_date }}</p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">1. What we collect</h2>
+                <ul class="text-muted mb-0">
+                    <li><strong>Account:</strong> name, email address, a hashed password, and whether you signed up as a student or a teacher.</li>
+                    <li><strong>Use of the platform:</strong> tests attempted, answers saved, marks, login times, browser type and IP address.</li>
+                    <li><strong>Payments:</strong> the payment reference and status that Razorpay sends us. We never see or store your card, UPI or net-banking details.</li>
+                    <li><strong>Sign in with Google, if you choose it:</strong> the email address and name on that Google account.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">2. Why we use it</h2>
+                <ul class="text-muted mb-0">
+                    <li>To create and secure your account, and to verify your email address.</li>
+                    <li>To run tests, save answers and show your results and analysis.</li>
+                    <li>To unlock the tests you have paid for, and to keep a record of that payment.</li>
+                    <li>To stop abuse, cheating and payment fraud.</li>
+                    <li>To answer your support requests and to meet our legal and tax duties.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">3. Our legal basis</h2>
+                <p class="text-muted mb-0">
+                    Your consent when you create an account, the performance of the service you buy, and our
+                    legitimate interest in keeping the platform safe and working.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">4. Who we share it with</h2>
+                <ul class="text-muted mb-0">
+                    <li><strong>Razorpay</strong> — to take and confirm payments.</li>
+                    <li><strong>Google</strong> — to send email and, if you choose it, to sign you in.</li>
+                    <li><strong>Authorities</strong> — only where the law requires it.</li>
+                </ul>
+                <p class="text-muted mb-0 mt-2">
+                    We do not sell your data, and we do not run third-party advertising trackers on this site.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">5. Cookies</h2>
+                <p class="text-muted mb-0">
+                    We use a session cookie to keep you signed in and a CSRF cookie to protect forms. There are
+                    no advertising or profiling cookies.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">6. How long we keep it</h2>
+                <ul class="text-muted mb-0">
+                    <li>Account and test records: while your account exists, then up to 12 months for legal and accounting records.</li>
+                    <li>Nightly backups: rotated, and deleted within 7 days.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">7. Your rights</h2>
+                <p class="text-muted mb-0">
+                    You can ask for a copy of your data, ask us to correct it, or ask us to delete your account.
+                    Write to <a href="mailto:{{ POLICY.email }}">{{ POLICY.email }}</a> from your registered
+                    address and we will respond within 30 days.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">8. Students under 18</h2>
+                <p class="text-muted mb-0">
+                    The platform is built for students aged 13 and above. If you are under 18, a parent or
+                    guardian must agree to this policy on your behalf.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">9. How we protect it</h2>
+                <ul class="text-muted mb-0">
+                    <li>Passwords are stored with Argon2 hashing, never in readable form.</li>
+                    <li>All traffic is served over HTTPS, and administrative access is limited and logged.</li>
+                    <li>Uploaded papers are kept out of the public web where they could be guessed.</li>
+                </ul>
+                <p class="text-muted mb-0 mt-2">No system is perfectly secure, but we work to keep the risk low.</p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">10. Grievance officer</h2>
+                <p class="text-muted mb-0">
+                    {{ POLICY.owner }}, {{ POLICY.address }} —
+                    <a href="mailto:{{ POLICY.email }}">{{ POLICY.email }}</a>.
+                    Complaints are acknowledged and answered within 30 days, as required by Indian law.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border">
+                <h2 class="h5 fw-bold">11. Changes</h2>
+                <p class="text-muted mb-0">
+                    If this policy changes, the new version appears on this page with a new date. See also our
+                    <a href="{% url 'core:terms' %}">Terms &amp; Conditions</a> and
+                    <a href="{% url 'core:refund_policy' %}">Refund Policy</a>.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

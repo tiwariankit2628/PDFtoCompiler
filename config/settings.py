@@ -3,6 +3,7 @@ Django settings for CBT Examination Platform.
 Configured for commercial-grade scalability, security, and modularity.
 """
 
+import datetime
 import os
 import sys
 from pathlib import Path
@@ -59,6 +60,26 @@ PLATFORM_SUPPORT_EMAIL = os.environ.get(
     "PLATFORM_SUPPORT_EMAIL", "pariksharasupport@gmail.com")
 if "testforge" in PLATFORM_SUPPORT_EMAIL.lower() or "testforge" in PLATFORM_NAME.lower():
     PLATFORM_SUPPORT_EMAIL = "pariksharasupport@gmail.com"
+
+# ------------------------------------------------------------------------------
+# LEGAL / POLICY FACTS
+# ------------------------------------------------------------------------------
+# The terms, privacy and refund pages must say who is actually selling. Those
+# facts come from the environment (POLICY_*) so an address or a GSTIN can be
+# corrected on the server without editing code. Defaults describe the current
+# business and stay deliberately conservative otherwise.
+POLICY_ENTITY_NAME = os.environ.get("POLICY_ENTITY_NAME", PLATFORM_NAME.title())
+POLICY_OWNER_NAME = os.environ.get("POLICY_OWNER_NAME", "Ankit Tiwari")
+POLICY_ADDRESS = os.environ.get("POLICY_ADDRESS", "Bihar, India")
+POLICY_JURISDICTION = os.environ.get("POLICY_JURISDICTION", "Patna, Bihar")
+POLICY_PHONE = os.environ.get("POLICY_PHONE", "").strip()
+POLICY_GSTIN = os.environ.get("POLICY_GSTIN", "").strip()
+POLICY_EFFECTIVE_DATE = os.environ.get(
+    "POLICY_EFFECTIVE_DATE", datetime.date.today().isoformat())
+try:
+    POLICY_REFUND_WINDOW_DAYS = max(1, int(os.environ.get("POLICY_REFUND_WINDOW_DAYS", "7")))
+except ValueError:
+    POLICY_REFUND_WINDOW_DAYS = 7
 
 # ------------------------------------------------------------------------------
 # APPLICATION DEFINITION

@@ -28,5 +28,25 @@ def platform_context(request):
         ),
         "PLATFORM_SUPPORT_MAILTO": "mailto:" + support_email,
         "CURRENT_YEAR": datetime.now().year,
+        # Legal facts for the terms / privacy / refund pages, so a proprietor
+        # can correct an address or GSTIN in .env instead of editing templates.
+        "POLICY": {
+            "entity": getattr(settings, "POLICY_ENTITY_NAME", "Parikshara"),
+            "owner": getattr(settings, "POLICY_OWNER_NAME", "Ankit Tiwari"),
+            "address": getattr(settings, "POLICY_ADDRESS", "Bihar, India"),
+            "jurisdiction": getattr(settings, "POLICY_JURISDICTION", "Patna, Bihar"),
+            "phone": getattr(settings, "POLICY_PHONE", ""),
+            "gstin": getattr(settings, "POLICY_GSTIN", ""),
+            "effective_date": getattr(settings, "POLICY_EFFECTIVE_DATE", ""),
+            "refund_days": getattr(settings, "POLICY_REFUND_WINDOW_DAYS", 7),
+            "email": support_email,
+        },
+        # Reversing "admin:index" raises NoReverseMatch when the admin urls are
+        # switched off in production, which used to turn every page into a 500
+        # for a signed-in staff member. Expose the path only when they exist.
+        "DJANGO_ADMIN_HREF": (
+            "/" + settings.DJANGO_ADMIN_PATH.strip("/") + "/"
+            if getattr(settings, "ENABLE_DJANGO_ADMIN", False) else ""
+        ),
     }
 
