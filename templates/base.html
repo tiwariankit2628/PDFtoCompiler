@@ -4,149 +4,146 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta http-equiv="X-UA-Compatible" content="ie=edge">
+    <meta name="theme-color" content="#171a19">
     <title>{% block title %}{{ PLATFORM_NAME }}{% endblock %} | {{ PLATFORM_NAME }}</title>
-    
-    {# Manifest storage rewrites these local assets; upstream pre-collection SRI hashes would block them. #}
-    <!-- Bootstrap 5.3 CSS -->
+    {# Local assets are rewritten by the production static manifest. #}
     <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
-    
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}">
-    
-    <!-- Custom CBT CSS -->
-    <link rel="stylesheet" href="{% static 'css/style.css' %}">
-    <link rel="stylesheet" href="{% static 'css/question-content.css' %}">
+    <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
+    <link href="{% static 'css/style.css' %}?v=20261201a" rel="stylesheet">
+    <link href="{% static 'css/question-content.css' %}?v=20261201a" rel="stylesheet">
+    <link href="{% static 'css/experience.css' %}?v=20261201a" rel="stylesheet">
+    <link rel="icon" href="{% static 'brand/favicon.svg' %}" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="{% static 'brand/parikshara-mark.svg' %}">
+    <link href="{% static 'css/brand.css' %}?v=20261102b" rel="stylesheet">
     <script defer src="{% static 'js/table-editor.js' %}"></script>
-    
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-
-    <!-- Main Navigation Bar -->
-    <nav class="navbar navbar-expand-lg navbar-cbt sticky-top">
-        <div class="container">
-            <a class="navbar-brand d-flex align-items-center fw-bold text-decoration-none gap-2" href="{% url 'core:home' %}">
-                <span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span>
-                <span class="navbar-brand-name">{{ PLATFORM_NAME }}</span>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <div class="brand-strip">
+        <div class="container brand-strip__inner">
+            <span class="brand-strip__tag"><span class="brand-strip__pulse" aria-hidden="true"></span> LIVE</span>
+            <p>JEE &amp; NEET mock series are open — <strong>the first test of every series is free</strong>.</p>
+            <a class="brand-strip__link" href="{% url 'accounts:register' %}?role=STUDENT">Start free <i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+        </div>
+    </div>
+    <nav class="navbar navbar-expand-lg navbar-cbt sticky-top" aria-label="Main navigation">
+        <div class="container pk-nav">
+            <a class="navbar-brand d-flex align-items-center text-decoration-none" href="{% url 'core:home' %}" aria-label="{{ PLATFORM_NAME }} home">
+                <img class="brand-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="44" height="44" decoding="async">
+                <span class="brand-lockup">
+                    <span class="navbar-brand-name">{{ PLATFORM_NAME }}</span>
+                    <span class="brand-caption">JEE · NEET · TEST PRACTICE</span>
+                </span>
             </a>
-
             <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#cbtNavbar" aria-controls="cbtNavbar" aria-expanded="false" aria-label="Toggle navigation">
                 <span class="navbar-toggler-icon"></span>
             </button>
-
             <div class="collapse navbar-collapse" id="cbtNavbar">
-                <ul class="navbar-nav me-auto mb-2 mb-lg-0 ms-lg-4">
-                    <li class="nav-item">
-                        <a class="nav-link fw-medium" href="{% url 'core:contact' %}">Contact</a>
-                    </li>
+                <ul class="navbar-nav pk-nav__links">
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#how-it-works">How it works</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#showcase">The experience</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-student">For students</a></li>
+                    <li class="nav-item"><a class="nav-link" href="{% url 'core:home' %}#role-teacher">For teachers</a></li>
+                    <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'public_series' or request.resolver_match.url_name == 'public_series_detail' %} is-current{% endif %}" href="{% url 'public_series' %}">Test series</a></li>
+                    <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'plans' %} is-current{% endif %}" href="{% url 'core:home' %}#pricing">Pricing</a></li>
+                    <li class="nav-item"><a class="nav-link{% if request.resolver_match.url_name == 'contact' %} is-current{% endif %}" href="{% url 'core:contact' %}">Contact</a></li>
                 </ul>
-
-                <div class="navbar-actions d-flex align-items-center gap-2">
+                <div class="navbar-actions pk-nav__actions d-flex align-items-center">
                     {% if user.is_authenticated %}
-                        <div class="dropdown navbar-account">
-                            <button class="btn btn-cbt-outline dropdown-toggle d-flex align-items-center gap-2 navbar-account-toggle" type="button" id="userMenuButton" data-bs-toggle="dropdown" aria-expanded="false">
-                                <i class="bi bi-person-circle fs-5 text-coral"></i>
-                                <span class="navbar-account-name" title="{{ user.first_name|default:user.username }}">{{ user.first_name|default:user.username }}</span>
-                                <span class="badge rounded-pill text-bg-light border text-uppercase navbar-role-badge" title="{{ user.get_role_display }}" style="font-size: 0.68rem;">{{ user.get_role_display }}</span>
-                            </button>
-                            <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 py-2" aria-labelledby="userMenuButton">
-                                <li><a class="dropdown-item py-2" href="{% url 'core:dashboard_router' %}"><i class="bi bi-speedometer2 me-2 text-primary"></i> Dashboard</a></li>
-                                <li><a class="dropdown-item py-2" href="{% url 'accounts:profile' %}"><i class="bi bi-person me-2 text-secondary"></i> My Profile</a></li>
-                                {% if user.is_staff or user.is_admin_role %}
-                                <li><a class="dropdown-item py-2" href="/admin/" target="_blank"><i class="bi bi-gear me-2 text-danger"></i> Django Admin</a></li>
-                                {% endif %}
-                                <li><hr class="dropdown-divider"></li>
-                                <li><a class="dropdown-item py-2 text-danger" href="{% url 'accounts:logout' %}"><i class="bi bi-box-arrow-right me-2"></i> Sign Out</a></li>
-                            </ul>
-                        </div>
+                    <a href="{% url 'core:dashboard_router' %}" class="pk-signin d-none d-lg-inline-flex">Dashboard</a>
+                    <div class="dropdown navbar-account">
+                        <button class="btn pk-account-toggle dropdown-toggle d-flex align-items-center gap-2" type="button" id="userMenuButton" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-person-circle fs-5" aria-hidden="true"></i>
+                            <span class="navbar-account-name" title="{{ user.first_name|default:user.username }}">{{ user.first_name|default:user.username }}</span>
+                            <span class="pk-role-badge">{{ user.get_role_display }}</span>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0 py-2" aria-labelledby="userMenuButton">
+                            <li><a class="dropdown-item py-2" href="{% url 'core:dashboard_router' %}"><i class="bi bi-grid me-2" aria-hidden="true"></i> Dashboard</a></li>
+                            <li><a class="dropdown-item py-2" href="{% url 'accounts:profile' %}"><i class="bi bi-person me-2" aria-hidden="true"></i> My Profile</a></li>
+                            {% if user.is_staff or user.is_admin_role %}<li><a class="dropdown-item py-2" href="{% url 'admin:index' %}" target="_blank" rel="noopener"><i class="bi bi-gear me-2" aria-hidden="true"></i> Django Admin</a></li>{% endif %}
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item py-2 text-danger" href="{% url 'accounts:logout' %}"><i class="bi bi-box-arrow-right me-2" aria-hidden="true"></i> Sign Out</a></li>
+                        </ul>
+                    </div>
                     {% else %}
-                        <a href="{% url 'accounts:login' %}" class="btn btn-cbt-outline">Sign In</a>
-                        <a href="{% url 'accounts:register' %}" class="btn btn-cbt-primary">
-                            <span>Get Started Free</span>
-                            <i class="bi bi-arrow-right ms-1"></i>
-                        </a>
+                    <a href="{% url 'accounts:login' %}" class="pk-signin">Sign in</a>
+                    <a href="{% url 'accounts:register' %}" class="pk-cta">Get started <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
                     {% endif %}
                 </div>
             </div>
         </div>
     </nav>
 
-    <!-- Global Messages Toast / Notification -->
     {% include 'includes/messages.html' %}
+    <main id="main-content" class="flex-grow-1" tabindex="-1">{% block content %}{% endblock %}</main>
 
-    <!-- Main Dynamic Content -->
-    <main class="flex-grow-1">
-        {% block content %}{% endblock %}
-    </main>
-
-    <!-- Platform Footer -->
-    <footer class="footer-cbt">
+    <footer class="footer-cbt site-footer">
         <div class="container">
-            <div class="row g-4">
-                <div class="col-lg-4">
-                    <div class="d-flex align-items-center mb-3 text-white fw-bold fs-5 gap-2">
-                        <span class="brand-mark" aria-hidden="true"><i class="bi bi-fire"></i></span>
-                        <span>{{ PLATFORM_NAME }}</span>
-                    </div>
-                    <p class="small mb-3" style="color:#c9bdb0;">
-                        {{ PLATFORM_TAGLINE }}. Designed for high-stakes entrance exams, government recruitment, institutional assessments, and customized mock tests.
-                    </p>
-                    <div class="d-flex flex-wrap gap-2">
-                        <span class="badge" style="background:#332a24;color:#e5d9cb;"><i class="bi bi-shield-lock me-1"></i> Anti-Cheat Safe</span>
-                        <span class="badge" style="background:#332a24;color:#e5d9cb;"><i class="bi bi-lightning-charge me-1"></i> Real-time Recovery</span>
-                    </div>
+            <div class="footer-cta">
+                <div class="footer-cta__copy">
+                    <span class="footer-cta__kicker">START HERE</span>
+                    <h2>Your first test is free.</h2>
+                    <p>Pick JEE or NEET, sit one full paper in the real exam interface, and decide after you have read your own review.</p>
                 </div>
-
-                <div class="col-6 col-lg-2 offset-lg-1">
-                    <h6 class="fw-bold mb-3">Product</h6>
-                    <ul class="list-unstyled small">
-                        <li class="mb-2"><a href="{% url 'core:home' %}">Home</a></li>
-                        <li class="mb-2"><a href="{% url 'core:home' %}#features">CBT Engine</a></li>
-                        <li class="mb-2"><a href="{% url 'core:home' %}#features">PDF Compiler</a></li>
-                        <li class="mb-2"><a href="{% url 'accounts:register' %}">Create Account</a></li>
-                    </ul>
-                </div>
-
-                <div class="col-6 col-lg-2">
-                    <h6 class="fw-bold mb-3">Access</h6>
-                    <ul class="list-unstyled small">
-                        <li class="mb-2"><a href="{% url 'accounts:login' %}">Sign In</a></li>
-                        <li class="mb-2"><a href="{% url 'accounts:register' %}">Student Registration</a></li>
-                        <li class="mb-2"><a href="{% url 'accounts:register' %}">Teacher Registration</a></li>
-                        <li class="mb-2"><a href="{% url 'core:contact' %}">Contact & Inquiries</a></li>
-                    </ul>
-                </div>
-
-                <div class="col-lg-3">
-                    <h6 class="text-white fw-bold mb-3">Institutional Inquiries</h6>
-                    <p class="small text-secondary mb-2">Need a custom white-label CBT system for your school, college, or coaching institute?</p>
-                    <a href="mailto:{{ PLATFORM_SUPPORT_EMAIL }}" class="btn btn-sm btn-cbt-outline text-white border-secondary bg-transparent mb-3">
-                        <i class="bi bi-envelope me-1"></i> {{ PLATFORM_SUPPORT_EMAIL }}
-                    </a>
+                <div class="footer-cta__actions">
+                    <a class="button-primary" href="{% url 'accounts:register' %}?role=STUDENT">Create a free account <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+                    <a class="footer-cta__alt" href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Question%20about%20{{ PLATFORM_NAME|urlencode }}" target="_blank" rel="noopener">Ask a question first</a>
                 </div>
             </div>
 
-            <hr class="border-secondary my-4">
+            <div class="footer-topline"><span>{{ PLATFORM_TAGLINE|default:"BUILT FOR THE NEXT ATTEMPT" }}</span><i class="bi bi-arrow-up-right" aria-hidden="true"></i></div>
 
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-center small text-secondary">
-                <p class="mb-0">&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }}. All rights reserved.</p>
-                <div class="d-flex gap-3 mt-2 mt-md-0">
-                    <a href="#">Privacy Policy</a>
-                    <a href="#">Terms of Service</a>
-                    <a href="#">Security Statement</a>
+            <div class="row g-4 g-lg-5 footer-grid">
+                <div class="col-lg-4">
+                    <a href="{% url 'core:home' %}" class="footer-brand text-decoration-none" aria-label="{{ PLATFORM_NAME }} home">
+                        <img class="footer-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="44" height="44" loading="lazy" decoding="async">
+                        <span class="footer-lockup"><span class="footer-brand-name">{{ PLATFORM_NAME }}</span><span class="footer-brand-caption">MOCK TESTS FOR JEE &amp; NEET</span></span>
+                    </a>
+                    <p class="footer-intro">Numbered test series built from real papers, with every answer key checked by a person before a test goes live.</p>
+                    <p class="footer-business">Registered as <strong>{{ PLATFORM_NAME }}</strong> — a proprietorship of Ankit Tiwari, Bihar, India.</p>
                 </div>
+                <div class="col-6 col-lg-2">
+                    <h2 class="footer-heading">Product</h2>
+                    <ul class="list-unstyled">
+                        <li><a href="{% url 'public_series' %}">Test series</a></li>
+                        <li><a href="{% url 'core:home' %}#role-student">PDF practice</a></li>
+                        <li><a href="{% url 'core:home' %}#role-teacher">Classroom tests</a></li>
+                        <li><a href="{% url 'core:home' %}#pricing">Pricing</a></li>
+                    </ul>
+                </div>
+                <div class="col-6 col-lg-2">
+                    <h2 class="footer-heading">Account</h2>
+                    <ul class="list-unstyled">
+                        <li><a href="{% url 'accounts:register' %}?role=STUDENT">Student sign up</a></li>
+                        <li><a href="{% url 'accounts:register' %}?role=TEACHER">Teacher sign up</a></li>
+                        <li><a href="{% url 'accounts:login' %}">Sign in</a></li>
+                        <li><a href="{% url 'core:about' %}">About us</a></li>
+                    </ul>
+                </div>
+                <div class="col-lg-4">
+                    <h2 class="footer-heading">Need help?</h2>
+                    <p class="footer-contact">Stuck on a test, a payment or your account? Write to us — a person replies, usually within a working day.</p>
+                    <a class="footer-email" href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Help%20with%20{{ PLATFORM_NAME|urlencode }}" target="_blank" rel="noopener" aria-label="Write to support at {{ PLATFORM_SUPPORT_EMAIL }} in Gmail">
+                        <i class="bi bi-envelope-open" aria-hidden="true"></i><span>{{ PLATFORM_SUPPORT_EMAIL }}</span>
+                    </a>
+                    <p class="footer-mail-note">Opens Gmail &middot; <a href="{{ PLATFORM_SUPPORT_MAILTO }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}">use your mail app instead</a></p>
+                    <ul class="list-unstyled footer-support-list">
+                        <li><a href="{% url 'core:contact' %}">Contact page <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a></li>
+                        <li><span>Payments run in test mode during verification</span></li>
+                    </ul>
+                </div>
+            </div>
+            <div class="footer-bottom">
+                <span>&copy; {{ CURRENT_YEAR }} {{ PLATFORM_NAME }} · ALL RIGHTS RESERVED</span>
+                <span class="footer-bottom-links"><a href="{% url 'core:about' %}">About</a><a href="{% url 'core:contact' %}">Contact</a><a href="{{ PLATFORM_SUPPORT_GMAIL }}" target="_blank" rel="noopener">Support</a><span>MADE IN INDIA</span></span>
             </div>
         </div>
     </footer>
-
-    <!-- Bootstrap 5.3 Bundle with Popper -->
     <script src="{% static 'vendor/bootstrap/bootstrap.bundle.min.js' %}"></script>
-    
-    <!-- Custom Platform JS -->
     <script src="{% static 'js/main.js' %}"></script>
-    
+    <script defer src="{% static 'js/brand-motion.js' %}?v=20261102b"></script>
+    <script defer src="{% static 'js/upload-progress.js' %}"></script>
     {% block extra_js %}{% endblock %}
 </body>
 </html>
-

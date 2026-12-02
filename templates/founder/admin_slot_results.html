@@ -1,0 +1,76 @@
+{% extends 'founder/base.html' %}
+{% block title %}Results · card {{ slot.position }}{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:admin_series_detail' series.pk %}">← {{ series.title }}</a>
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">{{ series.track|upper }} · CARD {{ slot.position|stringformat:'02d' }} · RESULTS</p>
+    <h1>{{ exam.title }}<span class="heading-period">.</span></h1>
+    <p>{{ total }} attempt{{ total|pluralize }} recorded · {{ submitted }} finished. Founder trials are excluded.</p>
+  </div>
+  <div class="series-actions">
+    <a class="button button-light" href="{% url 'founder:admin_slot_preview' series.pk slot.pk %}">Preview &amp; keys</a>
+    <a class="button button-light" href="{% url 'founder:admin_slot_settings' series.pk slot.pk %}">Settings</a>
+    <a class="button button-light" href="{% url 'exams:teacher_exam_analytics' exam.pk %}">Cohort analytics</a>
+    <a class="button button-light" href="{% url 'exams:teacher_export_results_csv' exam.pk %}">Export CSV</a>
+  </div>
+</div>
+
+<div class="surface table-surface">
+  <div class="table-heading">
+    <div><h2>Candidate attempts</h2><p>Scores use the human-confirmed keys that were active during grading.</p></div>
+  </div>
+  <div class="table-scroll">
+    <table class="wide-table">
+      <thead>
+        <tr><th>#</th><th>Student</th><th>Status</th><th>Score</th><th>Percentage</th><th>Started</th><th>Submitted</th></tr>
+      </thead>
+      <tbody>
+        {% for attempt in attempts %}
+        <tr>
+          <td>{{ forloop.counter }}</td>
+          <td>{{ attempt.student.username }}{% if attempt.student.email %}<br><small>{{ attempt.student.email }}</small>{% endif %}</td>
+          <td><span class="badge-soft">{{ attempt.get_status_display }}</span></td>
+          <td>{{ attempt.score_obtained }} / {{ attempt.total_marks }}</td>
+          <td>{{ attempt.percentage }}%</td>
+          <td><small>{{ attempt.started_at|date:"d M Y, H:i" }}</small></td>
+          <td><small>{% if attempt.submitted_at %}{{ attempt.submitted_at|date:"d M Y, H:i" }}{% else %}—{% endif %}</small></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7" class="empty-table">No candidate has attempted this test yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+{% if previews %}
+<div class="surface table-surface" style="margin-top:18px">
+  <div class="table-heading">
+    <div><h2>Founder trial runs</h2><p>These never count as candidate results. Discard them whenever you like.</p></div>
+  </div>
+  <div class="table-scroll">
+    <table class="wide-table">
+      <thead><tr><th>#</th><th>Started</th><th>Status</th><th>Score</th><th>Action</th></tr></thead>
+      <tbody>
+        {% for attempt in previews %}
+        <tr>
+          <td>{{ forloop.counter }}</td>
+          <td><small>{{ attempt.started_at|date:"d M Y, H:i" }}</small></td>
+          <td><span class="badge-soft">{{ attempt.get_status_display }}</span></td>
+          <td>{{ attempt.score_obtained }} / {{ attempt.total_marks }}</td>
+          <td>
+            <form method="post" action="{% url 'founder:admin_trial_discard' attempt.attempt_uuid %}">
+              {% csrf_token %}
+              <button class="button button-light button-small" type="submit">Discard trial</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

@@ -82,9 +82,6 @@ body {
 
 /* ---- Bootstrap blue → ember overrides ------------------------------------ */
 .text-primary { color: var(--coral) !important; }
-.text-success { color: var(--success) !important; }
-.text-warning { color: var(--warning) !important; }
-.text-info { color: var(--amber) !important; }
 /* Respect Bootstrap's --bs-bg-opacity so bg-opacity-* utilities still work. */
 .bg-primary { background-color: rgba(var(--bs-primary-rgb), var(--bs-bg-opacity, 1)) !important; }
 .border-primary { border-color: var(--coral) !important; }
@@ -113,11 +110,6 @@ a:hover { color: #a1300f; }
 .btn-check:checked + .btn, .nav-pills .nav-link.active, .nav-pills .show > .nav-link {
   background-color: var(--coral) !important; border-color: var(--coral) !important; color: #fff !important;
 }
-.page-link { color: var(--coral-strong); }
-.page-link:hover { color: var(--coral); background-color: var(--coral-soft); border-color: var(--line); }
-.page-item.active .page-link { background-color: var(--coral); border-color: var(--coral); color: #fff; }
-.breadcrumb-item a { color: var(--coral-strong); text-decoration: none; }
-.breadcrumb-item a:hover { color: var(--coral); }
 .progress-bar { background-color: var(--coral); }
 .form-control:focus, .form-select:focus {
   border-color: var(--coral); box-shadow: 0 0 0 .22rem var(--bs-focus-ring-color);
@@ -308,12 +300,6 @@ a:hover { color: #a1300f; }
 .role-badge-teacher { background-color: var(--teal-soft); color: #0b6459; }
 .role-badge-student { background-color: var(--plum-soft); color: #6b2f77; }
 
-/* ---- Practice review hero ------------------------------------------------ */
-.review-hero { padding: 1rem 0; }
-.review-hero-link { color: var(--coral-strong); text-decoration: none; font-weight: 600; }
-.review-hero-link:hover { color: var(--coral); text-decoration: underline; }
-.review-hero-subtitle { color: var(--ink-soft); font-size: 0.95rem; }
-
 /* ---- Dashboard sidebar --------------------------------------------------- */
 .dashboard-sidebar { top: 86px; z-index: 10; border-radius: var(--cbt-radius); }
 .dashboard-sidebar .nav-link { color: var(--ink); border-radius: .6rem; font-weight: 600; transition: background .15s ease, color .15s ease; }
@@ -386,4 +372,107 @@ a:focus-visible, button:focus-visible,
   * { scroll-behavior: auto !important; }
   .card-hover-effect, .tile-3d, .btn-cbt-primary, .btn-cbt-outline, .btn-primary, .navbar-cbt { transition: none !important; }
   .card-hover-effect:hover, .tile-3d:hover, .btn-cbt-primary:hover, .btn-cbt-outline:hover { transform: none !important; }
+}
+
+/* ---- Ember overrides for Bootstrap utilities ---- */
+.text-primary   { color: var(--coral) !important; }
+.text-success   { color: var(--teal) !important; }
+.text-warning   { color: var(--amber) !important; }
+.text-info      { color: var(--plum) !important; }
+.bg-primary     { background-color: var(--coral) !important; }
+
+/* Pagination */
+.page-link              { color: var(--coral); }
+.page-link:hover        { color: var(--coral-strong); background-color: var(--coral-soft); border-color: var(--line); }
+.page-item.active .page-link { background-color: var(--coral); border-color: var(--coral); color: #fff; }
+
+/* Breadcrumbs */
+.breadcrumb-item a       { color: var(--coral); }
+.breadcrumb-item a:hover { color: var(--coral-strong); }
+
+/* Review-hero banner (practice_settings) */
+.review-hero          { background: linear-gradient(135deg, var(--ink) 0%, #3a302a 100%); color: #fff; padding: 2rem; border-radius: 1rem; }
+.review-hero-subtitle { color: rgba(255,255,255,.65); }
+.review-hero-link     { color: var(--amber); text-decoration: underline; }
+.review-hero-link:hover { color: #fff; }
+
+/* ---------------------------------------------------------------------------
+   Long-content safety
+   A long exam title, student name or category must never push a button out of
+   its card, and never widen the page on a phone. Grid columns are allowed to
+   shrink below their content (Bootstrap does not do this by default), and list
+   rows use .list-row so the text column shrinks while the action stays whole.
+--------------------------------------------------------------------------- */
+.row > * { min-width: 0; }
+
+/* Long e-mails, URLs and unbroken names wrap instead of creating sideways scroll. */
+body { overflow-wrap: break-word; }
+img, svg, video, canvas { max-width: 100%; }
+
+.min-w-0 { min-width: 0 !important; }
+
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  width: 100%;
+}
+.list-row__main { flex: 1 1 auto; min-width: 0; }
+.list-row__title, .list-row__main > strong { overflow-wrap: anywhere; }
+.list-row__action { flex: 0 0 auto; max-width: 100%; }
+
+@media (max-width: 575.98px) {
+  /* On a phone the action drops under the title instead of squeezing it. */
+  .list-row { flex-wrap: wrap; align-items: flex-start; }
+  .list-row__action { width: 100%; }
+  .list-row__action > .btn,
+  .list-row__action > .badge { width: 100%; text-align: center; }
+}
+
+/* ---------------------------------------------------------------------------
+   Label / value rows (exam checklist, question details)
+   A long subject or section name wraps inside its value column instead of
+   stretching the card past the screen.
+--------------------------------------------------------------------------- */
+.kv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: .75rem;
+  width: 100%;
+}
+.kv-row__label { flex: 0 0 auto; }
+.kv-row__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.badge-wrap {
+  max-width: 100%;
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* Belt and braces: even a row written the old way (label + one long badge)
+   cannot leave its card, because any child of a flex list row may shrink and a
+   badge may wrap onto more than one line. */
+.list-group-item.d-flex > * { min-width: 0; }
+.list-group-item .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+@media (max-width: 575.98px) {
+  /* Stacking keeps both halves readable on a phone. */
+  .kv-row { flex-direction: column; gap: .15rem; }
+  .kv-row__value { text-align: left; }
 }

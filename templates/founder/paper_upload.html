@@ -1,0 +1,12 @@
+{% extends 'founder/base.html' %}
+{% block title %}Upload a series paper{% endblock %}{% block breadcrumb %}Test series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:series_detail' slot.series_id %}">← Back to {{ slot.series.title }}</a>
+<div class="page-intro"><div><p class="eyebrow">{{ slot.series.track|upper }} · TEST {{ slot.position|stringformat:'02d' }}</p><h1>Upload a paper<span class="heading-period">.</span></h1><p>One PDF makes one test. Nothing goes live just by uploading.</p></div></div>
+<div class="notice notice-info">Your PDF is kept in private storage and processed locally on the server. Review the extracted questions, diagrams, options and answer keys before creating the test.</div>
+<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate data-extracting="true">{% csrf_token %}
+{% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
+<div class="founder-form-grid">{% for field in form %}<div class="field{% if field.name == 'pdf_file' or field.name == 'image_first' %} field-wide{% endif %}">{% if field.field.widget.input_type == 'checkbox' %}<label class="founder-check">{{ field }} {{ field.label }}</label>{% else %}<label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>{{ field }}{% endif %}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{% for error in field.errors %}<span class="form-error" role="alert">{{ error }}</span>{% endfor %}</div>{% endfor %}</div>
+<div class="form-actions"><button class="button button-coral">Upload &amp; extract locally</button><a class="button button-light" href="{% url 'founder:series_detail' slot.series_id %}">Cancel</a></div>
+</form>
+{% endblock %}

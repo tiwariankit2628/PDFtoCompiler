@@ -8,6 +8,7 @@ import io
 import os
 import tempfile
 from datetime import timedelta
+from unittest.mock import patch
 
 import pymupdf as fitz
 from PIL import Image
@@ -24,6 +25,7 @@ from .models import (
     AnswerStatus, ExtractedFigure, ExtractedQuestion, Question, QuestionFigure,
     QuestionOption, QuestionPaperUpload,
 )
+from .presentation import decorate_staged_question
 from .test_pdf_layout import make_two_column_pdf
 
 
@@ -67,6 +69,38 @@ class CropHelperUnitTests(SimpleTestCase):
         finally:
             doc.close()
 
+    def test_same_page_regions_form_one_uncropped_image_and_multipage_stays_ordered(self):
+        doc = fitz.open(); doc.new_page(width=400, height=300); doc.new_page(width=400, height=300)
+        self.addCleanup(doc.close)
+        regions = [{"page": 1, "box": [0, 0, .4, .4]}, {"page": 1, "box": [.6, .6, 1, 1]},
+                   {"page": 2, "box": [0, 0, 1, .5]}]
+        with patch("apps.questions.image_first.page_image", side_effect=[png("red"), png("blue"), png("green")]):
+            crops = render_question_crops(doc, regions)
+        self.assertEqual([crop[0] for crop in crops], [1, 2])
+        self.assertEqual(crops[0][1], [])  # source_regions retains both exact boxes
+        with Image.open(io.BytesIO(crops[0][2])) as image:
+            self.assertEqual(image.size, (60, 96))
+            self.assertEqual(image.getpixel((10, 10)), (255, 0, 0))
+            self.assertEqual(image.getpixel((10, 70)), (0, 0, 255))
+
+    def test_failed_same_page_part_does_not_masquerade_as_complete(self):
+        doc = fitz.open(); doc.new_page(width=400, height=300); doc.new_page(width=400, height=300)
+        self.addCleanup(doc.close)
+        regions = [{"page": 1, "box": [0, 0, .4, .4]}, {"page": 1, "box": [.6, .6, 1, 1]},
+                   {"page": 2, "box": [0, 0, 1, .5]}]
+        with patch("apps.questions.image_first.page_image", side_effect=[png("red"), ValueError("failed"), png("green")]):
+            crops = render_question_crops(doc, regions)
+        self.assertEqual([crop[0] for crop in crops], [2])
+
+    def test_bad_region_does_not_abort_other_pages_and_pages_are_ordered(self):
+        doc = fitz.open(); doc.new_page(width=400, height=300); doc.new_page(width=400, height=300)
+        self.addCleanup(doc.close)
+        regions = [{"page": 2, "box": [0, 0, 1, .5]}, {"page": 1, "box": [0, 0, 1, .5]}]
+        self.assertEqual([page for page, _, _ in render_question_crops(doc, regions)], [1, 2])
+        regions.append({"page": 1, "box": [1, 1, 0, 0]})
+        self.assertEqual([page for page, _, _ in render_question_crops(doc, regions)], [2])
+        self.assertEqual(detect_crop_answer_warning(doc, [{"page": 1, "box": [1, 1, 0, 0]}]), "")
+
     def test_regions_prefers_source_regions_then_primary(self):
         q = ExtractedQuestion(source_regions=[{"page": 2, "box": [0, 0, 1, 1]}], primary_image_region={"page": 1, "box": [0, 0, 1, 1]})
         self.assertEqual(question_crop_regions(q), [{"page": 2, "box": [0, 0, 1, 1]}])
@@ -94,6 +128,7 @@ class ImageFirstExtractionTests(TestCase):
         paper = QuestionPaperUpload.objects.create(
             title="IF teacher", category=self.category, subject="Science", uploaded_by=self.teacher,
             image_first=True, pdf_file=SimpleUploadedFile("if.pdf", make_two_column_pdf(), content_type="application/pdf"),
+            target_type="jee",
         )
         self.assertGreaterEqual(PDFQuestionExtractor(paper).extract(), 1)
         for q in paper.extracted_questions.all():
@@ -104,10 +139,89 @@ class ImageFirstExtractionTests(TestCase):
                 self.assertEqual(crop.option_key, "")
                 self.assertTrue(crop.image)  # public paper -> public storage
 
+    def test_review_keeps_exactly_one_main_crop_per_question(self):
+        """The review page shows one original image per question.
+
+        Statement, table and choice snapshots stay stored as a fallback, but
+        they must never be presented as additional copies of the same question.
+        """
+        paper = QuestionPaperUpload.objects.create(
+            title="Single crop", category=self.category, subject="Science", uploaded_by=self.teacher,
+            image_first=True, pdf_file=SimpleUploadedFile("single.pdf", make_two_column_pdf(), content_type="application/pdf"),
+            target_type="jee",
+        )
+        self.assertGreaterEqual(PDFQuestionExtractor(paper).extract(), 1)
+        for question in paper.extracted_questions.prefetch_related("figures"):
+            figures = list(question.figures.all())
+            self.assertTrue(any(figure.source == "question_crop" for figure in figures))
+            for figure in figures:
+                if figure.source == "question_crop":
+                    continue
+                # Every fallback crop is the same page area the main crop shows.
+                self.assertIsNotNone(figure.bounding_box)
+            decorate_staged_question(question, image_first=True, private=False)
+            # One image per source page: a question continued on a second page
+            # keeps its continuation, a single-page question has exactly one.
+            pages = {region.get("page") for region in (question.source_regions or [])
+                     if isinstance(region, dict)}
+            self.assertEqual(len(question.primary_crops), len(pages) or 1, question.question_number)
+            primary_ids = {figure.pk for figure in question.primary_crops}
+            self.assertFalse(primary_ids & {figure.pk for figure in question.supporting_crops})
+            self.assertEqual({figure.pk for figure in figures},
+                             primary_ids | {figure.pk for figure in question.supporting_crops})
+            self.assertTrue(question.blocking_issues is not None)
+
+    def test_advisory_notes_do_not_mark_a_question_for_review(self):
+        paper = QuestionPaperUpload.objects.create(
+            title="Advisory", category=self.category, subject="Science", uploaded_by=self.teacher,
+            image_first=False, pdf_file=SimpleUploadedFile("adv.pdf", make_two_column_pdf()), target_type="jee",
+        )
+        self.assertGreaterEqual(PDFQuestionExtractor(paper).extract(), 1)
+        question = paper.extracted_questions.first()
+        question.extraction_issues = [
+            "Mathematical formatting may be inaccurate; compare with the source.",
+            "Only 1 option(s) detected. Minimum 2 required for MCQ.",
+        ]
+        question.is_flagged = True
+        decorate_staged_question(question, image_first=True, private=False)
+        self.assertEqual(question.advisory_issues,
+                         ["Mathematical formatting may be inaccurate; compare with the source."])
+        self.assertEqual(question.blocking_issues,
+                         ["Only 1 option(s) detected. Minimum 2 required for MCQ."])
+
+    def test_text_mode_question_still_shows_its_original_region(self):
+        """A text question with a saved source crop must show it, once.
+
+        Only the recognised text is editable, and maths can lose a superscript,
+        so the reviewer has to be able to compare it with the printed region.
+        """
+        paper = QuestionPaperUpload.objects.create(
+            title="Text mode crops", category=self.category, subject="Science",
+            uploaded_by=self.teacher, image_first=False, target_type="jee",
+            pdf_file=SimpleUploadedFile("textmode.pdf", make_two_column_pdf(), content_type="application/pdf"),
+        )
+        question = ExtractedQuestion.objects.create(
+            paper=paper, question_number=1, question_text="Z = (A B)/(C D)",
+            options=[{"key": "A", "text": "4%"}, {"key": "B", "text": "6%"}],
+            detected_type=ExtractedQuestion.DetectedType.SINGLE, is_image_first=False,
+        )
+        stem = ExtractedFigure.objects.create(
+            paper=paper, question=question, page_number=1, order=0, source="stem-source",
+            image=SimpleUploadedFile("stem.png", png(), content_type="image/png"),
+        )
+        option = ExtractedFigure.objects.create(
+            paper=paper, question=question, page_number=1, order=1, source="option-source",
+            option_key="A", image=SimpleUploadedFile("opt.png", png(), content_type="image/png"),
+        )
+        decorate_staged_question(question, image_first=False, private=False)
+        self.assertEqual([figure.pk for figure in question.primary_crops], [stem.pk])
+        self.assertEqual([figure.pk for figure in question.supporting_crops], [option.pk])
+
     def test_image_first_off_generates_no_crops(self):
         paper = QuestionPaperUpload.objects.create(
             title="Plain teacher", category=self.category, subject="Science", uploaded_by=self.teacher,
             image_first=False, pdf_file=SimpleUploadedFile("plain.pdf", make_two_column_pdf(), content_type="application/pdf"),
+            target_type="jee",
         )
         self.assertGreaterEqual(PDFQuestionExtractor(paper).extract(), 1)
         self.assertFalse(paper.figures.filter(source="question_crop").exists())
@@ -127,8 +241,8 @@ class ImageFirstPrivatePracticeTests(TestCase):
         override.enable()
         os.makedirs(os.path.join(self.root.name, "static"), exist_ok=True)
         self.addCleanup(override.disable)
-        self.student = User.objects.create_user(username="if_owner", email="if_owner@example.test", password="x", role=User.Roles.STUDENT)
-        self.other = User.objects.create_user(username="if_other", email="if_other@example.test", password="x", role=User.Roles.STUDENT)
+        self.student = User.objects.create_user(username="if_owner", email="if_owner@example.test", password="x", role=User.Roles.STUDENT, exam_track="jee")
+        self.other = User.objects.create_user(username="if_other", email="if_other@example.test", password="x", role=User.Roles.STUDENT, exam_track="jee")
         self.client.force_login(self.student)
 
     def _upload(self, image_first=True):
@@ -136,6 +250,7 @@ class ImageFirstPrivatePracticeTests(TestCase):
             "title": "Secret IF practice", "subject": "Physics",
             "image_first": "on" if image_first else "",
             "pdf_file": SimpleUploadedFile("paper.pdf", make_two_column_pdf(), content_type="application/pdf"),
+            "target_type": "jee",
         })
         self.assertEqual(response.status_code, 302)
         paper = QuestionPaperUpload.objects.get(uploaded_by=self.student, is_student_private=True)
@@ -149,7 +264,7 @@ class ImageFirstPrivatePracticeTests(TestCase):
                 self.client.post(reverse("questions:practice_question_include", args=[question.pk]))
         included = list(paper.extracted_questions.filter(include_in_practice=True))
         response = self.client.post(reverse("questions:practice_settings", args=[paper.pk]), {
-            "duration_minutes": "30", "answer_key_text": keys, "acknowledge_review": "on", "passing_percentage": "0",
+            "duration_minutes": "30", "answer_key_text": keys, "confirm_answer_key": "on", "acknowledge_review": "on", "passing_percentage": "0",
         })
         self.assertEqual(response.status_code, 302, getattr(response, "context", ""))
         paper.refresh_from_db()
@@ -227,12 +342,13 @@ class PublicImageFirstShuffleTests(TestCase):
         self.addCleanup(override.disable)
         self.category = Category.objects.create(name="Pub", slug="pub", is_active=True)
         self.teacher = User.objects.create_user(username="pub_teacher", email="pub_teacher@example.test", role=User.Roles.TEACHER, is_staff=True)
-        self.student = User.objects.create_user(username="pub_student", email="pub_student@example.test", role=User.Roles.STUDENT)
+        self.student = User.objects.create_user(username="pub_student", email="pub_student@example.test", role=User.Roles.STUDENT, exam_track="jee")
 
     def test_public_image_first_keeps_options_in_order(self):
         bank = Question.objects.create(
             category=self.category, subject="Science", question_text="See image", is_image_first=True,
             creator=self.teacher, key_verified=True,
+            target_type="jee",
         )
         for i, key in enumerate("ABCD"):
             QuestionOption.objects.create(question=bank, option_key=key, option_text="", is_correct=(key == "C"), order=i)
@@ -240,6 +356,7 @@ class PublicImageFirstShuffleTests(TestCase):
         exam = Exam.objects.create(
             title="Public IF", slug="public-if", category=self.category, creator=self.teacher,
             status=Exam.ExamStatus.PUBLISHED, shuffle_options=True, image_first_mode=True,
+            target_type="jee",
         )
         eq = ExamQuestion.objects.create(exam=exam, question=bank, order=1, positive_marks=4, negative_marks=1)
         attempt = ExamAttempt.objects.create(exam=exam, student=self.student, expires_at=timezone.now() + timedelta(minutes=30))

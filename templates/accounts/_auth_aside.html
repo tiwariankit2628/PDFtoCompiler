@@ -1,0 +1,16 @@
+{% load static %}
+<aside class="auth-aside auth-aside--reset">
+    <div>
+        <a href="{% url 'core:home' %}" class="d-inline-flex align-items-center gap-2 text-decoration-none text-white">
+            <img class="brand-logo" src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="42" height="42">
+            <span class="auth-brand-name">{{ PLATFORM_NAME }}</span>
+        </a>
+        <span class="auth-aside-kicker">{{ aside_kicker }}</span>
+        <h2>{{ aside_title }}</h2>
+        <p class="point mt-3">{{ aside_point }}</p>
+    </div>
+    <div class="auth-aside-footer">
+        <span class="workspace-kicker">ONE STEP, THEN BACK TO WORK</span>
+        <p class="point small mb-0 mt-2">Need a hand? Write to {{ PLATFORM_SUPPORT_EMAIL }} and a person replies.</p>
+    </div>
+</aside>

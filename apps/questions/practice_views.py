@@ -5,24 +5,29 @@ import uuid
 import pymupdf as fitz
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import PermissionDenied
 from django.core.files.base import ContentFile
 from django.db import OperationalError, connection, transaction
-from django.db.models import Max
+from django.db.models import Exists, Max, OuterRef, Q
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
 from django.views import View
 
+from apps.accounts.models import User
 from apps.core.permissions import StudentRequiredMixin
+from apps.core.exam_targets import targets_for_track
 from apps.exams.models import Category, Exam, ExamAttempt, ExamQuestion
 from apps.payments.services import QuotaExceeded, FeatureUnavailable, consume, lock_practice_user, require_feature
 from apps.core.utils import log_audit
+from .answer_key_validation import answer_keys_set, confirmed_staged_key, edited_answer_status, staged_question_signature
 from .figure_utils import page_image, validate_box
 from .figure_views import _png_upload, _target
 from .models import AnswerStatus, ExtractedFigure, ExtractedQuestion, Question, QuestionFigure, QuestionOption, QuestionPaperUpload
 from .practice_forms import PracticeQuestionForm, PracticeSettingsForm, PracticeUploadForm, practice_question_error
-from .tasks import extract_private_practice_paper
+from .presentation import answer_key_preview_questions, decorate_staged_question, user_diagnostic
+from .tasks import extract_cloud_paper, extract_private_practice_paper
 
 
 def active_private_attempt(user):
@@ -49,15 +54,27 @@ class PrivateStudentMixin(StudentRequiredMixin):
                     and request.user.is_active and request.user.is_student):
                 # Coordinate with private test starts, which also lock this user.
                 with transaction.atomic():
-                    lock_practice_user(request.user)
-                    active = active_private_attempt(request.user)
-                    if active:
-                        messages.info(request, "Finish your active practice test before opening answers, the source paper or question bank.")
-                        response = redirect("exams:exam_session", attempt_uuid=active.attempt_uuid)
+                    # A track update may have committed while this request was
+                    # waiting. All authorization below must use the locked row.
+                    request.user = lock_practice_user(request.user)
+                    # This request may have entered before a concurrent email
+                    # change committed. Preserve the middleware's exception for
+                    # existing results, but block new review/test work.
+                    from apps.accounts.middleware import EmailVerificationMiddleware
+                    view_name = getattr(request.resolver_match, "view_name", None)
+                    if request.user.needs_email_verification and view_name not in EmailVerificationMiddleware.ALLOWED:
+                        response = redirect("accounts:verification_pending")
                     else:
-                        response = super().dispatch(request, *args, **kwargs)
+                        active = active_private_attempt(request.user)
+                        if active:
+                            messages.info(request, "Finish your active practice test before opening answers, the source paper or question bank.")
+                            response = redirect("exams:exam_session", attempt_uuid=active.attempt_uuid)
+                        else:
+                            response = super().dispatch(request, *args, **kwargs)
             else:
                 response = super().dispatch(request, *args, **kwargs)
+        except User.DoesNotExist:
+            raise Http404() from None
         except OperationalError as exc:
             if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
                 raise
@@ -69,12 +86,18 @@ class PrivateStudentMixin(StudentRequiredMixin):
 
 
 def owned_paper(user, pk):
-    return get_object_or_404(QuestionPaperUpload, pk=pk, uploaded_by=user, is_student_private=True)
+    # Unknown legacy papers remain available to their owner for review and
+    # explicit classification. Known papers from the other track are hidden.
+    allowed = targets_for_track(user.exam_track)
+    return get_object_or_404(QuestionPaperUpload.objects.filter(Q(target_type__in=allowed) | Q(target_type="")),
+                             pk=pk, uploaded_by=user, is_student_private=True)
 
 
 def owned_question(user, pk):
+    allowed = targets_for_track(user.exam_track)
     return get_object_or_404(
-        ExtractedQuestion.objects.select_related("paper").prefetch_related("figures"),
+        ExtractedQuestion.objects.select_related("paper").prefetch_related("figures").filter(
+            Q(paper__target_type__in=allowed) | Q(paper__target_type="")),
         pk=pk, paper__uploaded_by=user, paper__is_student_private=True,
     )
 
@@ -127,45 +150,101 @@ class PracticeListView(PrivateStudentMixin, View):
         ).select_related("exam")
         for attempt in overdue:
             attempt.auto_timeout_if_expired()
-        papers = QuestionPaperUpload.objects.filter(
-            uploaded_by=request.user, is_student_private=True
-        ).select_related("practice_exam").prefetch_related("practice_exam__attempts")
+        allowed = targets_for_track(request.user.exam_track)
+        active = ExamAttempt.objects.filter(
+            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now()),
+            student=request.user, status=ExamAttempt.AttemptStatus.IN_PROGRESS,
+        )
+        paper_conflicts = ExamQuestion.objects.filter(exam_id=OuterRef("practice_exam_id")).exclude(question__target_type__in=allowed)
+        papers = (QuestionPaperUpload.objects.filter(uploaded_by=request.user, is_student_private=True)
+                  .annotate(needs_exam_review=Exists(paper_conflicts),
+                            has_active_attempt=Exists(active.filter(exam_id=OuterRef("practice_exam_id"))))
+                  .filter(Q(target_type__in=allowed) | Q(target_type="") | Q(has_active_attempt=True))
+                  .select_related("practice_exam").prefetch_related("practice_exam__attempts"))
         # Do not share institutional result metrics with ungraded practice.
+        bank_conflicts = ExamQuestion.objects.filter(exam_id=OuterRef("pk")).exclude(question__target_type__in=allowed)
         bank_tests = (Exam.objects.filter(creator=request.user, is_private_practice=True, private_source_paper__isnull=True)
+                      .annotate(needs_exam_review=Exists(bank_conflicts),
+                                has_active_attempt=Exists(active.filter(exam_id=OuterRef("pk"))))
+                      .filter(Q(target_type__in=allowed) | Q(target_type="") | Q(has_active_attempt=True))
                       .prefetch_related("attempts").order_by("-created_at"))
         return render(request, "questions/practice_list.html", {"papers": papers, "bank_tests": bank_tests})
 
 
 class PracticeUploadView(PrivateStudentMixin, View):
     def get(self, request):
-        return render(request, "questions/practice_upload.html", {"form": PracticeUploadForm(), "max_pages": settings.PRACTICE_MAX_PDF_PAGES})
+        return render(request, "questions/practice_upload.html", {"form": PracticeUploadForm(user=request.user), "max_pages": settings.PRACTICE_MAX_PDF_PAGES})
 
     def post(self, request):
-        form = PracticeUploadForm(request.POST, request.FILES)
+        from apps.core import throttle
+        limits = dict(limit_name="THROTTLE_UPLOAD_LIMIT", window_name="THROTTLE_UPLOAD_WINDOW",
+                      default_limit=12, default_window=3600)
+        if throttle.is_blocked("upload", request, str(request.user.pk), **limits):
+            wait = throttle.penalise("upload", request, str(request.user.pk), **limits)
+            minutes = max(1, round(wait / 60))
+            # Parsing a PDF is the most expensive request in the app; the credit
+            # system limits spend, this limits the rate of work per account.
+            messages.error(request, "Too many uploads in the last hour. Your credits are safe — try "
+                           f"again in about {minutes} minute(s).")
+            retry_response = redirect("questions:practice_list")
+            retry_response["Retry-After"] = str(wait or limits["default_window"])
+            return retry_response
+        throttle.record_failure("upload", request, str(request.user.pk), **limits)
+        form = PracticeUploadForm(request.POST, request.FILES, user=request.user)
         if not form.is_valid():
             return render(request, "questions/practice_upload.html", {"form": form, "max_pages": settings.PRACTICE_MAX_PDF_PAGES})
         upload = form.cleaned_data["pdf_file"]
+        paper = None
+
+        def discard_rolled_back_file():
+            # Django file storage is not transactional. If the DB operation
+            # rolled back after writing the private upload, remove that orphan.
+            field = paper.private_pdf_file if paper is not None else None
+            if field and getattr(field, "_committed", False):
+                try:
+                    field.storage.delete(field.name)
+                except OSError:
+                    import logging
+                    logging.getLogger(__name__).warning("Could not remove a rolled-back private upload.")
+
         try:
             with transaction.atomic():
+                user = lock_practice_user(request.user)
+                if not user.is_active or not user.is_student:
+                    raise PermissionDenied()
+                if user.needs_email_verification:
+                    return redirect("accounts:verification_pending")
+                if form.cleaned_data["target_type"] not in targets_for_track(user.exam_track):
+                    form.add_error("target_type", "Your profile track changed. Choose a paper for your current exam.")
+                    return render(request, "questions/practice_upload.html", {"form": form, "max_pages": settings.PRACTICE_MAX_PDF_PAGES})
                 # Private practice extraction is local-only; PDFs are never sent
                 # to external providers (enforced by the form's local-only mode).
-                consume(request.user, "pdf_uploads")
-                paper = QuestionPaperUpload.objects.create(
+                from apps.payments.packs import debit
+                debit_record = debit(user, "pdf", f"pending-pdf:{uuid.uuid4()}")
+                paper = QuestionPaperUpload(
                     is_student_private=True, title=form.cleaned_data["title"],
-                    subject=form.cleaned_data["subject"], category=_system_category(),
-                    uploaded_by=request.user, private_pdf_file=upload, file_size_bytes=upload.size,
+                    subject=form.cleaned_data["subject"], target_type=form.cleaned_data["target_type"], category=_system_category(),
+                    uploaded_by=user, private_pdf_file=upload, file_size_bytes=upload.size,
                     total_pages=form.pdf_page_count,
                     extraction_mode=QuestionPaperUpload.ExtractionMode.LOCAL,
                     image_first=form.cleaned_data.get("image_first", True),
                 )
+                paper.save()
+                debit_record.resource_key = f"pdf:{paper.pk}"
+                debit_record.save(update_fields=["resource_key"])
         except (QuotaExceeded, FeatureUnavailable) as exc:
+            discard_rolled_back_file()
             messages.error(request, str(exc))
             return redirect("payments:plans")
         except OperationalError as exc:
+            discard_rolled_back_file()
             if connection.vendor != "sqlite" or "locked" not in str(exc).lower():
                 raise
             messages.warning(request, "Practice is busy. Please retry your upload.")
             return redirect("questions:practice_upload")
+        except Exception:
+            discard_rolled_back_file()
+            raise
         log_audit(request.user, "PRIVATE_PDF_UPLOADED", f"Private paper {paper.pk} uploaded.", request=request)
         task = extract_private_practice_paper
         try:
@@ -174,11 +253,32 @@ class PracticeUploadView(PrivateStudentMixin, View):
             else:
                 task.delay(paper.pk)
         except Exception:
-            # Preserve the source for manual entry; do not expose broker details.
-            paper.status = QuestionPaperUpload.ProcessingStatus.FAILED
-            paper.extraction_log = "Extraction could not be queued. You can add questions manually."
-            paper.save(update_fields=["status", "extraction_log"])
-            messages.warning(request, "Extraction could not be queued. Your PDF is saved and you can add questions manually.")
+            # A broker timeout is ambiguous: the worker may already have taken
+            # the job. Cancel only a still-PENDING job via the same atomic claim
+            # used by the worker. A late delivery will then refuse to run it.
+            pending = [QuestionPaperUpload.ProcessingStatus.PENDING]
+            if settings.CELERY_TASK_ALWAYS_EAGER and not paper.extracted_questions.exists() and not paper.figures.exists():
+                pending.append(QuestionPaperUpload.ProcessingStatus.PROCESSING)
+            cancelled = QuestionPaperUpload.objects.filter(pk=paper.pk, status__in=pending).update(
+                status=QuestionPaperUpload.ProcessingStatus.FAILED, updated_at=timezone.now(),
+                extraction_log="Extraction did not start. Your PDF is saved; you can add questions manually.",
+            )
+            if cancelled:
+                from apps.payments.packs import reverse_failed_pdf
+                returned = reverse_failed_pdf(f"pdf:{paper.pk}")
+                if returned:
+                    messages.warning(request, "Extraction could not be completed. Your PDF is saved for manual review and your credit was returned.")
+                else:
+                    messages.warning(request, "Extraction could not be completed. Your PDF is saved for manual review; contact support if credit reconciliation is needed.")
+            else:
+                # An eager worker may have already marked the empty failure and
+                # reversed its credit before re-raising. Do not mislabel that
+                # definite outcome as an uncertain broker response.
+                from apps.payments.models import CreditUse
+                if CreditUse.objects.filter(resource_key=f"pdf:{paper.pk}", reversed_at__isnull=False).exists():
+                    messages.warning(request, "Extraction failed. Your PDF is saved for manual review and your credit was returned.")
+                else:
+                    messages.warning(request, "The queue response was uncertain. Processing may already be underway; your PDF and credit record are preserved. Contact support if it remains stuck.")
         return redirect("questions:practice_settings", pk=paper.pk)
 
 
@@ -188,16 +288,20 @@ class PracticeSettingsView(PrivateStudentMixin, View):
         questions = list(paper.extracted_questions.prefetch_related("figures", "ai_suggestions").order_by("question_number", "id"))
         included = [q for q in questions if q.include_in_practice]
         for question in questions:
-            question.practice_error = practice_question_error(question)
+            decorate_staged_question(question, image_first=paper.image_first, private=True)
+            question.practice_error = practice_question_error(question, allow_confirmed_crop_choices=True)
+            question.preview_confirmed_key = confirmed_staged_key(question, AnswerStatus.STUDENT_CONFIRMED)
             question.latest_ai = next(iter(question.ai_suggestions.all()), None)
         return {
             "paper": paper, "questions": questions, "included": included,
             "total_questions": len(included),
+            "answer_key_preview_questions": answer_key_preview_questions(included, student=True),
             "total_marks": sum((q.positive_marks for q in included), Decimal("0.00")),
-            "keyed_count": sum(bool(q.correct_option) for q in included),
+            "keyed_count": sum(bool(confirmed_staged_key(q, AnswerStatus.STUDENT_CONFIRMED)) for q in included),
             "flagged_count": sum(q.is_flagged for q in included),
             "unassigned_figure_count": paper.figures.filter(question__isnull=True).count(),
-            "extraction_warnings": [line.removeprefix("Warning: ") for line in paper.extraction_log.splitlines() if line.startswith("Warning: ")],
+            "extraction_warnings": [user_diagnostic(line.removeprefix("Warning: ")) for line in paper.extraction_log.splitlines() if line.startswith("Warning: ")],
+            "extraction_log_display": user_diagnostic(paper.extraction_log),
             "cloud_usage": [line for line in paper.extraction_log.splitlines() if line.startswith((
                 "Gemini model:", "Gemini reported", "Gemini did not report usable token counts",
             ))],
@@ -219,19 +323,19 @@ class PracticeSettingsView(PrivateStudentMixin, View):
             paper = get_object_or_404(QuestionPaperUpload.objects.select_for_update(), pk=pk, uploaded_by=request.user, is_student_private=True)
             if paper.practice_exam_id:
                 return redirect("exams:exam_instructions", slug=paper.practice_exam.slug)
+            if paper.target_type not in targets_for_track(request.user.exam_track):
+                messages.error(request, "Choose this paper's target exam before creating the test.")
+                return redirect("questions:practice_settings", pk=paper.pk)
             editable(paper)
             included = list(paper.extracted_questions.filter(include_in_practice=True).prefetch_related("figures").order_by("question_number", "id"))
             form = PracticeSettingsForm(request.POST, questions=included, unassigned_count=paper.figures.filter(question__isnull=True).count())
             if not form.is_valid():
                 return render(request, "questions/practice_settings.html", self._context(paper, form))
-            try:
-                consume(request.user, "test_creations")
-            except QuotaExceeded as exc:
-                messages.error(request, str(exc))
-                return redirect("payments:plans")
+            # Creating a test from an already paid-for paper does not consume
+            # another PDF or classroom credit.
             exam = Exam.objects.create(
                 is_private_practice=True, slug=f"practice-{uuid.uuid4().hex}", title=paper.title,
-                subject=paper.subject, category=paper.category, creator=request.user,
+                subject=paper.subject, target_type=paper.target_type, category=paper.category, creator=request.user,
                 status=Exam.ExamStatus.PUBLISHED, is_free=True, max_attempts=0,
                 duration_minutes=form.cleaned_data["duration_minutes"],
                 total_marks=Decimal("0.00"), passing_percentage=form.cleaned_data["passing_percentage"] or Decimal("0.00"),
@@ -240,11 +344,22 @@ class PracticeSettingsView(PrivateStudentMixin, View):
                 description="Private practice from your PDF. Only questions with a supplied answer key are graded.",
             )
             for position, staged in enumerate(included, 1):
-                correct = form.answer_keys.get(staged.question_number, staged.correct_option).upper()
+                # A historical or extracted suggestion is not a confirmation.
+                # Keep it in staging but grade only an explicitly entered key or
+                # one the student previously confirmed in the question editor.
+                saved_key = confirmed_staged_key(staged, AnswerStatus.STUDENT_CONFIRMED)
+                correct = form.answer_keys.get(staged.question_number, saved_key)
+                is_typed = staged.detected_type in (ExtractedQuestion.DetectedType.MULTIPLE, ExtractedQuestion.DetectedType.NUMERICAL)
+                labels = (set(answer_keys_set(correct)) if staged.detected_type == ExtractedQuestion.DetectedType.MULTIPLE
+                          else {correct} if staged.detected_type == ExtractedQuestion.DetectedType.SINGLE and correct else set())
                 bank = Question.objects.create(
                     is_private_practice=True, key_verified=bool(correct), is_image_first=bool(staged.is_image_first),
+                    question_type=staged.detected_type, typed_key_verified=bool(is_typed and correct),
+                    numeric_key=Decimal(correct) if correct and staged.detected_type == ExtractedQuestion.DetectedType.NUMERICAL else None,
+                    numeric_tolerance=staged.numeric_tolerance, multi_scoring_mode=staged.multi_scoring_mode,
+                    partial_credit_per_choice=staged.partial_credit_per_choice,
                     answer_status=AnswerStatus.STUDENT_CONFIRMED if correct else AnswerStatus.NEEDS_REVIEW, category=paper.category, creator=request.user,
-                    source_paper=paper, subject=paper.subject or "General",
+                    source_paper=paper, target_type=paper.target_type, subject=paper.subject or "General",
                     question_text=staged.question_text, tables=staged.tables, source_regions=staged.source_regions, primary_image_region=staged.primary_image_region, explanation=staged.explanation,
                     private_image=staged.private_image.name,
                     positive_marks=staged.positive_marks, negative_marks=staged.negative_marks,
@@ -254,7 +369,7 @@ class PracticeSettingsView(PrivateStudentMixin, View):
                     key = option["key"].upper().strip()
                     options[key] = QuestionOption.objects.create(
                         question=bank, option_key=key, option_text=option.get("text", ""),
-                        is_correct=bool(correct) and key == correct, order=index,
+                        is_correct=key in labels, order=index,
                     )
                 for figure in staged.figures.all():
                     if figure.private_image:
@@ -267,11 +382,15 @@ class PracticeSettingsView(PrivateStudentMixin, View):
                     exam=exam, question=bank, order=position, section=paper.subject or "General",
                     positive_marks=staged.positive_marks, negative_marks=staged.negative_marks,
                 )
-                staged.correct_option = correct
-                staged.answer_status = AnswerStatus.STUDENT_CONFIRMED if correct else AnswerStatus.NEEDS_REVIEW
+                updates = ["approved_question", "status"]
+                if correct:
+                    staged.correct_option = correct
+                    staged.answer_status = AnswerStatus.STUDENT_CONFIRMED
+                    staged.typed_key_verified = is_typed
+                    updates.extend(["correct_option", "answer_status", "typed_key_verified"])
                 staged.approved_question = bank
                 staged.status = ExtractedQuestion.Status.APPROVED
-                staged.save(update_fields=["correct_option", "answer_status", "approved_question", "status"])
+                staged.save(update_fields=updates)
             exam.recalculate_marks()
             paper.practice_exam = exam
             paper.status = QuestionPaperUpload.ProcessingStatus.COMPLETED
@@ -299,20 +418,38 @@ class PracticeQuestionEditView(PrivateStudentMixin, View):
             if not form.is_valid():
                 return render(request, "questions/practice_question_edit.html", {"question": question, "form": form})
             data = form.cleaned_data
+            previous_content = staged_question_signature(question)
+            previous_key, previous_typed = question.correct_option, question.typed_key_verified
             figure_keys = {f.option_key for f in question.figures.all() if f.private_image}
+            question.detected_type = data["detected_type"]
             question.question_text = data["question_text"]
             question.tables = data["tables_data"]
-            question.options = [{"key": k, "text": data[f"option_{k}"].strip()} for k in "ABCDE" if data[f"option_{k}"].strip() or k in figure_keys]
-            question.correct_option = data["correct_option"]
-            question.answer_status = AnswerStatus.STUDENT_CONFIRMED if question.correct_option else AnswerStatus.NEEDS_REVIEW
+            crop_keys = set(data.get("visible_crop_choices") or [])
+            question.options = [{"key": k, "text": data[f"option_{k}"].strip(), "visible_in_crop": k in crop_keys}
+                                for k in "ABCDE" if data[f"option_{k}"].strip() or k in figure_keys or k in crop_keys]
+            question.numeric_tolerance = data["numeric_tolerance"]
+            question.multi_scoring_mode = data["multi_scoring_mode"]
+            question.partial_credit_per_choice = data["partial_credit_per_choice"]
+            changed = previous_content != staged_question_signature(question)
+            key = data.get("answer_key_value", "")
+            question.answer_status = edited_answer_status(previous_key, question.answer_status,
+                key, data["confirm_answer_key"], AnswerStatus.STUDENT_CONFIRMED, content_changed=changed)
+            question.typed_key_verified = bool(question.detected_type in (ExtractedQuestion.DetectedType.MULTIPLE, ExtractedQuestion.DetectedType.NUMERICAL)
+                and key and question.answer_status == AnswerStatus.STUDENT_CONFIRMED
+                and (data["confirm_answer_key"] or previous_typed and not changed and previous_key == key))
+            question.correct_option = key
             question.positive_marks = data["positive_marks"]
             question.negative_marks = data["negative_marks"]
             question.explanation = data["explanation"]
             question.is_flagged = not data["reviewed"]
             question.flag_reason = "" if data["reviewed"] else "Not yet checked against source."
             question.status = ExtractedQuestion.Status.REVIEWED
-            question.save(update_fields=["question_text", "tables", "options", "correct_option", "answer_status", "positive_marks", "negative_marks", "explanation", "is_flagged", "flag_reason", "status"])
-        messages.success(request, "Question saved.")
+            question.save(update_fields=["detected_type", "question_text", "tables", "options", "correct_option", "answer_status", "typed_key_verified", "numeric_tolerance", "multi_scoring_mode", "partial_credit_per_choice", "positive_marks", "negative_marks", "explanation", "is_flagged", "flag_reason", "status"])
+        if question.correct_option and (question.answer_status != AnswerStatus.STUDENT_CONFIRMED or
+                question.detected_type != ExtractedQuestion.DetectedType.SINGLE and not question.typed_key_verified):
+            messages.warning(request, "Question saved. Its answer is unconfirmed and will remain ungraded until you check it.")
+        else:
+            messages.success(request, "Question saved.")
         return redirect("questions:practice_settings", pk=question.paper_id)
 
 
@@ -400,18 +537,51 @@ class PracticeFigureFileView(PrivateStudentMixin, View):
     sensitive_during_attempt = True
     def get(self, request, pk):
         figure = get_object_or_404(ExtractedFigure, pk=pk, paper__uploaded_by=request.user, paper__is_student_private=True)
+        owned_paper(request.user, figure.paper_id)
         return _private_file_response(figure.private_image, "image/png")
+
+
+def _can_view_bank_asset(request, question):
+    """Track-scoped assets, with explicit exceptions for owned attempts.
+
+    A live pre-upgrade attempt must keep its images. Older result pages supply
+    an attempt UUID so past results still work after a student changes tracks,
+    without making every opposite-track bank image accessible by guessing IDs.
+    """
+    if question.target_type in targets_for_track(request.user.exam_track) or not question.target_type:
+        return True
+    related = question.exam_instances.filter(candidate_responses__attempt__student=request.user,
+                                              exam__is_private_practice=True, exam__creator=request.user)
+    if related.filter(
+        Q(candidate_responses__attempt__expires_at__isnull=True) |
+        Q(candidate_responses__attempt__expires_at__gt=timezone.now()),
+        candidate_responses__attempt__status=ExamAttempt.AttemptStatus.IN_PROGRESS,
+    ).exists():
+        return True
+    try:
+        attempt_id = uuid.UUID(request.GET.get("attempt", ""))
+    except (ValueError, TypeError, AttributeError):
+        return False
+    if active_private_attempt(request.user):
+        return False
+    return related.filter(candidate_responses__attempt__attempt_uuid=attempt_id,
+                          candidate_responses__attempt__status__in=ExamAttempt.FINAL_STATUSES).exists()
 
 
 class PracticeBankImageView(PrivateStudentMixin, View):
     def get(self, request, pk):
         question = get_object_or_404(Question, pk=pk, creator=request.user, is_private_practice=True)
+        if not _can_view_bank_asset(request, question):
+            raise Http404()
         return _private_file_response(question.private_image, "image/png")
 
 
 class PracticeBankFigureView(PrivateStudentMixin, View):
     def get(self, request, pk):
-        figure = get_object_or_404(QuestionFigure, pk=pk, question__creator=request.user, question__is_private_practice=True)
+        figure = get_object_or_404(QuestionFigure.objects.select_related("question"), pk=pk,
+                                   question__creator=request.user, question__is_private_practice=True)
+        if not _can_view_bank_asset(request, figure.question):
+            raise Http404()
         return _private_file_response(figure.private_image, "image/png")
 
 
@@ -444,7 +614,9 @@ class PracticeFigureManageView(PrivateStudentMixin, View):
                     figure = get_object_or_404(ExtractedFigure, pk=request.POST.get("figure_id"), question=question, paper=paper)
                     if action == "retarget":
                         figure.option_key = _target(request.POST.get("target"))
-                        figure.save(update_fields=["option_key"])
+                        if figure.option_key and figure.source == "question_crop":
+                            figure.source = "manual_crop"
+                        figure.save(update_fields=["option_key", "source"])
                         self._ensure_option(question, figure.option_key)
                     elif action == "unassign":
                         figure.question = None
@@ -456,9 +628,12 @@ class PracticeFigureManageView(PrivateStudentMixin, View):
                         if old:
                             transaction.on_commit(lambda: figure.private_image.storage.delete(old))
                 elif action in ("crop", "upload"):
-                    target = _target(request.POST.get("target"))
+                    raw_target = request.POST.get("target", "")
+                    original_crop = raw_target == "__crop__"
+                    target = "" if original_crop else _target(raw_target)
                     replace_id = request.POST.get("replace_id", "")
                     figure = get_object_or_404(ExtractedFigure, pk=replace_id, question=question, paper=paper) if replace_id else ExtractedFigure(paper=paper, question=question)
+                    keep_crop = original_crop or (figure.source == "question_crop" and not target)
                     old = figure.private_image.name
                     if action == "crop":
                         try:
@@ -469,11 +644,11 @@ class PracticeFigureManageView(PrivateStudentMixin, View):
                         with _open_private_pdf(paper) as document:
                             if not 1 <= page_number <= len(document):
                                 raise ValueError("That source page does not exist.")
-                            png = page_image(document[page_number - 1], box)
-                        figure.page_number, figure.bounding_box, figure.source = page_number, box, "manual_crop"
+                            png = page_image(document[page_number - 1], box, max_side=3200, scale=3) if keep_crop else page_image(document[page_number - 1], box)
+                        figure.page_number, figure.bounding_box, figure.source = page_number, box, "question_crop" if keep_crop else "manual_crop"
                     else:
                         png = _png_upload(request.FILES.get("image"))
-                        figure.page_number, figure.bounding_box, figure.source = question.page_number, [], "upload"
+                        figure.page_number, figure.bounding_box, figure.source = question.page_number, [], "question_crop" if keep_crop else "upload"
                     figure.option_key = target
                     figure.private_image.save(f"practice_{paper.pk}_figure.png", ContentFile(png), save=False)
                     figure.save()
@@ -484,7 +659,8 @@ class PracticeFigureManageView(PrivateStudentMixin, View):
                     raise ValueError("Unknown image operation.")
                 question.is_flagged = True
                 question.flag_reason = "Image assignment changed; check the question against its source."
-                question.save(update_fields=["options", "is_flagged", "flag_reason"])
+                question.answer_status = AnswerStatus.NEEDS_REVIEW
+                question.save(update_fields=["options", "is_flagged", "flag_reason", "answer_status"])
             except ValueError as exc:
                 messages.error(request, str(exc))
                 return redirect("questions:practice_figures", pk=question.pk)
@@ -514,7 +690,14 @@ class PracticeResultView(PrivateStudentMixin, View):
         result.update(estimate_context(attempt, result["rows"]))
         log_audit(request.user, "PRACTICE_RESULT_VIEWED", f"Private attempt {attempt.attempt_uuid} viewed.", request=request)
         history = (ExamAttempt.objects.filter(exam=attempt.exam, student=request.user)
-                   .exclude(status=ExamAttempt.AttemptStatus.IN_PROGRESS).order_by("-started_at", "-pk"))
+                   .exclude(status=ExamAttempt.AttemptStatus.IN_PROGRESS)
+                   .prefetch_related("responses__exam_question").order_by("-started_at", "-pk"))
+        for previous in history:
+            saved = list(previous.responses.all())
+            previous.comparison_legacy = any(row.key_confirmed_at_grading is None for row in saved)
+            previous.comparison_keyed = any(row.key_confirmed_at_grading is True for row in saved)
+            previous.comparison_marks = sum((row.exam_question.positive_marks for row in saved
+                                             if row.key_confirmed_at_grading is True), Decimal("0.00"))
         return render(request, "questions/practice_result.html", {
             "attempt": attempt, "exam": attempt.exam, "history": history,
             **result,
@@ -524,19 +707,14 @@ class PracticeResultView(PrivateStudentMixin, View):
 class PracticeHistoryView(PrivateStudentMixin, View):
     def get(self, request):
         from django.core.paginator import Paginator
-        from django.db.models import Count, Q
         attempts = (ExamAttempt.objects.filter(student=request.user, exam__creator=request.user,
                                                 exam__is_private_practice=True)
-                    .select_related("exam").order_by("-started_at", "-pk"))
+                    .select_related("exam").prefetch_related("responses").order_by("-started_at", "-pk"))
         page = Paginator(attempts, 25).get_page(request.GET.get("page"))
-        # Avoid presenting an entirely unkeyed paper as a zero score. Tests
-        # share immutable question versions across their own attempts.
-        exam_ids = {attempt.exam_id for attempt in page if attempt.status != ExamAttempt.AttemptStatus.IN_PROGRESS}
-        keyed_exams = set(ExamQuestion.objects.filter(exam_id__in=exam_ids, question__key_verified=True)
-            .annotate(correct_keys=Count("question__options", filter=Q(question__options__is_correct=True)))
-            .filter(correct_keys=1).values_list("exam_id", flat=True))
         for attempt in page:
-            attempt.has_verified_key = attempt.exam_id in keyed_exams
+            saved = list(attempt.responses.all())
+            attempt.has_verified_key = any(row.key_confirmed_at_grading is True for row in saved)
+            attempt.has_legacy_key_details = any(row.key_confirmed_at_grading is None for row in saved)
         return render(request, "questions/practice_history.html", {"page_obj": page})
 
 
@@ -544,6 +722,7 @@ class PracticeReportView(PrivateStudentMixin, View):
     sensitive_during_attempt = True
 
     def get(self, request, attempt_uuid):
+        from apps.core.utils import log_audit
         from .practice_analytics import compute_practice_result
         from .practice_report import generate_practice_report
         attempt = get_object_or_404(ExamAttempt.objects.select_related("exam"), attempt_uuid=attempt_uuid,
@@ -598,7 +777,8 @@ class PracticeFigurePoolView(PrivateStudentMixin, View):
                     PracticeFigureManageView._ensure_option(question, target)
                     question.is_flagged = True
                     question.flag_reason = "Image assignment changed; check the question against its source."
-                    question.save(update_fields=["options", "is_flagged", "flag_reason"])
+                    question.answer_status = AnswerStatus.NEEDS_REVIEW
+                    question.save(update_fields=["options", "is_flagged", "flag_reason", "answer_status"])
                 else:
                     raise ValueError("Choose an image action.")
             except (ValueError, TypeError) as exc:
@@ -614,9 +794,11 @@ class PracticeDeleteView(PrivateStudentMixin, View):
         import logging
         from .private_storage import private_practice_storage
 
-        owned_paper(request.user, pk)
         with transaction.atomic():
-            paper = get_object_or_404(QuestionPaperUpload.objects.select_for_update(), pk=pk, uploaded_by=request.user, is_student_private=True)
+            # Use the same fresh, locked track as a simultaneous profile change.
+            user = lock_practice_user(request.user)
+            owned_paper(user, pk)
+            paper = get_object_or_404(QuestionPaperUpload.objects.select_for_update(), pk=pk, uploaded_by=user, is_student_private=True)
             if paper.status in (paper.ProcessingStatus.PENDING, paper.ProcessingStatus.PROCESSING):
                 messages.warning(request, "Wait for extraction to finish before deleting this paper.")
                 return redirect("questions:practice_list")

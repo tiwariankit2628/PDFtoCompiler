@@ -35,8 +35,10 @@ class QuestionPaperUpload(models.Model):
         "Image-first practice", default=True,
         help_text="Show the original PDF question image in the test, with A/B/C/D buttons below.",
     )
-    # Private student material is stored separately from the teacher media tree.
+    # Student practice and teacher classroom papers have separate, owner-only
+    # workspaces. Both use non-public storage; neither is a public bank paper.
     is_student_private = models.BooleanField(default=False, db_index=True)
+    is_classroom_private = models.BooleanField(default=False, db_index=True)
     practice_exam = models.OneToOneField(
         "exams.Exam", on_delete=models.SET_NULL, null=True, blank=True,
         related_name="private_source_paper",
@@ -56,7 +58,10 @@ class QuestionPaperUpload(models.Model):
         related_name="uploaded_papers",
     )
     subject = models.CharField("Subject / Course", max_length=150, blank=True)
+    # Preserve legacy free text separately from the reviewed classification.
     target_exam = models.CharField("Target Examination", max_length=150, blank=True)
+    from apps.core.exam_targets import ExamTarget
+    target_type = models.CharField("Target examination", max_length=16, choices=ExamTarget.choices, blank=True, db_index=True)
     pdf_file = models.FileField(
         "Original PDF Paper",
         upload_to="question_papers/%Y/%m/",
@@ -93,6 +98,10 @@ class QuestionPaperUpload(models.Model):
         return f"{self.title} ({self.get_status_display()})"
 
     @property
+    def uses_private_storage(self):
+        return self.is_student_private or self.is_classroom_private
+
+    @property
     def pending_review_count(self):
         return self.extracted_questions.filter(status=ExtractedQuestion.Status.EXTRACTED).count()
 
@@ -122,23 +131,45 @@ class Question(models.Model):
         NUMERICAL = "numerical", "Numerical / Integer Value"
 
     is_private_practice = models.BooleanField(default=False, db_index=True)
+    # An immutable, privately stored snapshot used only by a code-only classroom
+    # test. It must never enter the shared teacher question bank.
+    is_classroom_snapshot = models.BooleanField(default=False, db_index=True)
     # When set, the CBT shows this question's original-PDF crop(s) as the primary
     # content; option text is optional because the printed choices are in the image.
     is_image_first = models.BooleanField(default=False)
     # Student bank edits use copy-on-write. Archived versions remain attached to
     # existing exams and preserve the text, options and answers of past attempts.
     is_bank_archived = models.BooleanField(default=False, db_index=True)
+    # Public bank questions imported from a PDF also need a confirmed,
+    # single-correct key. Keep the flag if their source paper is later deleted.
+    is_pdf_derived = models.BooleanField(default=False, editable=False)
     # Private keys are explicitly entered/confirmed by the student, never guessed.
     key_verified = models.BooleanField(default=False)
     answer_status = models.CharField(max_length=24, choices=AnswerStatus.choices, default=AnswerStatus.NEEDS_REVIEW)
+    # Legacy non-single option flags were never supported for grading. This is
+    # set only by an explicit confirmation of a typed multi/numerical key.
+    typed_key_verified = models.BooleanField(default=False)
+    numeric_key = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True)
+    numeric_tolerance = models.DecimalField(max_digits=18, decimal_places=6, default=0)
+    multi_scoring_mode = models.CharField(max_length=16, default="exact", choices=[
+        ("exact", "Exact set only"), ("per_correct", "Partial credit per correct choice"),
+    ])
+    partial_credit_per_choice = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     private_image = models.ImageField(
         upload_to="question_images/%Y/%m/", storage=private_practice_storage, blank=True
+    )
+    # Optional worked solution cut out of a separate solutions PDF. Copied into
+    # the exam snapshot at publish, so it is frozen exactly like the question.
+    solution_image = models.ImageField(
+        upload_to="question_solutions/%Y/%m/", storage=private_practice_storage, blank=True
     )
     category = models.ForeignKey(
         "exams.Category",
         on_delete=models.CASCADE,
         related_name="questions",
     )
+    from apps.core.exam_targets import ExamTarget
+    target_type = models.CharField("Target examination", max_length=16, choices=ExamTarget.choices, blank=True, db_index=True)
     subject = models.CharField("Subject", max_length=150, db_index=True)
     topic = models.CharField("Topic", max_length=150, blank=True, db_index=True)
     chapter = models.CharField("Chapter", max_length=150, blank=True)
@@ -288,15 +319,23 @@ class ExtractedQuestion(models.Model):
         max_length=20,
         choices=DetectedType.choices,
         default=DetectedType.SINGLE,
-        help_text="Heuristically detected during extraction. Verify before approval; never used for grading.",
+        help_text="Heuristically detected during extraction. Verify the type, key and scoring rules before creating a test or approving.",
     )
     answer_status = models.CharField(max_length=24, choices=AnswerStatus.choices, default=AnswerStatus.NEEDS_REVIEW)
+    # Typed keys are confirmed independently; legacy single-letter values on a
+    # multiple/numerical item must not become gradeable after an upgrade.
+    typed_key_verified = models.BooleanField(default=False)
     correct_option = models.CharField(
         "Answer Key",
-        max_length=10,
+        max_length=64,
         blank=True,
-        help_text="Key of correct option, e.g. 'A', 'B', 'C', 'D'",
+        help_text="Single choice A–E, multiple choices [A,C], or a numerical value, according to question type.",
     )
+    numeric_tolerance = models.DecimalField(max_digits=18, decimal_places=6, default=0)
+    multi_scoring_mode = models.CharField(max_length=16, default="exact", choices=[
+        ("exact", "Exact set only"), ("per_correct", "Partial credit per correct choice"),
+    ])
+    partial_credit_per_choice = models.DecimalField(max_digits=5, decimal_places=2, default=0)
     explanation = models.TextField("Explanation / Notes", blank=True)
     positive_marks = models.DecimalField(
         "Positive Marks", max_digits=5, decimal_places=2, default=4.0
@@ -312,6 +351,12 @@ class ExtractedQuestion(models.Model):
     )
     private_image = models.ImageField(
         upload_to="extracted_images/%Y/%m/", storage=private_practice_storage, blank=True
+    )
+    # The exact solution block cut from the solutions PDF (reviewed by the
+    # founder before it is applied). This is what students see, not a
+    # lossy transcription of printed maths.
+    solution_image = models.ImageField(
+        upload_to="extracted_solutions/%Y/%m/", storage=private_practice_storage, blank=True
     )
     include_in_practice = models.BooleanField(default=True)
     page_number = models.PositiveIntegerField("Source Page", default=1)
@@ -442,3 +487,33 @@ class PracticeLocalEstimate(models.Model):
     last_error = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class SolutionUpload(models.Model):
+    """A separate solutions/explanation PDF for one uploaded question paper.
+
+    The text is parsed locally and kept out of public storage. Nothing here
+    writes to a published test: the founder reviews the mapping and applies it
+    to the staged questions, and only a later publish copies explanations into
+    the immutable snapshot students see.
+    """
+
+    paper = models.ForeignKey(QuestionPaperUpload, on_delete=models.CASCADE,
+                              related_name="solution_uploads")
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                                    related_name="solution_uploads")
+    file = models.FileField(upload_to="solutions/%Y/%m/", storage=private_practice_storage)
+    parsed = models.JSONField(default=dict, blank=True,
+                              help_text="Question number -> extracted solution text.")
+    segments = models.JSONField(default=dict, blank=True,
+                                help_text="Question number -> page cuts used for the solution image.")
+    matched = models.PositiveIntegerField(default=0)
+    applied = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    applied_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Solutions for {self.paper_id}"

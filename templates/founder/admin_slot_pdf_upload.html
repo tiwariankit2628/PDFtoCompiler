@@ -1,0 +1,96 @@
+{% extends 'founder/base.html' %}
+{% block title %}Upload PDF for card {{ slot.position }}{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:admin_series_detail' series.pk %}">← {{ series.title }}</a>
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">{{ series.track|upper }} · CARD {{ slot.position|stringformat:'02d' }}</p>
+    <h1>{% if replacing %}Replace PDF{% else %}Upload PDF{% endif %}<span class="heading-period">.</span></h1>
+    <p>
+      {% if slot.position <= series.free_test_count %}<strong>Free card</strong> — every matching student can take this test.
+      {% else %}<strong>Paid card</strong> — students need series access (₹{{ series.price_rupees }}).{% endif %}
+    </p>
+  </div>
+</div>
+
+<div class="notice notice-info">
+  The PDF is stored privately and processed locally on this server. After extraction you review every
+  question, confirm every answer key, and only then publish the test.
+</div>
+
+{% if replacing %}
+<div class="notice notice-warn">
+  {% if slot.exam_id %}
+  <strong>This card already has a published test.</strong> Uploading here takes that test off the series
+  (it is kept as a draft, nothing is deleted) so you can review the new PDF and publish again.
+  This is only possible while no candidate has attempted the current test.
+  {% if paid_buyers %}
+  <br><strong>{{ paid_buyers }} student{{ paid_buyers|pluralize }} already paid for this series.</strong>
+  Nobody has attempted this test, so replacing its paper changes no score, no result and no payment:
+  their series access stays exactly as it is. The card shows "review needed" until you publish the new paper.
+  {% endif %}
+  {% else %}
+  <strong>Replacing keeps the old file for audit.</strong> Review work on the previous file will not carry over.
+  {% endif %}
+</div>
+{% endif %}
+
+<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate data-extracting="true">
+  {% csrf_token %}
+  {% if replacing %}<input type="hidden" name="replace" value="1">{% endif %}
+  {% if replacing and slot.exam_id and paid_buyers %}
+  <div class="field field-wide">
+    <label class="founder-check">
+      <input type="checkbox" name="confirm_paid_swap" value="1" required>
+      I understand {{ paid_buyers }} student{{ paid_buyers|pluralize }} already paid for this series and
+      nobody has attempted this test, so its paper can be swapped.
+    </label>
+  </div>
+  {% endif %}
+  {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
+  <div class="founder-form-grid">
+    {% for field in form %}
+    <div class="field{% if field.name == 'pdf_file' or field.name == 'image_first' %} field-wide{% endif %}">
+      {% if field.field.widget.input_type == 'checkbox' %}
+        <label class="founder-check">{{ field }} {{ field.label }}</label>
+      {% else %}
+        <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+        {{ field }}
+      {% endif %}
+      {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+      {% for error in field.errors %}<span class="form-error" role="alert">{{ error }}</span>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="button button-coral" type="submit">Upload &amp; extract locally</button>
+    <span class="small-note">Reading the PDF and saving every question can take 1–5 minutes; keep this page open.</span>
+    <a class="button button-light" href="{% url 'founder:admin_series_detail' series.pk %}">Cancel</a>
+  </div>
+</form>
+
+{% if attachable %}
+<div class="surface" style="margin-top:18px">
+  <h3 class="h5">Or use a test you already reviewed</h3>
+  <p class="small-note">
+    These reviewed tests are private, exclusive and still unused, so they can be placed on this card
+    instead of uploading another PDF.
+  </p>
+  <form method="post" action="{% url 'founder:admin_slot_attach' series.pk slot.pk %}">
+    {% csrf_token %}
+    <div class="field">
+      <label for="attach-exam">Reviewed test</label>
+      <select id="attach-exam" name="exam_id" required>
+        {% for exam in attachable %}
+        <option value="{{ exam.pk }}">{{ exam.title }} · {{ exam.exam_questions.count }} question{{ exam.exam_questions.count|pluralize }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="form-actions">
+      <button class="button button-light" type="submit">Place this test on the card</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

@@ -78,10 +78,12 @@ class StaticAssetTests(TestCase):
                         self.assertEqual(response.status_code, 200)
                         response.close()
 
+                # Source maps are deliberately not shipped: the vendor bundles
+                # carry no sourceMappingURL comment, so nothing requests a .map
+                # (see docs/security-audit-deploy.md, "Disabled source maps").
                 for name in (
-                    "vendor/bootstrap/bootstrap.min.css.map",
-                    "vendor/bootstrap/bootstrap.bundle.min.js.map",
-                    "vendor/chartjs/chart.umd.js.map",
+                    "vendor/bootstrap/bootstrap.min.css",
+                    "vendor/bootstrap/bootstrap.bundle.min.js",
                     "vendor/chartjs/chart.umd.min.js",
                     "vendor/katex/katex.min.css",
                     "vendor/katex/katex.min.js",
@@ -93,3 +95,10 @@ class StaticAssetTests(TestCase):
                         response = self.client.get(url)
                         self.assertEqual(response.status_code, 200, f"Missing collected file: {url}")
                         response.close()
+
+                # No source map may be published, even indirectly.
+                for name in ("vendor/bootstrap/bootstrap.min.css.map",
+                             "vendor/bootstrap/bootstrap.bundle.min.js.map",
+                             "vendor/chartjs/chart.umd.js.map"):
+                    with self.subTest(source_map=name), self.assertRaises(ValueError):
+                        staticfiles_storage.url(name)

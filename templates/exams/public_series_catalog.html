@@ -1,0 +1,54 @@
+{% extends 'base.html' %}
+{% block title %}NEET &amp; JEE test series{% endblock %}
+{% block extra_head %}
+<meta name="description" content="Full-length NEET and JEE mock test series: {{ cards|length }} series live. Each series opens with a free test, then one payment unlocks every test and the page-wise NCERT library.">
+<link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{% url 'public_series' %}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ PLATFORM_NAME }} test series">
+<meta property="og:description" content="Full-length mock tests with reviewed answer keys. First test of every series is free.">
+{% endblock %}
+{% block content %}
+<div class="container py-5">
+  <header class="mb-5">
+    <p class="small text-uppercase fw-bold text-muted mb-2">Test series</p>
+    <h1 class="display-5 fw-bold mb-3">Full-length mocks, reviewed by hand.</h1>
+    <p class="lead text-muted mb-0" style="max-width:720px;">
+      Every series starts with a <strong>free full test</strong> — no card, no trial limit.
+      One payment then unlocks every test in that series and the page-wise NCERT library on your track.
+    </p>
+  </header>
+
+  {% if not cards %}
+  <div class="surface-card p-4"><p class="mb-0 text-muted">No series is open yet. Check back soon.</p></div>
+  {% endif %}
+
+  <div class="row g-4">
+    {% for card in cards %}
+    <div class="col-md-6 col-xl-4">
+      <article class="surface-card h-100 p-4 d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <span class="badge text-bg-dark">{{ card.series.track|upper }}</span>
+          {% if card.free_tests %}<span class="badge text-bg-success">{{ card.free_tests }} FREE TEST{{ card.free_tests|pluralize|upper }}</span>{% endif %}
+        </div>
+        <h2 class="h5 fw-bold">{{ card.series.title }}</h2>
+        {% if card.series.description %}<p class="small text-muted">{{ card.series.description|truncatechars:120 }}</p>{% endif %}
+        <ul class="list-unstyled small text-muted mb-3">
+          <li>{{ card.tests }} full test{{ card.tests|pluralize }} · {{ card.questions }} questions</li>
+          <li>{{ card.minutes }} minutes of exam time</li>
+          {% if card.library.pages %}<li>Includes {{ card.library.pages }} NCERT page{{ card.library.pages|pluralize }} with questions</li>{% endif %}
+        </ul>
+        <div class="mt-auto d-flex justify-content-between align-items-center">
+          <div>
+            {% if card.series.price_paise %}<strong>₹{{ card.series.price_rupees }}</strong> <span class="small text-muted">one-time</span>
+            {% else %}<strong>Free</strong>{% endif %}
+          </div>
+          <a class="btn btn-cbt-primary btn-sm" href="{% url 'public_series_detail' card.series.pk %}">See the tests</a>
+        </div>
+      </article>
+    </div>
+    {% endfor %}
+  </div>
+
+  <p class="small text-muted mt-4 mb-0">Prices include every published test of that series. Answer keys and solutions are released only after a test closes.</p>
+</div>
+{% endblock %}

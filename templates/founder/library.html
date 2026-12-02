@@ -1,0 +1,79 @@
+{% extends 'founder/base.html' %}
+{% block title %}Page library{% endblock %}
+{% block breadcrumb %}Page library{% endblock %}
+{% block content %}
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">STUDY LIBRARY</p>
+    <h1>Page-wise library<span class="heading-period">.</span></h1>
+    <p>Upload a chapter PDF once. Every page becomes a private image with its own question.
+       The first {{ free_pages }} page{{ free_pages|pluralize }} of a chapter stay free; a student who has
+       paid for any series on the same track reads everything.</p>
+  </div>
+</div>
+
+{% if chapters %}
+<div class="surface table-surface">
+  <div class="table-scroll"><table class="wide-table">
+    <thead><tr><th>Track</th><th>Class</th><th>Chapter</th><th>Pages</th><th>Questions</th><th>Status</th><th></th></tr></thead>
+    <tbody>
+      {% for chapter in chapters %}
+      <tr>
+        <td>{{ chapter.track|upper }}</td>
+        <td>{{ chapter.class_level }}</td>
+        <td><strong>{{ chapter.number }}. {{ chapter.title }}</strong><br><small>{{ chapter.subject }}</small></td>
+        <td>{{ chapter.page_total }}</td>
+        <td>{{ chapter.question_total }}</td>
+        <td>{% if chapter.is_active %}<span class="badge-soft badge-good">Visible</span>{% else %}<span class="badge-soft">Hidden</span>{% endif %}</td>
+        <td><a class="button button-light button-small" href="{% url 'founder:library_chapter' chapter.pk %}">Open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% else %}
+<div class="notice notice-info">No chapter has been uploaded yet. Add the first one below.</div>
+{% endif %}
+
+<div class="surface" style="margin-top:18px">
+  <h2 class="h5">Add a chapter</h2>
+  <form method="post" enctype="multipart/form-data" class="founder-form">
+    {% csrf_token %}
+    <div class="founder-form-grid">
+      <div class="field">
+        <label for="lib-track">Exam track</label>
+        <select id="lib-track" name="track">
+          {% for value, label in track_choices %}<option value="{{ value }}"{% if value == 'neet' %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="lib-subject">Subject</label>
+        <input id="lib-subject" name="subject" value="Biology" maxlength="150">
+      </div>
+      <div class="field">
+        <label for="lib-class">Class</label>
+        <select id="lib-class" name="class_level">
+          {% for value, label in class_choices %}<option value="{{ value }}"{% if value == 12 %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label for="lib-number">Chapter number</label>
+        <input id="lib-number" name="number" type="number" min="1" max="60" required>
+      </div>
+      <div class="field">
+        <label for="lib-title">Chapter title</label>
+        <input id="lib-title" name="title" maxlength="200" required placeholder="e.g. Molecular Basis of Inheritance">
+      </div>
+      <div class="field field-wide">
+        <label for="lib-pdf">Chapter PDF</label>
+        <input id="lib-pdf" name="pdf_file" type="file" accept="application/pdf" required>
+        <small>One chapter per file, up to 50 MB. Pages are rendered on this server; nothing is uploaded to a third party.</small>
+      </div>
+    </div>
+    <div class="form-actions">
+      <button class="button button-coral" type="submit">Upload and read the pages</button>
+      <span class="small-note">Only upload material you have the right to publish. Textbook pages are usually copyrighted.</span>
+    </div>
+  </form>
+</div>
+{% endblock %}

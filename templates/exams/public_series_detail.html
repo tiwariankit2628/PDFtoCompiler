@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% block title %}{{ series.title }}{% endblock %}
+{% block extra_head %}
+<meta name="description" content="{{ series.title }} — {{ tests }} full-length {{ series.track|upper }} tests, {{ questions }} questions. First test free, then ₹{{ series.price_rupees }} one-time.">
+<link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{% url 'public_series_detail' series.pk %}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{ series.title }} · {{ tests }} free-then-paid tests">
+<meta property="og:description" content="{{ tests }} full-length tests, {{ questions }} questions, reviewed answer keys. First test free.">
+{% endblock %}
+{% block content %}
+<div class="container py-5">
+  <a class="small fw-bold text-decoration-none" href="{% url 'public_series' %}">← All test series</a>
+
+  <div class="row g-4 mt-1">
+    <div class="col-lg-8">
+      <p class="small text-uppercase fw-bold text-muted mb-2">{{ series.track|upper }}{% if series.subject %} · {{ series.subject }}{% endif %}</p>
+      <h1 class="display-6 fw-bold mb-3">{{ series.title }}</h1>
+      {% if series.description %}<p class="lead text-muted">{{ series.description }}</p>{% endif %}
+      <div class="d-flex flex-wrap gap-2 mb-4">
+        <span class="badge text-bg-light border p-2">{{ tests }} TEST{{ tests|pluralize|upper }}</span>
+        <span class="badge text-bg-light border p-2">{{ questions }} QUESTIONS</span>
+        <span class="badge text-bg-light border p-2">{{ minutes }} MINUTES</span>
+        {% if free_tests %}<span class="badge text-bg-success p-2">FIRST TEST FREE</span>{% endif %}
+      </div>
+
+      <h2 class="h5 fw-bold mb-3">What is inside</h2>
+      <div class="surface-card p-3 mb-4 table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead><tr><th>#</th><th>Test</th><th>Duration</th><th>Questions</th><th>Access</th></tr></thead>
+          <tbody>
+            {% for row in rows %}
+            <tr>
+              <td>{{ row.slot.position }}</td>
+              <td>{{ row.exam.title }}</td>
+              <td>{{ row.exam.duration_minutes }} min</td>
+              <td>{{ row.questions }}</td>
+              <td>{% if row.free %}<span class="badge text-bg-success">Free</span>{% else %}<span class="badge text-bg-light border">With series</span>{% endif %}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="h5 fw-bold mb-3">Why students use it</h2>
+      <ul class="text-muted">
+        <li>Full-length papers built for {{ series.track|upper }} — one sitting, real timer, negative marking.</li>
+        <li>Every question is reviewed by hand before it reaches you; a bad question is corrected, not hidden.</li>
+        <li>Answer keys and worked solutions open after the test closes.</li>
+        {% if library.pages %}<li>The page-wise NCERT library ({{ library.pages }} pages on {{ series.track|upper }}) is included with the same access.</li>{% endif %}
+        <li>Results, question-wise review and rank-style comparison after submission.</li>
+      </ul>
+    </div>
+
+    <div class="col-lg-4">
+      <div class="surface-card p-4 position-sticky" style="top:90px;">
+        {% if owned %}
+        <p class="badge text-bg-success p-2">You already have access</p>
+        <a class="btn btn-cbt-primary w-100 mt-2" href="{% url 'exams:series_detail' series.pk %}">Open in your dashboard</a>
+        {% else %}
+        <p class="small text-uppercase fw-bold text-muted mb-1">One-time access</p>
+        {% if series.price_paise %}
+        <p class="display-6 fw-bold mb-1">₹{{ series.price_rupees }}</p>
+        <p class="small text-muted mb-3">Every test in this series{% if library.pages %} + {{ library.pages }} NCERT pages{% endif %}. No subscription, no auto-renew.</p>
+        {% else %}
+        <p class="display-6 fw-bold mb-1">Free</p>
+        <p class="small text-muted mb-3">Every test in this series is open to students.</p>
+        {% endif %}
+        {% if first_free %}
+        <div class="alert alert-success py-2 small mb-3">Start with <strong>test {{ first_free.slot.position }}</strong> free — no payment needed.</div>
+        {% endif %}
+        {% if is_student %}
+        <a class="btn btn-cbt-primary w-100" href="{% url 'exams:series_detail' series.pk %}">{% if on_sale %}Unlock this series{% else %}Open the series page{% endif %}</a>
+        <p class="small text-muted mt-2 mb-0">Checkout opens on the series page, where the price and terms are shown again.</p>
+        {% elif signed_in %}
+        <a class="btn btn-cbt-primary w-100" href="{% url 'core:dashboard_router' %}">Open your dashboard</a>
+        {% else %}
+        <a class="btn btn-cbt-primary w-100" href="{% url 'accounts:register' %}?role=STUDENT">Create a free account</a>
+        <p class="small text-muted mt-2 mb-0">Free to join. Take the free test first, decide about the rest later.</p>
+        <a class="small fw-bold d-block mt-2" href="{% url 'accounts:login' %}">I already have an account</a>
+        {% endif %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

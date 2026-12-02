@@ -1,0 +1,231 @@
+{% extends 'founder/base.html' %}
+{% block title %}{{ series.title }}{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:admin_series' %}">← All series</a>
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">{{ series.track|upper }} · TEST STUDIO{% if series.subject %} · {{ series.subject }}{% endif %}</p>
+    <h1>{{ series.title }}</h1>
+    <p>{{ series.description|default:'No description yet.' }}</p>
+  </div>
+  <div class="series-actions">
+    <a class="button button-light" href="{% url 'founder:admin_series_edit' series.pk %}">Edit settings</a>
+    {% if series.is_active %}
+      <a class="button button-light" href="{% url 'founder:admin_series_student_view' series.pk %}">Student view</a>
+      <form method="post" action="{% url 'founder:admin_series_publish' series.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="unpublish">
+        <button class="button button-light" type="submit"
+                onclick="return confirm('Hide this series from students? Existing purchases, tests and results are kept.')">Hide from students</button>
+      </form>
+    {% else %}
+      <form method="post" action="{% url 'founder:admin_series_publish' series.pk %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="publish">
+        <button class="button button-coral" type="submit"
+                onclick="return confirm('Publish this series so students on the {{ series.track|upper }} track can see it?')">Publish series</button>
+      </form>
+    {% endif %}
+  </div>
+</div>
+
+<div class="metric-grid" style="margin-bottom:18px">
+  <div class="metric-card">
+    <div class="metric-top"><span>Test cards</span><span class="metric-icon coral"><i class="bi bi-grid-3x3-gap"></i></span></div>
+    <strong class="metric-value">{{ assigned }}/{{ series.expected_tests }}</strong>
+    <div class="metric-foot">{{ ready_count }} ready to sell · {{ total_questions }} question{{ total_questions|pluralize }}</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-top"><span>Candidates</span><span class="metric-icon teal"><i class="bi bi-people"></i></span></div>
+    <strong class="metric-value">{{ candidate_count }}</strong>
+    <div class="metric-foot">{{ attempt_count }} finished or active attempt{{ attempt_count|pluralize }}</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-top"><span>Buyers</span><span class="metric-icon amber"><i class="bi bi-bag-check"></i></span></div>
+    <strong class="metric-value">{{ buyer_count }}</strong>
+    <div class="metric-foot">₹{{ revenue_rupees }} collected</div>
+  </div>
+  <div class="metric-card">
+    <div class="metric-top"><span>Access</span><span class="metric-icon lavender"><i class="bi bi-lock"></i></span></div>
+    <strong class="metric-value">{% if series.price_paise == 0 %}Free{% else %}₹{{ series.price_rupees }}{% endif %}</strong>
+    <div class="metric-foot">
+      {% if series.price_paise == 0 %}Every test is free
+      {% else %}{{ series.free_test_count }} free test{{ series.free_test_count|pluralize }}, rest need access{% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="notice {% if series.is_active %}notice-info{% else %}notice-warn{% endif %}">
+  {% if series.is_active %}
+    <strong>Live.</strong> Students on the {{ series.track|upper }} track can see this series.
+  {% else %}
+    <strong>Draft.</strong> Students cannot see this series until you publish it.
+  {% endif %}
+  Card {{ series.free_test_count|default:1 }} is free for everyone; later cards need series access.
+  {% if on_sale %}<span class="badge-soft badge-good">Paid access on sale</span>
+  {% elif series.price_paise %}<span class="badge-soft">Paid access not on sale yet (publish at least one paid test)</span>{% endif %}
+</div>
+
+{% if missing_solutions %}
+<div class="notice notice-warn">
+  <strong>No step-by-step solutions yet.</strong>
+  {% for row in missing_solutions %}Test {{ row.slot.position }}{% if not forloop.last %}, {% endif %}{% endfor %}
+  {% if missing_solutions|length == 1 %}has{% else %}have{% endif %} no solutions attached.
+  You can add the solutions PDF at any time: open <em>Add solutions</em> on the card, check each cut, then save —
+  a published test can be updated in place (questions, keys and marks never change).
+</div>
+{% endif %}
+
+<div class="surface table-surface">
+  <div class="table-heading">
+    <div>
+      <h2>Test cards ({{ series.expected_tests }})</h2>
+      <p>Each card is one test. Upload a PDF, confirm the answer keys, publish the test, then run a trial to check it.
+        Step-by-step solutions are optional and can be attached at any time — press <em>Add solutions</em> on the card.</p>
+    </div>
+  </div>
+  <div class="table-scroll">
+    <table class="wide-table">
+      <thead>
+        <tr>
+          <th>Card</th><th>Type</th><th>Test</th><th>Questions</th><th>Keys</th>
+          <th>Solutions</th><th>Status</th><th>Attempts</th><th>Controls</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+        <tr id="slot{{ row.slot.pk }}">
+          <td><strong>{{ row.slot.position }}</strong></td>
+          <td>
+            {% if row.is_free_slot %}<span class="badge-soft badge-good">FREE</span>
+            {% else %}<span class="badge-soft">PAID</span>{% endif %}
+          </td>
+          <td>
+            {% if row.has_exam %}<strong>{{ row.exam.title }}</strong><br><small>{{ row.exam.duration_minutes }} min</small>
+            {% elif row.has_paper %}<em>PDF uploaded: {{ row.slot.source_paper.title }}</em><br><small>Not published yet</small>
+            {% else %}<em>Empty card</em>{% endif %}
+          </td>
+          <td>{{ row.question_count }}</td>
+          <td>
+            {% if not row.has_exam %}<span class="small-note">—</span>
+            {% elif row.keyed %}<span class="badge-soft badge-good">Confirmed</span>
+            {% else %}<span class="badge-soft badge-warn">Incomplete</span>{% endif %}
+          </td>
+          <td>
+            {% if row.solution_count %}
+              {% if row.solution_total and row.solution_count >= row.solution_total %}
+                <span class="badge-soft badge-good">{{ row.solution_count }} ready</span>
+              {% else %}
+                <span class="badge-soft badge-warn">{{ row.solution_count }}/{{ row.solution_total }}</span>
+              {% endif %}
+              {% if row.live_solution_count %}<br><small>{{ row.live_solution_count }} live</small>{% endif %}
+            {% elif row.has_paper %}
+              <span class="badge-soft badge-warn">Not added</span>
+            {% else %}
+              <span class="small-note">—</span>
+            {% endif %}
+          </td>
+          <td>
+            {% if not row.has_exam %}
+              {% if row.has_paper %}<span class="badge-soft badge-warn">Review needed</span>
+              {% else %}<span class="badge-soft">Empty</span>{% endif %}
+            {% elif row.is_open and row.ready %}<span class="badge-soft badge-good">Open</span>
+            {% elif row.is_open %}<span class="badge-soft badge-warn">Open · not ready</span>
+            {% else %}<span class="badge-soft">Closed</span>{% endif %}
+            {% if not series.is_active and row.has_exam %}<br><small>Series hidden</small>{% endif %}
+          </td>
+          <td>{{ row.attempt_count }}</td>
+          <td>
+            <div class="slot-actions">
+              {% if not row.has_exam %}
+                {% if row.has_paper %}
+                  <a class="button button-coral button-small"
+                     href="{% url 'founder:admin_slot_review' series.pk row.slot.pk row.slot.source_paper_id %}">Review &amp; publish</a>
+                  <a class="button button-light button-small" target="_blank" rel="noopener"
+                     href="{% url 'founder:paper_pdf' row.slot.source_paper_id %}">Source PDF ↗</a>
+                  {% if row.can_manage_solutions %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:paper_solutions' row.slot.source_paper_id %}">{% if row.solution_count %}Solutions{% else %}Add solutions{% endif %}</a>
+                  {% endif %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:admin_slot_pdf_upload' series.pk row.slot.pk %}?replace=1">Replace PDF</a>
+                {% else %}
+                  <a class="button button-coral button-small"
+                     href="{% url 'founder:admin_slot_pdf_upload' series.pk row.slot.pk %}">Upload PDF</a>
+                {% endif %}
+              {% else %}
+                <a class="button button-coral button-small"
+                   href="{% url 'founder:admin_slot_preview' series.pk row.slot.pk %}">Preview &amp; keys</a>
+                {% if row.has_paper %}
+                  {% if row.can_manage_solutions %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:paper_solutions' row.slot.source_paper_id %}">{% if row.solution_count %}Solutions{% else %}Add solutions{% endif %}</a>
+                  {% endif %}
+                {% endif %}
+                {% if row.preview %}
+                  <a class="button button-light button-small"
+                     href="{% url 'exams:exam_session' row.preview.attempt_uuid %}">Resume trial</a>
+                  <form method="post" action="{% url 'founder:admin_trial_discard' row.preview.attempt_uuid %}">
+                    {% csrf_token %}
+                    <button class="button button-light button-small" type="submit">Discard trial</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{% url 'founder:admin_slot_take' series.pk row.slot.pk %}">
+                    {% csrf_token %}
+                    <button class="button button-light button-small" type="submit">Run test</button>
+                  </form>
+                {% endif %}
+                {% if not row.attempt_count %}
+                  <a class="button button-light button-small"
+                     href="{% url 'founder:admin_slot_pdf_upload' series.pk row.slot.pk %}?replace=1"
+                     onclick="return confirm('Replace the PDF of card {{ row.slot.position }}? The current test is taken off the series (kept as a draft) and you review the new paper, then publish again.')">Replace PDF</a>
+                {% else %}
+                  <span class="small-note" title="Candidates have attempted this test; a new paper must go on another card.">Replace PDF unavailable — {{ row.attempt_count }} attempt{{ row.attempt_count|pluralize }}</span>
+                {% endif %}
+                <a class="button button-light button-small"
+                   href="{% url 'founder:admin_slot_settings' series.pk row.slot.pk %}">Settings</a>
+                <a class="button button-light button-small"
+                   href="{% url 'founder:admin_slot_results' series.pk row.slot.pk %}">Results</a>
+                <form method="post" action="{% url 'founder:admin_slot_action' series.pk row.slot.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="{% if row.is_open %}close{% else %}open{% endif %}">
+                  <button class="button button-light button-small" type="submit">
+                    {% if row.is_open %}Close test{% else %}Open test{% endif %}
+                  </button>
+                </form>
+                {% if not series.is_active and not row.attempt_count %}
+                <form method="post" action="{% url 'founder:admin_slot_action' series.pk row.slot.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="detach">
+                  <button class="button button-light button-small" type="submit"
+                          onclick="return confirm('Remove this test from card {{ row.slot.position }}? The paper is kept as a draft exam.')">Detach</button>
+                </form>
+                {% endif %}
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="9" class="empty-table">This series has no slots. Edit the series to add test cards.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="surface" style="margin-top:18px">
+  <h3 class="h5">Danger zone</h3>
+  {% if not series.is_active and not attempt_count and not buyer_count and not assigned %}
+  <p class="small-note">This draft has no tests, candidates or purchases, so it can be deleted safely.</p>
+  <form method="post" action="{% url 'founder:admin_series_delete' series.pk %}">
+    {% csrf_token %}
+    <button class="button button-light" type="submit"
+            onclick="return confirm('Delete this draft series permanently? Uploaded source PDFs are kept.')">Delete draft series</button>
+  </form>
+  {% else %}
+  <p class="small-note">Deletion is blocked while the series is published or holds tests, candidates or purchases.
+    Hide it instead — nothing is lost, and you can publish it again later.</p>
+  {% endif %}
+</div>
+{% endblock %}

@@ -18,12 +18,16 @@ except ImportError:
     pytesseract = None
 
 from .models import ExtractedQuestion, QuestionPaperUpload
-from .pdf_layout import DigitalQuestionLayout, FIGURE_REFERENCE, _normalize_option
+from .pdf_layout import DigitalQuestionLayout, FIGURE_REFERENCE, PREFIXED_QUESTION, _normalize_option
 from .question_types import classify_question
 
 
 class ReviewWorkPreserved(Exception):
     """A repeat extraction was refused to protect staged teacher edits."""
+
+
+class PrivateExtractionCancelled(Exception):
+    """A claimed private job was cancelled before it could save any work."""
 
 
 class PDFQuestionExtractor:
@@ -45,8 +49,11 @@ class PDFQuestionExtractor:
     )
     OPTION_LINE_PATTERN = re.compile(r"^\s*(?:\(([A-Ea-e1-5कखगघङ१२३४५])\)|([A-Ea-e1-5१२३४५])[.)])\s*(.*)")
 
-    def __init__(self, paper_upload: QuestionPaperUpload):
+    def __init__(self, paper_upload: QuestionPaperUpload, *, claimed_private_job=False):
         self.paper = paper_upload
+        # Only the private worker uses this fence. Ordinary teacher extraction
+        # retains its existing behavior and does not depend on the queue.
+        self.claimed_private_job = claimed_private_job
         self.logs = []
         self._private_files_written = []
         self.ocr_available = self._check_ocr_availability()
@@ -93,6 +100,18 @@ class PDFQuestionExtractor:
             return 200
         dpi = int(72 * math.sqrt(16_000_000 / area))
         return dpi if dpi >= 72 else None
+
+    @staticmethod
+    def _explicit_ocr_numbers(text):
+        """Count printed Q labels, not ambiguous numbered option lines."""
+        numbers = set()
+        for line in text.splitlines():
+            match = PREFIXED_QUESTION.match(line.strip())
+            if match:
+                number = int(next(group for group in match.groups() if group))
+                if number > 0:
+                    numbers.add(number)
+        return numbers
 
     def _ocr_textpages(self, doc, indices):
         """Build transient, geometrically aligned Tesseract text pages locally.
@@ -145,7 +164,32 @@ class PDFQuestionExtractor:
             for language in languages:
                 try:
                     textpage = page.get_textpage_ocr(language=language, dpi=dpi, full=True, tessdata=tessdata)
-                    if page.get_text("text", textpage=textpage).strip():
+                    text = page.get_text("text", textpage=textpage)
+                    if text.strip():
+                        if language == "eng+hin" and not re.search(r"[\u0900-\u097f]", text):
+                            # Bilingual OCR can occasionally lose a Q label on an
+                            # apparently English-only scan. Retry only where the
+                            # first page begins after Q1 or an explicit numbered
+                            # sequence has a gap. Do not infer any characters:
+                            # use the alternate OCR only if it retains *all* the
+                            # original Q labels and recognises additional ones.
+                            numbers = self._explicit_ocr_numbers(text)
+                            ordered = sorted(numbers)
+                            suspicious = bool(numbers) and (
+                                (index == 0 and ordered[0] > 1)
+                                or any(b - a > 1 for a, b in zip(ordered, ordered[1:]))
+                            )
+                            if suspicious:
+                                try:
+                                    english_page = page.get_textpage_ocr(language="eng", dpi=dpi, full=True, tessdata=tessdata)
+                                    english_text = page.get_text("text", textpage=english_page)
+                                    if numbers < self._explicit_ocr_numbers(english_text):
+                                        textpage = english_page
+                                        self._log(f"Warning: Page {index + 1}: English-only OCR found additional question labels. Check the original carefully; other language content may be missing.")
+                                except Exception:
+                                    # Keep the usable bilingual result if an
+                                    # optional retry fails.
+                                    pass
                         result = (page, textpage)
                         if language == "eng":
                             self._log(f"Warning: Page {index + 1}: Hindi OCR data unavailable or failed; using English only.")
@@ -169,16 +213,26 @@ class PDFQuestionExtractor:
     def extract(self) -> int:
         """Process the PDF into staging items and return the number saved."""
         previous_status = self.paper.status
-        self.paper.status = QuestionPaperUpload.ProcessingStatus.PROCESSING
-        self.paper.save(update_fields=["status"])
+        if self.claimed_private_job:
+            # The task has already atomically claimed PENDING -> PROCESSING.
+            # Never set it back here: reconciliation may have cancelled the
+            # job after the worker's read but before extraction began.
+            if not QuestionPaperUpload.objects.filter(
+                pk=self.paper.pk, is_student_private=True,
+                status=QuestionPaperUpload.ProcessingStatus.PROCESSING,
+            ).exists():
+                return 0
+        else:
+            self.paper.status = QuestionPaperUpload.ProcessingStatus.PROCESSING
+            self.paper.save(update_fields=["status"])
         self.paper.ocr_used = False
         self._log(f"Starting extraction for paper: '{self.paper.title}'")
         saved_count = 0
         try:
-            source = self.paper.private_pdf_file if self.paper.is_student_private else self.paper.pdf_file
+            source = self.paper.private_pdf_file if self.paper.uses_private_storage else self.paper.pdf_file
             source.open("rb")
             try:
-                pdf_bytes = source.read(25 * 1024 * 1024 + 1) if self.paper.is_student_private else source.read()
+                pdf_bytes = source.read(25 * 1024 * 1024 + 1) if self.paper.uses_private_storage else source.read()
             finally:
                 source.close()
             with fitz.open(stream=pdf_bytes, filetype="pdf") as doc:
@@ -206,6 +260,10 @@ class PDFQuestionExtractor:
                     # Upload a new paper to start a fresh extraction instead.
                     with transaction.atomic():
                         locked = QuestionPaperUpload.objects.select_for_update().get(pk=self.paper.pk)
+                        if self.claimed_private_job and locked.status != QuestionPaperUpload.ProcessingStatus.PROCESSING:
+                            # Reconciliation won the lock first. A late worker
+                            # must not create work after a credit was returned.
+                            raise PrivateExtractionCancelled()
                         if locked.extracted_questions.exists() or locked.figures.exists():
                             raise ReviewWorkPreserved("Existing review work was preserved; upload a new copy to re-extract.")
                         for item in items:
@@ -215,13 +273,17 @@ class PDFQuestionExtractor:
                     self.paper.status = QuestionPaperUpload.ProcessingStatus.EXTRACTED
                     self._log(f"Extraction completed: {saved_count} questions saved for review.")
                     self._log("Check question text, formulas, options and diagrams against the original PDF before approval.")
+        except PrivateExtractionCancelled:
+            # No staged items were written while the paper lock was held.
+            # Do not overwrite the operator's cancellation or its audit log.
+            return 0
         except ReviewWorkPreserved as exc:
             saved_count = 0
             self._log(f"Warning: {exc}")
             self.paper.status = previous_status
         except Exception as exc:
             saved_count = 0
-            if self.paper.is_student_private:
+            if self.paper.uses_private_storage:
                 from .private_storage import private_practice_storage
                 for name in self._private_files_written:
                     private_practice_storage.delete(name)
@@ -229,7 +291,19 @@ class PDFQuestionExtractor:
             self.paper.status = QuestionPaperUpload.ProcessingStatus.FAILED
 
         self.paper.extraction_log = "\n".join(self.logs)
-        self.paper.save()
+        if self.claimed_private_job:
+            # Reconciliation can safely cancel an empty in-flight job: never
+            # write a stale PROCESSING/FAILED status over its decision. If the
+            # worker committed questions first, reconciliation refuses a refund.
+            from django.utils import timezone
+            QuestionPaperUpload.objects.filter(
+                pk=self.paper.pk, is_student_private=True,
+                status=QuestionPaperUpload.ProcessingStatus.PROCESSING,
+            ).update(status=self.paper.status, extraction_log=self.paper.extraction_log,
+                     total_pages=self.paper.total_pages, questions_found=self.paper.questions_found,
+                     ocr_used=self.paper.ocr_used, updated_at=timezone.now())
+        else:
+            self.paper.save()
         return saved_count
 
     def _save_item(self, item, doc=None):
@@ -243,6 +317,21 @@ class PDFQuestionExtractor:
         # subjective item is not reported as a *broken* MCQ, and a
         # multiple-correct item is not silently accepted as single-correct.
         detected_type, type_reason = classify_question(text, options)
+        if (getattr(item, "numerical_section", False)
+                and detected_type in (ExtractedQuestion.DetectedType.SINGLE, ExtractedQuestion.DetectedType.MULTIPLE)):
+            # Statement labels or other extracted material can resemble MCQ
+            # choices in an integer-answer section. Keep the content for review,
+            # but don't make an unsupported item eligible for single scoring.
+            detected_type = ExtractedQuestion.DetectedType.NUMERICAL
+            type_reason = ("Printed section instructions indicate numerical answers; "
+                           "confirm the question type and marking rules against the original.")
+        elif (detected_type == ExtractedQuestion.DetectedType.SINGLE and len(options) >= 2
+              and getattr(item, "multiple_correct_section", False)):
+            # A strong section instruction takes precedence over a local
+            # combination-style guess. Human review is still required.
+            detected_type = ExtractedQuestion.DetectedType.MULTIPLE
+            type_reason = ("Printed section instructions may allow multiple correct choices; "
+                           "confirm the question type and marking rules against the original.")
         if detected_type in (ExtractedQuestion.DetectedType.NUMERICAL,
                              ExtractedQuestion.DetectedType.SUBJECTIVE):
             # These legitimately have no MCQ options; preserve content and flag
@@ -253,7 +342,9 @@ class PDFQuestionExtractor:
                 issues.insert(0, f"Only {len(options)} option(s) detected. Minimum 2 required for MCQ.")
             elif any(not option.get("text", "").strip() for option in options):
                 issues.insert(0, "One or more options are empty; check the source.")
-            if detected_type == ExtractedQuestion.DetectedType.MULTIPLE:
+            if type_reason:
+                # Also flag inferred single-choice combinations: they still
+                # require review, and no answer key is inferred from them.
                 issues.append(type_reason)
         if len({option.get("key") for option in options}) != len(options):
             issues.append("Duplicate option labels detected; compare with the source.")
@@ -272,7 +363,9 @@ class PDFQuestionExtractor:
             page_number=item.page_number,
             source_pages=sorted({item.page_number}
                 | ({item.image[0]} if item.image else set())
-                | {segment.page_index + 1 for segment in item.segments if segment.text.strip() or segment.images}),
+                | {segment.page_index + 1 for segment in item.segments if segment.text.strip() or segment.images}
+                | {region["page"] for region in getattr(item, "source_regions", [])
+                   if isinstance(region, dict) and isinstance(region.get("page"), int) and region["page"] > 0}),
             extraction_issues=issues,
             status=ExtractedQuestion.Status.EXTRACTED,
             is_flagged=bool(issues),
@@ -283,9 +376,9 @@ class PDFQuestionExtractor:
         if item.image:
             page_number, data = item.image
             filename = f"paper_{self.paper.pk}_q{item.number}_p{page_number}.png"
-            target = extracted.private_image if self.paper.is_student_private else extracted.image
+            target = extracted.private_image if self.paper.uses_private_storage else extracted.image
             target.save(filename, ContentFile(data), save=False)
-            if self.paper.is_student_private:
+            if self.paper.uses_private_storage:
                 self._private_files_written.append(target.name)
         extracted.save()
         # Every extra is an original page crop. Uncertain ownership goes to the
@@ -298,9 +391,9 @@ class PDFQuestionExtractor:
                 option_key=target_key or "", page_number=candidate["page"],
                 bounding_box=candidate["box"], source=candidate.get("source", "embedded"), order=index,
             )
-            target = figure.private_image if self.paper.is_student_private else figure.image
+            target = figure.private_image if self.paper.uses_private_storage else figure.image
             target.save(f"paper_{self.paper.pk}_q{item.number}_extra_{index}.png", ContentFile(candidate["data"]), save=False)
-            if self.paper.is_student_private:
+            if self.paper.uses_private_storage:
                 self._private_files_written.append(target.name)
             figure.save()
 
@@ -325,6 +418,12 @@ class PDFQuestionExtractor:
         crops = render_question_crops(doc, regions)
         if not crops:
             return
+        if any(not box for _, box, _ in crops):
+            issue = "Multiple original regions on one page were joined; check the full question and choice order."
+            extracted.is_flagged = True
+            extracted.flag_reason = " ".join(filter(None, [extracted.flag_reason, issue]))[:255]
+            extracted.extraction_issues = list(extracted.extraction_issues or []) + [issue]
+            extracted.save(update_fields=["is_flagged", "flag_reason", "extraction_issues"])
         warning = detect_crop_answer_warning(doc, regions)
         if warning:
             extracted.crop_warning = warning[:255]
@@ -338,9 +437,9 @@ class PDFQuestionExtractor:
                 page_number=page_number, bounding_box=box,
                 source="question_crop", order=1000 + order,
             )
-            target = figure.private_image if self.paper.is_student_private else figure.image
+            target = figure.private_image if self.paper.uses_private_storage else figure.image
             target.save(f"paper_{self.paper.pk}_q{extracted.question_number}_crop_{order}.png", ContentFile(data), save=False)
-            if self.paper.is_student_private:
+            if self.paper.uses_private_storage:
                 self._private_files_written.append(target.name)
             figure.save()
 

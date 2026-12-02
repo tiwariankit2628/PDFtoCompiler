@@ -1,0 +1,78 @@
+{% extends 'founder/base.html' %}
+{% block title %}Admin Test Series{% endblock %}
+{% block breadcrumb %}Admin Test Series{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:overview' %}">← Founder dashboard</a>
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">ADMIN TEST STUDIO</p>
+    <h1>Manage test series<span class="heading-period">.</span></h1>
+    <p>Create a series, upload one PDF per numbered test, confirm every answer key, then publish.
+       Card 1 is free for all students; the remaining cards need series access.</p>
+  </div>
+  <div class="series-actions">
+    <a href="{% url 'founder:admin_student_catalog' %}" class="button button-light">Student view</a>
+    <a href="{% url 'founder:admin_series_create' %}" class="button button-coral">+ Create new series</a>
+  </div>
+</div>
+
+<div class="metric-grid" style="margin-bottom:18px">
+  <div class="metric-card"><div class="metric-top"><span>Series</span><span class="metric-icon coral"><i class="bi bi-collection"></i></span></div><strong class="metric-value">{{ totals.series }}</strong><div class="metric-foot">All created series</div></div>
+  <div class="metric-card"><div class="metric-top"><span>Test cards</span><span class="metric-icon teal"><i class="bi bi-grid-3x3-gap"></i></span></div><strong class="metric-value">{{ totals.tests }}</strong><div class="metric-foot">of {{ totals.slots }} slots filled</div></div>
+  <div class="metric-card"><div class="metric-top"><span>Buyers</span><span class="metric-icon amber"><i class="bi bi-people"></i></span></div><strong class="metric-value">{{ totals.buyers }}</strong><div class="metric-foot">Verified series purchases</div></div>
+  <div class="metric-card"><div class="metric-top"><span>Revenue</span><span class="metric-icon lavender"><i class="bi bi-wallet2"></i></span></div><strong class="metric-value">₹{{ totals.revenue_rupees }}</strong><div class="metric-foot">Captured series access payments</div></div>
+</div>
+
+{% if series_list %}
+<div class="surface table-surface">
+  <div class="table-heading">
+    <div><h2>All series</h2><p>Open a series to upload PDFs, review keys, run trials and read results.</p></div>
+  </div>
+  <div class="table-scroll">
+    <table class="wide-table">
+      <thead>
+        <tr>
+          <th>#</th><th>Series</th><th>Track</th><th>Tests</th><th>Students</th>
+          <th>Access</th><th>Status</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in series_list %}
+        <tr>
+          <td><strong>{{ forloop.counter }}</strong></td>
+          <td>
+            <strong>{{ s.title }}</strong>
+            {% if s.subject %}<br><small>{{ s.subject }}</small>{% endif %}
+          </td>
+          <td>{{ s.track|upper }}</td>
+          <td>{{ s.assigned }}/{{ s.slot_total }}</td>
+          <td>{{ s.candidate_count }} candidate{{ s.candidate_count|pluralize }}<br><small>{{ s.attempt_count }} attempt{{ s.attempt_count|pluralize }}</small></td>
+          <td>
+            {% if s.price_paise == 0 %}<span class="badge-soft badge-good">All free</span>
+            {% else %}₹{{ s.price_rupees }}<br><small>{{ s.free_test_count }} free test{{ s.free_test_count|pluralize }}</small>{% endif %}
+          </td>
+          <td>
+            {% if s.is_active %}<span class="badge-soft badge-good">Live</span>
+            {% else %}<span class="badge-soft badge-warn">Draft</span>{% endif %}
+          </td>
+          <td>
+            <div class="slot-actions">
+              <a href="{% url 'founder:admin_series_detail' s.pk %}" class="button button-coral button-small">Manage</a>
+              <a href="{% url 'founder:admin_series_edit' s.pk %}" class="button button-light button-small">Settings</a>
+              {% if s.is_active %}<a href="{% url 'founder:admin_series_student_view' s.pk %}" class="button button-light button-small">Student view</a>{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="surface">
+  <h3 class="h5">No series yet</h3>
+  <p class="small-note">Create your first series to get numbered test cards, a free first test and paid access for the rest.</p>
+  <a href="{% url 'founder:admin_series_create' %}" class="button button-coral">Create the first series</a>
+</div>
+{% endif %}
+{% endblock %}

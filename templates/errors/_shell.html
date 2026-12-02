@@ -1,0 +1,33 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>{% block title %}Something went wrong{% endblock %}</title>
+    <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
+    <link href="{% static 'css/brand.css' %}" rel="stylesheet">
+</head>
+<body class="bg-light">
+<main id="main-content" class="container py-5" style="max-width: 640px;">
+    <div class="text-center mb-4">
+        <img src="{% static 'brand/parikshara-mark.svg' %}" alt="" width="56" height="56">
+        <p class="text-uppercase text-muted small mt-2 mb-0">PARIKSHARA</p>
+    </div>
+    <div class="card shadow-sm">
+        <div class="card-body p-4 text-center">
+            <p class="display-6 fw-bold mb-2">{% block code %}{% endblock %}</p>
+            <h1 class="h4 mb-3">{% block heading %}{% endblock %}</h1>
+            <p class="text-muted mb-4">{% block message %}{% endblock %}</p>
+            <div class="d-flex gap-2 justify-content-center flex-wrap">
+                <a class="btn btn-primary" href="/">Go to the home page</a>
+                <a class="btn btn-outline-secondary" href="javascript:history.back()">Go back</a>
+            </div>
+            <p class="small text-muted mt-4 mb-0">
+                Still stuck? Write to {{ PLATFORM_SUPPORT_EMAIL|default:"the support address" }}.
+            </p>
+        </div>
+    </div>
+</main>
+</body>
+</html>

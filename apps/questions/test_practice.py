@@ -11,7 +11,7 @@ import pymupdf as fitz
 from PIL import Image
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -39,8 +39,8 @@ class StudentPracticeTests(TestCase):
         self.override.enable()
         os.makedirs(os.path.join(self.root.name, "static"), exist_ok=True)
         self.addCleanup(self.override.disable)
-        self.student = User.objects.create_user(username="owner", email="owner@example.test", password="x", role=User.Roles.STUDENT)
-        self.other = User.objects.create_user(username="other", email="other@example.test", password="x", role=User.Roles.STUDENT)
+        self.student = User.objects.create_user(username="owner", email="owner@example.test", password="x", role=User.Roles.STUDENT, exam_track="jee")
+        self.other = User.objects.create_user(username="other", email="other@example.test", password="x", role=User.Roles.STUDENT, exam_track="jee")
         self.teacher = User.objects.create_user(username="teacher", email="teacher@example.test", password="x", role=User.Roles.TEACHER, is_staff=True)
         self.admin = User.objects.create_superuser(username="admin", email="admin@example.test", password="x", role=User.Roles.SUPER_ADMIN)
         self.client.force_login(self.student)
@@ -49,6 +49,7 @@ class StudentPracticeTests(TestCase):
         response = self.client.post(reverse("questions:practice_upload"), {
             "title": "Secret physics practice", "subject": "Physics",
             "pdf_file": SimpleUploadedFile("paper.pdf", make_two_column_pdf(), content_type="application/pdf"),
+            "target_type": "jee",
         })
         self.assertEqual(response.status_code, 302)
         paper = QuestionPaperUpload.objects.get(uploaded_by=self.student, is_student_private=True)
@@ -68,7 +69,7 @@ class StudentPracticeTests(TestCase):
         questions = self.prepare(paper)
         self.assertGreaterEqual(len(questions), 2)
         response = self.client.post(reverse("questions:practice_settings", args=[paper.pk]), {
-            "duration_minutes": str(duration), "answer_key_text": keys, "acknowledge_review": "on",
+            "duration_minutes": str(duration), "answer_key_text": keys, "confirm_answer_key": "on", "acknowledge_review": "on",
         })
         self.assertEqual(response.status_code, 302, getattr(response, "context", ""))
         paper.refresh_from_db()
@@ -176,7 +177,7 @@ class StudentPracticeTests(TestCase):
                 form = PracticeSettingsForm({"duration_minutes": 30, "acknowledge_review": True, "answer_key_text": text}, questions=questions)
                 self.assertFalse(form.is_valid())
                 self.assertIn("answer_key_text", form.errors)
-        form = PracticeSettingsForm({"duration_minutes": 30, "acknowledge_review": True, "answer_key_text": f"{number}: 1"}, questions=questions)
+        form = PracticeSettingsForm({"duration_minutes": 30, "acknowledge_review": True, "answer_key_text": f"{number}: 1", "confirm_answer_key": True}, questions=questions)
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.answer_keys[number], "A")
 
@@ -185,7 +186,7 @@ class StudentPracticeTests(TestCase):
         question = paper.extracted_questions.first()
         response = self.client.post(reverse("questions:practice_question_edit", args=[question.pk]), {
             "question_text": "Checked question?", "option_A": "yes", "option_B": "no", "option_C": "", "option_D": "", "option_E": "",
-            "correct_option": "B", "positive_marks": "2.00", "negative_marks": "0.50", "reviewed": "on", "explanation": "A note",
+            "correct_option": "B", "confirm_answer_key": "on", "positive_marks": "2.00", "negative_marks": "0.50", "reviewed": "on", "explanation": "A note",
         })
         self.assertEqual(response.status_code, 302)
         question.refresh_from_db()
@@ -240,9 +241,10 @@ class StudentPracticeTests(TestCase):
         self.assertEqual(attempt.status, ExamAttempt.AttemptStatus.TIMED_OUT)
         self.assertIn(str(attempt.attempt_uuid), response.url)
         self.assertEqual(ExamAttempt.objects.filter(exam=exam).count(), 1)
-        # A subsequent explicit start is a fresh attempt, not a resumed timer.
-        next_attempt = self.start(exam)
-        self.assertNotEqual(next_attempt.pk, attempt.pk)
+        # Expiry is final; subsequent starts show the same saved result.
+        again = self.client.post(reverse("exams:exam_start", args=[exam.slug]))
+        self.assertRedirects(again, reverse("exams:exam_completed", args=[attempt.attempt_uuid]), fetch_redirect_response=False)
+        self.assertEqual(ExamAttempt.objects.filter(exam=exam).count(), 1)
 
     def test_save_after_expiry_is_rejected_and_existing_answer_preserved(self):
         paper = self.upload()
@@ -395,7 +397,7 @@ class StudentPracticeTests(TestCase):
 
     def test_student_upload_rejects_invalid_files_and_private_storage_misconfiguration(self):
         bad = SimpleUploadedFile("bad.pdf", b"not a pdf", content_type="application/pdf")
-        response = self.client.post(reverse("questions:practice_upload"), {"title": "Bad", "pdf_file": bad})
+        response = self.client.post(reverse("questions:practice_upload"), {"title": "Bad", "pdf_file": bad, "target_type": "jee"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "invalid or damaged")
         self.assertFalse(QuestionPaperUpload.objects.exists())
@@ -456,6 +458,7 @@ class StudentPracticeTests(TestCase):
         document.close()
         response = self.client.post(reverse("questions:practice_upload"), {
             "title": "Manual", "pdf_file": SimpleUploadedFile("blank.pdf", source, content_type="application/pdf"),
+            "target_type": "jee",
         })
         self.assertEqual(response.status_code, 302)
         paper = QuestionPaperUpload.objects.get(title="Manual")
@@ -478,6 +481,7 @@ class StudentPracticeTests(TestCase):
         with patch("apps.questions.practice_views.extract_private_practice_paper.delay", side_effect=ConnectionError("broker secret")):
             response = self.client.post(reverse("questions:practice_upload"), {
                 "title": "Queue failure", "pdf_file": SimpleUploadedFile("paper.pdf", make_two_column_pdf(), content_type="application/pdf"),
+                "target_type": "jee",
             })
         self.assertEqual(response.status_code, 302)
         paper = QuestionPaperUpload.objects.get(title="Queue failure")
@@ -539,6 +543,13 @@ class StudentPracticeTests(TestCase):
                 raise OperationalError("database is locked")
             return original(view, request, exam)
         with patch.object(ExamStartView, "_start_private_once", locked_once), patch("apps.exams.views_candidate.time.sleep"):
+            if connection.vendor != "sqlite":
+                # A fabricated SQLite error must not be hidden on PostgreSQL.
+                with self.assertRaises(OperationalError):
+                    self.client.post(reverse("exams:exam_start", args=[exam.slug]))
+                self.assertEqual(len(calls), 1)
+                self.assertFalse(ExamAttempt.objects.filter(exam=exam).exists())
+                return
             attempt = self.start(exam)
         self.assertEqual(len(calls), 2)
         self.assertEqual(attempt.expires_at - attempt.started_at, timedelta(minutes=37))
@@ -588,6 +599,7 @@ class StudentPracticeTests(TestCase):
             response = self.client.post(reverse("questions:practice_upload"), {
                 "title": "Cloud request", "extraction_mode": "cloud", "cloud_consent": "on",
                 "pdf_file": SimpleUploadedFile("cloud.pdf", make_two_column_pdf(), content_type="application/pdf"),
+                "target_type": "jee",
             })
         self.assertEqual(response.status_code, 200)
         self.assertFalse(QuestionPaperUpload.objects.exists())
@@ -642,6 +654,7 @@ class StudentPracticeTests(TestCase):
         paper = QuestionPaperUpload.objects.create(
             title="No consent", category=category, uploaded_by=self.student, is_student_private=True,
             extraction_mode="cloud", private_pdf_file=SimpleUploadedFile("cloud.pdf", synthetic_pdf()),
+            target_type="jee",
         )
         mathpix, gemini = Mock(pdf_id="mock-id"), Mock()
         with override_settings(**CLOUD_SETTINGS):
@@ -763,13 +776,14 @@ class PrivateAttemptConcurrencyTests(TransactionTestCase):
         from apps.payments.models import PracticeUsage
         from .models import QuestionOption
 
-        student = User.objects.create_user(username="race", email="race@example.test", password="x", role=User.Roles.STUDENT)
+        student = User.objects.create_user(username="race", email="race@example.test", password="x", role=User.Roles.STUDENT, exam_track="jee")
         category = Category.objects.create(name="Practice race", slug="practice-race", is_active=False)
         exam = Exam.objects.create(
             title="Concurrent practice", category=category, creator=student, is_private_practice=True,
             status=Exam.ExamStatus.PUBLISHED, duration_minutes=45, is_free=True, max_attempts=0,
+            target_type="jee",
         )
-        q = Question.objects.create(category=category, creator=student, is_private_practice=True, subject="General", question_text="Pick one")
+        q = Question.objects.create(category=category, creator=student, is_private_practice=True, subject="General", question_text="Pick one", target_type="jee")
         QuestionOption.objects.create(question=q, option_key="A", option_text="One")
         QuestionOption.objects.create(question=q, option_key="B", option_text="Two")
         ExamQuestion.objects.create(exam=exam, question=q, order=1)
@@ -804,4 +818,5 @@ class PrivateAttemptConcurrencyTests(TransactionTestCase):
         attempt.refresh_from_db()
         self.assertEqual(attempt.expires_at - attempt.started_at, timedelta(minutes=45))
         self.assertEqual(ExamAttempt.objects.filter(exam=exam).count(), 1)
-        self.assertEqual(PracticeUsage.objects.get(user=student).attempts, 1)
+        # Private attempts no longer spend the old monthly counter.
+        self.assertFalse(PracticeUsage.objects.filter(user=student, attempts__gt=0).exists())

@@ -1,0 +1,59 @@
+{% extends 'founder/base.html' %}
+{% block title %}Page {{ page.sequence }}{% endblock %}
+{% block breadcrumb %}Page library{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:library_chapter' chapter.pk %}">← {{ chapter.title }}</a>
+<div class="page-intro">
+  <div>
+    <p class="eyebrow">CLASS {{ chapter.class_level }} · CHAPTER {{ chapter.number }}</p>
+    <h1>Page {{ page.sequence }}<span class="heading-period">.</span></h1>
+    <p>{% if free %}Free sample page — every signed-in student can read it.{% else %}Locked page — only students with series access can read it.{% endif %}</p>
+  </div>
+</div>
+
+<div class="founder-image-grid">
+  <div>
+    <div class="surface p-2"><img class="img-fluid" alt="Page {{ page.sequence }} of {{ chapter.title }}"
+         src="{% url 'founder:library_page_image' page.pk %}"></div>
+  </div>
+  <div>
+    {% for link in links %}
+    <div class="surface p-3 mb-3">
+      <p class="small text-muted mb-1">Question {{ forloop.counter }}</p>
+      <p class="fw-semibold">{{ link.question.question_text }}</p>
+      <ol class="small">
+        {% for option in link.question.options.all %}
+        <li>{{ option.option_text }}{% if option.is_correct %} <strong>(correct)</strong>{% endif %}</li>
+        {% endfor %}
+      </ol>
+      <form method="post">{% csrf_token %}<input type="hidden" name="action" value="remove">
+        <input type="hidden" name="link" value="{{ link.pk }}">
+        <button class="button button-light button-small" type="submit">Remove from this page</button></form>
+    </div>
+    {% empty %}
+    <div class="notice notice-info">This page has no question yet.</div>
+    {% endfor %}
+
+    <div class="surface p-3">
+      <h2 class="h5">Write the question for this page</h2>
+      <form method="post" class="founder-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="add">
+        <div class="field">
+          <label for="lib-question">Question</label>
+          <textarea id="lib-question" name="question_text" rows="3" required></textarea>
+        </div>
+        <div class="field"><label for="opt-a">Option A</label><input id="opt-a" name="option_a" required></div>
+        <div class="field"><label for="opt-b">Option B</label><input id="opt-b" name="option_b" required></div>
+        <div class="field"><label for="opt-c">Option C</label><input id="opt-c" name="option_c" required></div>
+        <div class="field"><label for="opt-d">Option D</label><input id="opt-d" name="option_d" required></div>
+        <div class="field">
+          <label for="lib-correct">Correct choice</label>
+          <select id="lib-correct" name="correct"><option>A</option><option>B</option><option>C</option><option>D</option></select>
+        </div>
+        <div class="form-actions"><button class="button button-coral" type="submit">Save question</button></div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

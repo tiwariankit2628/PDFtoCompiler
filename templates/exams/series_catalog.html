@@ -1,0 +1,28 @@
+{% extends 'dashboard_base.html' %}
+{% block title %}My test series{% endblock %}
+{% block dashboard_content %}
+{% if preview %}<div class="alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2"><span><strong>Owner preview.</strong> This is the catalogue a candidate sees, with every series shown unlockable. Students only see series for their own track.</span><a class="btn btn-sm btn-outline-dark" href="{% url 'founder:admin_series' %}">Back to the Test Studio</a></div>{% endif %}
+<div class="series-hero p-4 p-md-5 mb-4">
+  <div class="series-hero-copy"><span class="workspace-kicker">{% if preview %}STUDENT VIEW · ALL TRACKS{% else %}YOUR {{ user.exam_track|upper }} PREPARATION{% endif %}</span>
+    <h1 class="fw-bold mt-2">One test at a time.<br><em>One bigger goal.</em></h1>
+    <p>Choose a series, then pick the test you want to take. Each series has its own tests and access.</p>
+    <div class="d-flex flex-wrap gap-2"><span class="series-pill">YOUR TRACK</span><span class="series-pill">ONE CARD PER SERIES</span><span class="series-pill">NO CLASSROOM CREDITS</span></div>
+  </div>
+  <div class="series-orb" aria-hidden="true"><span>{{ groups|length }}</span><small>SERIES</small></div>
+</div>
+{% if not user.exam_track and not preview %}
+<div class="alert alert-warning">Choose JEE or NEET in your profile to see your matching series.</div><a href="{% url 'accounts:profile' %}" class="btn btn-cbt-primary">Choose your track</a>
+{% else %}
+<div class="d-flex flex-wrap justify-content-between align-items-end gap-3 mb-3"><div><h2 class="h4 fw-bold mb-1">{% if preview %}Published series{% else %}{{ user.exam_track|upper }} test series{% endif %}</h2><p class="small text-muted mb-0">Open a series to see its tests. Opening a series does not start a timer.</p></div><span class="badge text-bg-light border p-2">{{ groups|length }} series</span></div>
+<div class="series-grid">
+{% for group in groups %}<article class="series-card d-flex flex-column">
+  <div class="series-card-top"><span class="series-number">{{ forloop.counter|stringformat:'02d' }}</span><span class="series-status">{% if group.series.price_paise == 0 %}FREE{% elif group.owned %}UNLOCKED{% else %}₹{{ group.series.price_rupees }}{% endif %}</span></div>
+  <h3 class="h5 fw-bold mt-3">{{ group.series.title }}</h3>
+  {% if group.series.subject %}<p class="small text-muted mb-1">{{ group.series.subject }}</p>{% endif %}
+  <p class="small text-muted">{{ group.series.expected_tests }} test{{ group.series.expected_tests|pluralize }} · {{ group.assigned_count }} added{% if group.series.price_paise and group.series.free_test_count %} · {{ group.series.free_test_count }} free{% endif %}</p>
+  {% if group.series.description %}<p class="small">{{ group.series.description|truncatewords:22 }}</p>{% endif %}
+  <a class="mt-auto fw-semibold" href="{% if preview %}{% url 'founder:admin_series_student_view' group.series.pk %}{% else %}{% url 'exams:series_detail' group.series.pk %}{% endif %}">View series <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+</article>{% empty %}<div class="surface-card p-4"><h3 class="h5">No published series yet</h3><p class="text-muted mb-0">New series for your track will appear here when published.</p></div>{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

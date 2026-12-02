@@ -1,0 +1,38 @@
+{% extends 'founder/base.html' %}
+{% block title %}Create test from PDF{% endblock %}
+{% block breadcrumb %}Create from PDF{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:overview' %}">← Founder dashboard</a>
+<div class="page-intro"><div><p class="eyebrow">PDF TEST CREATION</p><h1>Upload question paper<span class="heading-period">.</span></h1><p>Upload a PDF question paper. Questions are extracted locally and you review every question before publishing to students.</p></div></div>
+<div class="notice notice-warn">
+  <strong>This creates a standalone test, not a series card.</strong>
+  To put a test on a numbered card of a series (first card free, the rest paid), open
+  <a href="{% url 'founder:admin_series' %}">Test Studio</a> and upload the PDF there.
+</div>
+<div class="notice notice-info">
+  <strong>Track selection matters.</strong> Choose JEE Main, JEE Advanced, or NEET. Only students whose profile track matches will see this test in their dashboard.
+</div>
+<form method="post" enctype="multipart/form-data" class="surface founder-form" novalidate data-extracting="true">
+  {% csrf_token %}
+  {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
+  <div class="founder-form-grid">
+    {% for field in form %}
+    <div class="field{% if field.name == 'pdf_file' %} field-wide{% endif %}">
+      {% if field.field.widget.input_type == 'checkbox' %}
+      <label class="founder-check">{{ field }} {{ field.label }}</label>
+      {% else %}
+      <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>
+      {{ field }}
+      {% endif %}
+      {% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}
+      {% for error in field.errors %}<span class="form-error" role="alert">{{ error }}</span>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  <div class="form-actions">
+    <button class="button button-coral" type="submit">Upload &amp; extract locally</button>
+    <span class="small-note">Reading the PDF and saving every question can take 1–5 minutes; keep this page open.</span>
+    <a class="button button-light" href="{% url 'founder:overview' %}">Cancel</a>
+  </div>
+</form>
+{% endblock %}
