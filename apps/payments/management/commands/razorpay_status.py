@@ -93,7 +93,9 @@ class Command(BaseCommand):
         out("")
 
         problems = []
-        if mode == "live":
+        # A live key is only a problem while the site still runs in test mode;
+        # once PAYMENTS_MODE=live it is the expected key.
+        if mode == "live" and payments_mode != "live":
             problems.append(
                 "Live keys are refused in test mode on purpose. Use rzp_test_ keys for sandbox "
                 "work, or set PAYMENTS_MODE=live (and ALLOW_TEST_PAYMENT_CREDITS=False) to take "
@@ -104,6 +106,11 @@ class Command(BaseCommand):
             problems.append(
                 "ALLOW_TEST_PAYMENT_CREDITS is False, so the gate stays closed and paid packs "
                 "cannot be granted. Set it True only on a sandbox database.")
+        if payments_mode == "live" and settings.ALLOW_TEST_PAYMENT_CREDITS:
+            problems.append(
+                "ALLOW_TEST_PAYMENT_CREDITS is True while PAYMENTS_MODE=live, so the checkout "
+                "gate stays closed (sandbox credits must never mint real access). "
+                "Set it False to take real money; see docs/payments-live.md.")
         if not secret:
             problems.append("RAZORPAY_KEY_SECRET is empty.")
         elif any(x in secret.lower() for x in ("placeholder", "changeme", "example")):
@@ -121,6 +128,11 @@ class Command(BaseCommand):
                 out(f"  - {item}")
             out("")
             out("Configure in one go:  python tools/configure_razorpay.py")
+        elif payments_mode == "live":
+            out("Checkout is ready for REAL payments. Nothing is charged until a")
+            out("student opens checkout and pays on Razorpay's page.")
+            out("Make one small real payment yourself, then refund it from the")
+            out("Razorpay dashboard, to prove the webhook unlocks access.")
         else:
             out("Checkout is ready for test payments. Card 4111 1111 1111 1111,")
             out("any future expiry, CVV 123, OTP 1234 (Razorpay test mode).")

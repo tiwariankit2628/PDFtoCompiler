@@ -74,6 +74,35 @@ class RazorpayStatusTests(SimpleTestCase):
         self.assertNotIn("changeme", output)
 
 
+class RazorpayLiveStatusTests(SimpleTestCase):
+    """In live mode a live key is the expected key, not a problem."""
+
+    @override_settings(RAZORPAY_KEY_ID="rzp_live_AbCdEf123456", RAZORPAY_KEY_SECRET=TEST_SECRET,
+                       RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET, PAYMENTS_MODE="live",
+                       ALLOW_TEST_PAYMENT_CREDITS=False, DEBUG=False)
+    def test_a_live_configuration_is_reported_as_ready_and_not_as_a_problem(self):
+        output = run()
+        self.assertIn("key mode          : live", output)
+        self.assertIn("mode              : live", output)
+        self.assertIn("checkout gate     : open", output)
+        self.assertIn("webhook gate      : open", output)
+        self.assertNotIn("Needs attention", output)
+        self.assertNotIn("Live keys are refused", output)
+        self.assertIn("ready for REAL payments", output)
+        self.assertNotIn("4111 1111 1111 1111", output)
+        self.assertNotIn(TEST_SECRET, output)
+
+    @override_settings(RAZORPAY_KEY_ID="rzp_live_AbCdEf123456", RAZORPAY_KEY_SECRET=TEST_SECRET,
+                       RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET, PAYMENTS_MODE="live",
+                       ALLOW_TEST_PAYMENT_CREDITS=True, DEBUG=False)
+    def test_live_mode_with_sandbox_credits_switched_on_stays_closed(self):
+        output = run()
+        self.assertIn("checkout gate     : closed", output)
+        self.assertIn("ALLOW_TEST_PAYMENT_CREDITS is True while PAYMENTS_MODE=live", output)
+        self.assertIn("Needs attention", output)
+        self.assertNotIn("ready for REAL payments", output)
+
+
 class RazorpayApiCheckTests(SimpleTestCase):
     @override_settings(RAZORPAY_KEY_ID=TEST_KEY, RAZORPAY_KEY_SECRET=TEST_SECRET,
                        RAZORPAY_WEBHOOK_SECRET=WEBHOOK_SECRET,
