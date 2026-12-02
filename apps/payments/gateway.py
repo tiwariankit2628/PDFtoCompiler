@@ -21,22 +21,50 @@ class InvalidPayment(Exception):
     pass
 
 
+WEAK_SECRET_MARKERS = ("placeholder", "changeme", "example")
+
+
+def payments_live():
+    """True only when the site is deliberately taking real money."""
+    return getattr(settings, "PAYMENTS_MODE", "test") == "live"
+
+
+def _weak(value):
+    return not (value or "").strip() or any(marker in value.lower() for marker in WEAK_SECRET_MARKERS)
+
+
 def gateway_ready(require_webhook=False):
+    """Is a checkout safe to create with the current settings?
+
+    Two modes, and each refuses the other's key:
+
+    * test  - sandbox credits must be ON and the key must be rzp_test_..., which
+              keeps a disposable database from ever creating real charges;
+    * live  - sandbox credits must be OFF and the key must be rzp_live_..., so a
+              real customer is never handed a sandbox entitlement.
+
+    A mismatch, a placeholder or a missing secret closes the gate. Closing is
+    always the safe direction: the site keeps working, checkout does not.
+    """
     key = settings.RAZORPAY_KEY_ID or ""
     secret = settings.RAZORPAY_KEY_SECRET or ""
     webhook = settings.RAZORPAY_WEBHOOK_SECRET or ""
-    # Never accept live keys, defaults, or obvious example values.
-    invalid = (not settings.ALLOW_TEST_PAYMENT_CREDITS
-               or not re.fullmatch(r"rzp_test_[A-Za-z0-9]+", key)
-               or not secret.strip() or any(x in secret.lower() for x in ("placeholder", "changeme", "example")))
+    live = payments_live()
+
+    credits_ok = (not settings.ALLOW_TEST_PAYMENT_CREDITS) if live else bool(settings.ALLOW_TEST_PAYMENT_CREDITS)
+    invalid = (not credits_ok
+               or not re.fullmatch(r"rzp_live_[A-Za-z0-9]+" if live else r"rzp_test_[A-Za-z0-9]+", key)
+               or _weak(secret))
     if require_webhook:
-        invalid = invalid or not webhook.strip() or any(x in webhook.lower() for x in ("placeholder", "changeme", "example"))
+        invalid = invalid or _weak(webhook)
     return not invalid
 
 
 def client():
     if not gateway_ready():
-        raise GatewayUnavailable("Razorpay test mode is not configured.")
+        raise GatewayUnavailable(
+            "Razorpay live mode is not configured." if payments_live()
+            else "Razorpay test mode is not configured.")
     return razorpay.Client(auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET))
 
 

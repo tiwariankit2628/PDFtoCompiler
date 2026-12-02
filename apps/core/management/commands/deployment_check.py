@@ -286,6 +286,29 @@ class Command(BaseCommand):
             "the admin path behind an address allowlist",
             warn=True,
         )
+        payments_live = getattr(settings, "PAYMENTS_MODE", "test") == "live"
+        razorpay_key = str(getattr(settings, "RAZORPAY_KEY_ID", "") or "")
+        check(
+            (not payments_live) or razorpay_key.startswith("rzp_live_"),
+            "Live payments use a live Razorpay key",
+            "PAYMENTS_MODE=live but RAZORPAY_KEY_ID is not an rzp_live_ key -- checkout stays "
+            "closed; a test key can never take real money",
+            warn=False,
+        )
+        check(
+            (not payments_live) or bool(str(getattr(settings, "RAZORPAY_WEBHOOK_SECRET", "") or "").strip()),
+            "Live payments have a Razorpay webhook secret",
+            "PAYMENTS_MODE=live without RAZORPAY_WEBHOOK_SECRET -- a payment can be captured "
+            "at the provider and never unlock the test; see docs/payments-live.md",
+            warn=False,
+        )
+        check(
+            payments_live or not razorpay_key.startswith("rzp_live_"),
+            "A live Razorpay key is not loaded in test mode",
+            "RAZORPAY_KEY_ID is an rzp_live_ key while PAYMENTS_MODE=test -- checkout is closed "
+            "on purpose; set PAYMENTS_MODE=live only when real money should be taken",
+            warn=True,
+        )
         check(
             not getattr(settings, "ALLOW_TEST_PAYMENT_CREDITS", False),
             "Sandbox payment credits are off",

@@ -59,6 +59,11 @@ class Command(BaseCommand):
         out(f"  key secret        : {'set' if secret else 'missing'}")
         out(f"  webhook secret    : {'set' if webhook_secret else 'missing'}")
         out(f"  test credits      : {settings.ALLOW_TEST_PAYMENT_CREDITS}")
+        # "mode" in this command already means the key's mode (test/live/unknown);
+        # the configured run mode is a separate idea and gets its own name.
+        payments_mode = getattr(settings, "PAYMENTS_MODE", "test")
+        out(f"  mode              : {payments_mode}"
+            f"{'' if payments_mode == 'live' else ' (no real money)'}")
         out(f"  checkout gate     : {'open' if gateway_ready() else 'closed'}")
         out(f"  webhook gate      : {'open' if gateway_ready(require_webhook=True) else 'closed'}")
         out(f"  DEBUG             : {settings.DEBUG}")
@@ -90,8 +95,9 @@ class Command(BaseCommand):
         problems = []
         if mode == "live":
             problems.append(
-                "Live keys are refused by this build on purpose: checkout is test-mode only. "
-                "Use rzp_test_ keys until the live checklist in docs/razorpay-setup.md is done.")
+                "Live keys are refused in test mode on purpose. Use rzp_test_ keys for sandbox "
+                "work, or set PAYMENTS_MODE=live (and ALLOW_TEST_PAYMENT_CREDITS=False) to take "
+                "real money; see docs/payments-live.md.")
         elif mode == "unknown":
             problems.append("RAZORPAY_KEY_ID is missing or not a Razorpay key (rzp_test_...).")
         if mode == "test" and not settings.ALLOW_TEST_PAYMENT_CREDITS:

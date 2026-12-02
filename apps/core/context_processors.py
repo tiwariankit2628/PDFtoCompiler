@@ -44,6 +44,9 @@ def platform_context(request):
         # Reversing "admin:index" raises NoReverseMatch when the admin urls are
         # switched off in production, which used to turn every page into a 500
         # for a signed-in staff member. Expose the path only when they exist.
+        # Real money or sandbox? Templates change their wording, never the logic
+        # (the gateway decides that), so a live site never says "test mode".
+        "PAYMENTS_LIVE": getattr(settings, "PAYMENTS_MODE", "test") == "live",
         "DJANGO_ADMIN_HREF": (
             "/" + settings.DJANGO_ADMIN_PATH.strip("/") + "/"
             if getattr(settings, "ENABLE_DJANGO_ADMIN", False) else ""

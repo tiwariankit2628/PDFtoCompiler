@@ -324,6 +324,13 @@ LOCAL_PRACTICE_AI_MAX_QUESTIONS = os.environ.get("LOCAL_PRACTICE_AI_MAX_QUESTION
 RAZORPAY_KEY_ID = os.environ.get("RAZORPAY_KEY_ID", "")
 RAZORPAY_KEY_SECRET = os.environ.get("RAZORPAY_KEY_SECRET", "")
 RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
+# "test" (default) accepts only rzp_test_ keys and needs sandbox credits on;
+# "live" accepts only rzp_live_ keys and refuses sandbox credits outright, so a
+# real customer can never be handed a test entitlement. Anything else falls back
+# to test, which is the safe direction: a typo closes checkout, never opens it.
+PAYMENTS_MODE = (os.environ.get("PAYMENTS_MODE", "test").strip().lower() or "test")
+if PAYMENTS_MODE not in ("test", "live"):
+    PAYMENTS_MODE = "test"
 # Test payments are meaningful only in a disposable development/staging DB.
 # Never enable this flag against production data or treat test funds as real.
 ALLOW_TEST_PAYMENT_CREDITS = os.environ.get("ALLOW_TEST_PAYMENT_CREDITS", "False").lower() in ("true", "1", "yes")
