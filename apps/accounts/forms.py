@@ -217,6 +217,8 @@ class StudentRegistrationForm(BootstrapFormMixin, forms.ModelForm):
             "password",
         ]
 
+    existing_account = None
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         for name, hint in {
@@ -227,14 +229,41 @@ class StudentRegistrationForm(BootstrapFormMixin, forms.ModelForm):
 
     def clean_username(self):
         username = self.cleaned_data.get("username").strip().lower()
-        if User.objects.filter(username__iexact=username).exists():
-            raise forms.ValidationError("This username is already taken.")
+        clash = User.objects.filter(username__iexact=username).first()
+        if clash:
+            # Someone registering again with an email that is already on file
+            # sees the email message below; a second "username taken" next to
+            # it only buries the one error that tells them what to do.
+            typed_email = (self.data.get("email") or "").strip().lower()
+            same_person = bool(typed_email and clash.email and clash.email.strip().lower() == typed_email)
+            if not same_person:
+                raise forms.ValidationError(
+                    "This username is already taken. Pick a short name that is not your email address.")
         return username
 
     def clean_email(self):
+        """Never leave an existing account at a dead end.
+
+        A returning visitor (or someone whose first attempt already created the
+        account) used to get the flat line "An account with this email already
+        exists" with no way forward, which reads like a bug: the account is real
+        and sits in the admin, but the form looks broken. Each case now says
+        what actually happened and what to click next.
+        """
         email = self.cleaned_data.get("email").strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
-            raise forms.ValidationError("An account with this email already exists.")
+        existing = User.objects.filter(email__iexact=email).order_by("-pk").first()
+        self.existing_account = existing
+        if existing:
+            if not existing.has_usable_password():
+                raise forms.ValidationError(
+                    "This email already has an account created with Google. "
+                    "Use “Continue with Google” above to sign in.")
+            if not existing.is_verified:
+                raise forms.ValidationError(
+                    "This email already has an account that is not verified yet. "
+                    "Sign in below to finish verifying it.")
+            raise forms.ValidationError(
+                "An account with this email already exists. Sign in below instead.")
         return email
 
     def clean(self):

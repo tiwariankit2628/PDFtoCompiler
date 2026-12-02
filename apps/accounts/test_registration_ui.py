@@ -158,3 +158,78 @@ class NavigationAndSectionRemovalTests(TestCase):
         html = self.client.get(reverse("accounts:register")).content.decode()
         self.assertIn('value="STUDENT"', html)
         self.assertIn('value="TEACHER"', html)
+
+
+@override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                   PUBLIC_BASE_URL="https://register.example.test")
+class ExistingAccountRegistrationTests(TestCase):
+    """A returning visitor must never hit a dead end.
+
+    Registering with an email that already exists used to say only "An account
+    with this email already exists" (plus a second "username is taken" when the
+    browser had filled the username field with the email). The account was real
+    and visible in the admin, so to the user the form looked broken.
+    """
+
+    def post(self, **overrides):
+        data = {"first_name": "Ananya", "last_name": "Gupta",
+                "username": "ananya76gupta@gmail.com", "email": "ananya76gupta@gmail.com",
+                "target_exam": "NEET", "role": "STUDENT",
+                "password": "StrongPass99!", "confirm_password": "StrongPass99!"}
+        data.update(overrides)
+        return self.client.post(reverse("accounts:register"), data)
+
+    def make_user(self, **kwargs):
+        defaults = dict(username="old-name", email="ananya76gupta@gmail.com",
+                        password="StrongPass99!", role=User.Roles.STUDENT,
+                        exam_track="neet", is_verified=True)
+        defaults.update(kwargs)
+        return User.objects.create_user(**defaults)
+
+    def test_a_verified_account_is_pointed_at_sign_in(self):
+        self.make_user()
+        response = self.post()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].existing_account)
+        self.assertContains(response, "An account with this email already exists")
+        self.assertContains(response, "Sign in to this account")
+        self.assertEqual(User.objects.filter(email="ananya76gupta@gmail.com").count(), 1)
+
+    def test_an_unverified_account_is_told_to_finish_verifying(self):
+        self.make_user(is_verified=False, verification_required=True)
+        response = self.post()
+        self.assertContains(response, "not verified yet")
+        self.assertContains(response, "Sign in to this account")
+
+    def test_a_google_only_account_is_pointed_at_google_sign_in(self):
+        User.objects.create_user(username="google_" + "a" * 32, email="ananya76gupta@gmail.com",
+                                 password=None, role=User.Roles.STUDENT, exam_track="neet")
+        response = self.post()
+        self.assertContains(response, "account created with Google")
+        self.assertContains(response, "Continue with Google")
+
+    def test_the_username_noise_is_dropped_when_the_email_is_the_collision(self):
+        self.make_user()
+        response = self.post()
+        form = response.context["form"]
+        self.assertNotIn("username", form.errors)
+        self.assertIn("email", form.errors)
+
+    def test_a_separate_username_collision_still_explains_itself(self):
+        self.make_user(username="taken_name", email="someone-else@example.com")
+        response = self.post(username="taken_name")
+        self.assertContains(response, "This username is already taken")
+        self.assertContains(response, "not your email address")
+
+    def test_the_form_cannot_be_submitted_twice_by_a_double_tap(self):
+        html = self.client.get(reverse("accounts:register")).content.decode()
+        self.assertIn("data-single-submit", html)
+        self.assertIn("data-submit-button", html)
+        self.assertIn("Creating your account", html)
+
+    def test_a_successful_registration_still_reaches_the_verification_page(self):
+        response = self.post()
+        self.assertRedirects(response, reverse("accounts:verification_pending"),
+                             fetch_redirect_response=False)
+        self.assertEqual(self.client.get(reverse("accounts:verification_pending")).status_code, 200)
+        self.assertEqual(len(mail.outbox), 1)
