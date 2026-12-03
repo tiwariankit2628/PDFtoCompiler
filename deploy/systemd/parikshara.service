@@ -13,8 +13,8 @@ Environment=GUNICORN_WORKERS=3
 ExecStart=/var/www/parikshara/shared/venv/bin/gunicorn config.wsgi:application \
     --bind 127.0.0.1:8001 \
     --workers ${GUNICORN_WORKERS} \
-    --timeout 60 \
-    --graceful-timeout 30 \
+    --timeout 600 \
+    --graceful-timeout 60 \
     --access-logfile - \
     --error-logfile -
 ExecReload=/bin/kill -s HUP $MAINPID
@@ -23,6 +23,8 @@ RestartSec=3
 KillSignal=SIGQUIT
 TimeoutStopSec=40
 # Uploads and PDF extraction need room; cap rather than let the box swap.
+# Extraction normally runs in Celery (apps.questions.tasks), so this timeout
+# is only the safety net for the inline fallback when the broker is down.
 LimitNOFILE=65535
 
 [Install]

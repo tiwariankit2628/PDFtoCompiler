@@ -607,18 +607,33 @@ class AdminSlotPDFUploadView(FounderRequiredMixin, View):
         except Exception:
             _delete_uploaded_file(paper.private_pdf_file if paper is not None else None)
             raise
+        # Extraction is minutes of CPU, never a request. Running it here made
+        # gunicorn kill the worker at the 60 second timeout, so the founder saw
+        # "Internal Server Error" while the PDF sat safely on disk. Queue it and
+        # answer immediately; the review page shows the live status.
+        from apps.questions.tasks import extract_founder_series_paper
+
         try:
-            count = PDFQuestionExtractor(paper).extract()
+            extract_founder_series_paper.delay(paper.pk)
+            messages.success(request, f"PDF saved for test {slot.position}. Extraction is running "
+                                      "in the background — this page shows when questions appear.")
         except Exception:
-            count = 0
-            messages.error(request, "The PDF was saved, but automatic extraction failed. "
-                                    "Open the source and add questions manually.")
-        if count:
-            messages.success(request, f"Extracted {count} question(s) for test {slot.position}. "
-                                      "Check every question and key before publishing.")
-        elif paper.status != QuestionPaperUpload.ProcessingStatus.FAILED:
-            messages.warning(request, "No structured questions were found. The PDF is saved; "
-                                      "review it or add questions manually.")
+            # No broker (or no worker): fall back to extracting right now so the
+            # upload still completes, and say so honestly.
+            logger.exception("Series %s slot %s: could not queue extraction, running inline",
+                             series.pk, slot.pk)
+            try:
+                count = PDFQuestionExtractor(paper).extract()
+            except Exception:
+                count = 0
+                messages.error(request, "The PDF was saved, but automatic extraction failed. "
+                                        "Open the source and add questions manually.")
+            if count:
+                messages.success(request, f"Extracted {count} question(s) for test {slot.position}. "
+                                          "Check every question and key before publishing.")
+            elif paper.status != QuestionPaperUpload.ProcessingStatus.FAILED:
+                messages.warning(request, "No structured questions were found. The PDF is saved; "
+                                          "review it or add questions manually.")
         return redirect("founder:admin_slot_review", series_pk=series.pk, slot_pk=slot.pk, paper_id=paper.pk)
 
 

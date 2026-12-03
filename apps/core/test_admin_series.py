@@ -819,3 +819,60 @@ class SlotUploadResilienceTests(StudioTestCase):
         response = self.unlocked().get(self.url(series, slot))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "pdf_file")
+
+
+class SlotUploadBackgroundExtractionTests(StudioTestCase):
+    """Extraction must never run inside the upload request.
+
+    A 100-page paper took longer than gunicorn's 60 second timeout, the worker
+    was killed, and the founder got "Internal Server Error" while the PDF was
+    saved. The POST now queues the work and answers immediately.
+    """
+
+    def post(self, series, slot):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from apps.questions.test_jee_main_workflow import jee_style_pdf
+
+        return self.unlocked().post(
+            reverse("founder:admin_slot_pdf_upload", args=[series.pk, slot.pk]), {
+                "title": "Queued paper", "subject": "Physics", "target_type": "jee_main",
+                "image_first": "on",
+                "pdf_file": SimpleUploadedFile("queued.pdf", jee_style_pdf(),
+                                               content_type="application/pdf"),
+            })
+
+    def test_the_upload_queues_extraction_instead_of_blocking_the_request(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        with patch("apps.questions.tasks.extract_founder_series_paper.delay") as delay:
+            response = self.post(series, slot)
+        self.assertEqual(response.status_code, 302)
+        slot.refresh_from_db()
+        self.assertIsNotNone(slot.source_paper_id)
+        delay.assert_called_once_with(slot.source_paper_id)
+        self.assertEqual(slot.source_paper.extracted_questions.count(), 0)
+
+    def test_a_missing_broker_falls_back_to_extracting_right_away(self):
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        with patch("apps.questions.tasks.extract_founder_series_paper.delay",
+                   side_effect=RuntimeError("broker down")):
+            response = self.post(series, slot)
+        self.assertEqual(response.status_code, 302)
+        slot.refresh_from_db()
+        self.assertGreater(slot.source_paper.extracted_questions.count(), 0)
+
+    def test_the_review_page_says_extraction_is_running(self):
+        from apps.questions.models import QuestionPaperUpload
+
+        series = self.make_series(tests=2)
+        slot = series.slots.get(position=1)
+        with patch("apps.questions.tasks.extract_founder_series_paper.delay"):
+            self.post(series, slot)
+        slot.refresh_from_db()
+        QuestionPaperUpload.objects.filter(pk=slot.source_paper_id).update(status="processing")
+        page = self.unlocked().get(reverse("founder:admin_slot_review",
+                                           args=[series.pk, slot.pk, slot.source_paper_id]))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Extraction is running")

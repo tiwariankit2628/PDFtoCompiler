@@ -61,3 +61,35 @@ def extract_mineru_paper(paper_id):
     if paper is not None:
         return MinerUQuestionExtractor(paper).extract()
     return 0
+
+
+@shared_task(ignore_result=True)
+def extract_founder_series_paper(paper_id):
+    """Extract a founder's series PDF off the request/response cycle.
+
+    A 100-page paper can take minutes; doing that inside the upload POST made
+    gunicorn kill the worker at the 60 second timeout, so the founder saw
+    "Internal Server Error" and the paper looked lost even though it was saved.
+    The task claims the paper once, so a duplicate message can never run a
+    second extraction over the same rows.
+    """
+    from django.utils import timezone
+    from .extractor import PDFQuestionExtractor
+
+    papers = QuestionPaperUpload.objects.filter(pk=paper_id, is_classroom_private=True)
+    claimed = papers.filter(status=QuestionPaperUpload.ProcessingStatus.PENDING).update(
+        status=QuestionPaperUpload.ProcessingStatus.PROCESSING, updated_at=timezone.now(),
+    )
+    if not claimed:
+        return 0
+    paper = papers.get()
+    try:
+        return PDFQuestionExtractor(paper).extract()
+    except Exception:
+        papers.filter(status=QuestionPaperUpload.ProcessingStatus.PROCESSING).update(
+            status=QuestionPaperUpload.ProcessingStatus.FAILED,
+            extraction_log="Automatic extraction failed. The source PDF is saved; "
+                           "open it and add questions manually, or upload again.",
+            updated_at=timezone.now(),
+        )
+        raise
