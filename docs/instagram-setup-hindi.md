@@ -175,3 +175,94 @@ sudo -u parikshara /var/www/parikshara/shared/venv/bin/python /var/www/parikshar
 1. Account banao → handle `parikshara` → Business → Education
 2. Bio aur link copy-paste karo (Part 1 me ready hai)
 3. **Post 1 wali reel** shoot karo — PDF upload se test banne tak ka screen recording, 30 second
+
+---
+
+# PART 9 — Profile fields: exact kya likhna hai
+
+## Name (30 character limit) — yahan keywords dalo
+
+Instagram **search** me username nahi, **Name** dekhta hai. Isliye "PARIKSHARA" akela mat rakho — jagah barbaad hoti hai.
+
+| Option | Text | Length |
+|---|---|---|
+| **A (recommended)** | `Parikshara · JEE & NEET Tests` | 29 |
+| B | `Parikshara | Test Series` | 25 |
+| C | `Parikshara Mock Tests JEE NEET` | 30 |
+
+Reason: koi "JEE test series" search karta hai to Name field match hota hai, username nahi.
+
+## Username
+
+`parikshara.in` — theek hai, rakho. Agar `parikshara` khaali mile to wo le lo (bolna aasan: "parikshara").
+
+Do se zyada underscore ya number mat dalo — sasta lagta hai.
+
+## Pronouns
+
+**Khaali chhodo.** Ye personal accounts ke liye hai, business ke liye nahi.
+
+## Bio (150 character limit)
+
+**Option A — students ke liye**
+```
+JEE & NEET full-length mock tests
+PDF se test, 2 minute me
+Pehla test bilkul FREE
+parikshara.in
+```
+
+**Option B — teachers ke liye**
+```
+Teachers: PDF paper se 5 min me test
+Students: 16 full mock tests, pehla free
+parikshara.in
+```
+
+**Option C — dono**
+```
+JEE & NEET mock tests + classroom tests
+PDF se test, 2 minute me
+Pehla test FREE
+parikshara.in
+```
+
+Kya mat likhna: "India's No.1", "100% selection", "guaranteed rank" — ye claim kisi bhi page par nahi hona chahiye.
+
+## Links
+
+- **Primary link:** `https://parikshara.in/test-series/`
+- Personal account me 1 link; **professional** me 5 link
+- Linktree ki zaroorat nahi — series page par hi "pehla test free" likha hai
+
+## Gender
+
+`Prefer not to say` — already theek hai. Business account me iska matlab nahi.
+
+## AI-generated profile toggle
+
+**OFF hi rakho.** Ye label un profiles ke liye hai jinme AI-generated insaan ho. Tumhare paas insaan hain.
+
+## Switch to professional account — ye abhi karo
+
+`Switch to professional account` → **Business** → Category **Education**
+
+Iske baad milta hai:
+- Insights (kitne profile visits, link clicks)
+- Contact buttons (email, WhatsApp)
+- 5 links
+- Meta Business Suite se scheduling
+
+## Profile photo
+
+`static/brand/parikshara-logo.png` — square mark, dark navy + orange check. Circle crop me theek baithta hai.
+
+Text wala logo mat lagao — 110px me padha nahi jayega.
+
+## Highlights (3, khaali mat chhodo)
+
+| Highlight | Andar kya |
+|---|---|
+| `KAISE` | 4 story: PDF upload → review → test → score |
+| `FREE TEST` | 3 story: register → pehla test → result |
+| `REVIEWS` | student ke screenshot (naam hide karke) |
