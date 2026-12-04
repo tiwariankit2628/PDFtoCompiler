@@ -20,6 +20,7 @@
   <h3 class="h5 fw-bold mt-3">{{ group.series.title }}</h3>
   {% if group.series.subject %}<p class="small text-muted mb-1">{{ group.series.subject }}</p>{% endif %}
   <p class="small text-muted">{{ group.series.expected_tests }} test{{ group.series.expected_tests|pluralize }} · {{ group.assigned_count }} added{% if group.series.price_paise and group.series.free_test_count %} · {{ group.series.free_test_count }} free{% endif %}</p>
+  {% if group.series.price_per_test_rupees and not group.owned %}<p class="small text-muted mb-1">₹{{ group.series.price_per_test_rupees }} per test · {{ group.series.expected_tests }} tests planned · no subscription</p>{% endif %}
   {% if group.series.description %}<p class="small">{{ group.series.description|truncatewords:22 }}</p>{% endif %}
   <a class="mt-auto fw-semibold" href="{% if preview %}{% url 'founder:admin_series_student_view' group.series.pk %}{% else %}{% url 'exams:series_detail' group.series.pk %}{% endif %}">View series <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
 </article>{% empty %}<div class="surface-card p-4"><h3 class="h5">No published series yet</h3><p class="text-muted mb-0">New series for your track will appear here when published.</p></div>{% endfor %}

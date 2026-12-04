@@ -72,6 +72,19 @@ class PublicSeriesPageTests(TestCase):
         self.slot.exam = self.exam
         self.slot.save(update_fields=["exam"])
 
+    def test_the_card_shows_the_price_per_test(self):
+        """Rs 299 for 24 tests must not be read as "Rs 299 for one test"."""
+        self.series.expected_tests = 24
+        self.series.save(update_fields=["expected_tests"])
+        page = self.client.get(reverse("public_series"))
+        self.assertContains(page, "₹12 per test")
+
+    def test_a_free_series_never_shows_a_per_test_price(self):
+        self.series.price_paise = 0
+        self.series.save(update_fields=["price_paise"])
+        page = self.client.get(reverse("public_series"))
+        self.assertNotContains(page, "per test")
+
     def test_public_catalog_is_open_without_login(self):
         response = self.client.get(reverse("public_series"))
         self.assertEqual(response.status_code, 200)

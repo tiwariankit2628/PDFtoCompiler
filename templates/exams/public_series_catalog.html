@@ -40,6 +40,7 @@
         <div class="mt-auto d-flex justify-content-between align-items-center">
           <div>
             {% if card.series.price_paise %}<strong>₹{{ card.series.price_rupees }}</strong> <span class="small text-muted">one-time</span>
+            {% if card.series.price_per_test_rupees %}<div class="small text-muted">₹{{ card.series.price_per_test_rupees }} per test · {{ card.series.expected_tests }} tests planned</div>{% endif %}
             {% else %}<strong>Free</strong>{% endif %}
           </div>
           <a class="btn btn-cbt-primary btn-sm" href="{% url 'public_series_detail' card.series.pk %}">See the tests</a>

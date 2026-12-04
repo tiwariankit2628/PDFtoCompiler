@@ -991,6 +991,18 @@ class TestSeries(models.Model):
     def price_rupees(self):
         return f"{self.price_paise // 100}.{self.price_paise % 100:02d}"
 
+    @property
+    def price_per_test_rupees(self):
+        """Price divided by the tests a buyer actually gets.
+
+        A founder price like Rs 299 reads as expensive next to a free PDF. The
+        same number reads as cheap once a student sees it is about Rs 12 a
+        test, so the catalog shows both.
+        """
+        if not self.price_paise or not self.expected_tests:
+            return None
+        return self.price_paise // (100 * self.expected_tests)
+
     def __str__(self):
         return self.title
 
