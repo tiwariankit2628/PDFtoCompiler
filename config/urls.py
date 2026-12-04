@@ -3,6 +3,7 @@ from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path
 
+from apps.core import seo
 from apps.core import views as core_views
 from apps.exams import series_public
 
@@ -12,6 +13,9 @@ admin.site.index_title = "Commercial CBT Platform Management"
 
 urlpatterns = [
     path("healthz/", core_views.HealthCheckView.as_view(), name="healthz"),
+    # Search engines: what may be crawled, and where the pages are listed.
+    path("robots.txt", seo.robots_txt, name="robots_txt"),
+    path("sitemap.xml", seo.sitemap_xml, name="sitemap"),
     *([path(f"{settings.DJANGO_ADMIN_PATH}/", admin.site.urls)] if settings.ENABLE_DJANGO_ADMIN else []),
     path("founder/", include("apps.core.founder_urls", namespace="founder")),
     # Public, login-free series pages for sharing and search engines.

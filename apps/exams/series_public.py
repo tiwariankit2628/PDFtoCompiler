@@ -90,6 +90,12 @@ class PublicSeriesDetailView(TemplateView):
             "signed_in": self.request.user.is_authenticated,
             "is_student": bool(getattr(self.request.user, "is_student", False)),
         })
+        # Search engines read this instead of guessing from the layout.
+        from apps.core.seo import series_schema
+        context["schema_json"] = series_schema(
+            self.request, series,
+            tests=len(rows), questions=context["questions"],
+            free_tests=context["free_tests"])
         if self.request.user.is_authenticated and getattr(self.request.user, "is_student", False):
             context["owned"] = (has_series_access(self.request.user, series)
                                 or has_complimentary_access(self.request.user, series))

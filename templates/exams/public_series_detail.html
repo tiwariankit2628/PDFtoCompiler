@@ -6,6 +6,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="{{ series.title }} · {{ tests }} free-then-paid tests">
 <meta property="og:description" content="{{ tests }} full-length tests, {{ questions }} questions, reviewed answer keys. First test free.">
+{% if schema_json %}<script type="application/ld+json">{{ schema_json|safe }}</script>{% endif %}
 {% endblock %}
 {% block content %}
 <div class="container py-5">
