@@ -116,38 +116,54 @@ PARIKSHARA — JEE & NEET mock tests
 
 What you get here:
 
-• Full-length mock tests — 16 tests, 180 minutes each, NTA-style interface
-• Chapter-wise tests — 24 tests; finish a chapter, take the test the same day
+• Full-length test series — 16 papers, 180 minutes each, NTA-style interface — Rs 249 (about Rs 15 per test)
+• Chapter-wise practice — 24 short tests, 30–45 minutes each — Rs 149 (about Rs 6 per test)
 • Your own PDF — upload a paper, it becomes a timed test in 2 minutes
 • Classroom tests for teachers — one code, the whole batch takes it together
 
-The first test is completely free. No card, no payment, full paper.
+The first test of every series is free. No card, no payment, full paper.
 
 Start here: parikshara.in/test-series
 
 Questions? Message this channel.
 ```
 
-Why this order: what it is, what you get, then the offer. The sales line is the
-fourth block, not the first.
-
----
-
-## 6. Week one
-
-| Day | Post |
-|---|---|
-| 1 | Pinned post above |
-| 2 | Quiz poll — JEE Physics |
-| 3 | Photo: what a test actually looks like |
-| 4 | Quiz poll — NEET Biology |
-| 5 | 30-second video: PDF upload to finished test |
-| 6 | Quiz poll — JEE Chemistry |
-| 7 | Free test reminder + link |
-
-### Day 3 post
+Short version, if the long post feels like a wall:
 
 ```
+PARIKSHARA — JEE & NEET mock tests
+
+Full-length series, 16 papers — Rs 249
+Chapter-wise tests, 24 tests — Rs 149
+Your own PDF to a timed test in 2 minutes
+Classroom tests for teachers — one code, whole batch
+
+First test free. No card needed.
+parikshara.in/test-series
+```
+
+### Before you post a price, make the site agree
+
+The pinned post is a promise the checkout has to keep. Right now the live series
+carry Rs 299 (`price_paise = 29900`), and the chapter-wise series has no separate
+price until you set one. A student who reads Rs 249 and sees Rs 299 on the payment
+page is gone, and he tells his group.
+
+Founder studio → Test series → open the series → Edit → **Price**:
+
+| Series | Price to set |
+|---|---|
+| Full-length test series | `249` |
+| Chapter-wise practice | `149` |
+
+The checkout re-checks the price server-side, so a student holding an old page at
+the old price gets "The price changed. Review the current price before continuing."
+Nobody is charged an amount they did not see, in either direction.
+
+Per-test maths worth quoting, because it makes Rs 249 look small:
+
+- Full-length: Rs 249 / 16 tests = **Rs 15.6 per test**, 48 hours of exam practice
+- Chapter-wise: Rs 149 / 24 tests = **Rs 6.2 per test**
 This is what a test looks like on Parikshara.
 
 One question per screen. Timer at the top. Question palette on the right, so you
