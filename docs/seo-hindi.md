@@ -1,0 +1,124 @@
+# SEO — jo add hua, aur aage kya karna hai
+
+## 1. Code me kya add hua (`apps/core/seo.py`)
+
+| Cheez | URL | Kaam |
+|---|---|---|
+| **robots.txt** | `/robots.txt` | Google ko batao kya dekh sakta hai, kya nahi |
+| **sitemap.xml** | `/sitemap.xml` | Har public page ki list — sirf wo page jo **abhi khulte hain** |
+| **JSON-LD** | series page ke `<head>` me | Google ko batao "ye Course hai, price ₹149, free test hai" |
+
+### robots.txt me kya band hai
+
+```
+Disallow: /founder/     (tumhara studio)
+Disallow: /auth/        (login, register)
+Disallow: /payments/    (checkout)
+Disallow: /questions/
+Disallow: /exams/       (test dene wale page — login chahiye)
+Disallow: /library/
+Disallow: /healthz/
+```
+
+Django admin ka path **jaan-boojh kar nahi likha** — wo secret hai, robots.txt public file hai.
+
+### Sitemap me kaunse page hain
+
+- Home, test-series catalogue, about, contact, terms, privacy, refund policy
+- **Har wo series jiska kam se kam ek test khulta hai** — khaali series sitemap me nahi aayegi (warna Google ko 404 milta, aur site ki trust girti hai)
+
+### Structured data (JSON-LD) ka fayda
+
+Google ko pehle se pata chal jata hai: naam, description, price, currency, free test hai ya nahi. Isse search result me **price wala rich result** dikhne ka chance banta hai. Data wahi rows se aata hai jo page par dikhte hain — kabhi farak nahi padega.
+
+---
+
+## 2. Deploy ke baad check karo
+
+```bash
+curl -s https://parikshara.in/robots.txt
+```
+```bash
+curl -s https://parikshara.in/sitemap.xml | head -40
+```
+
+- robots me `Sitemap: https://parikshara.in/sitemap.xml` dikhna chahiye
+- sitemap me **https** URLs hone chahiye (`http://` nahi) — galat ho to `.env` me `PUBLIC_BASE_URL=https://parikshara.in` set hai ya nahi dekho
+
+Rich result test: <https://search.google.com/test/rich-results> → series page ka URL dalo → "Course" detect hona chahiye.
+
+---
+
+## 3. Google Search Console me submit karo (ek baar ka kaam)
+
+1. <https://search.google.com/search-console> → **Add property**
+2. **Domain** choose karo (best) → `parikshara.in`
+3. Google ek **DNS TXT record** dega → apne domain provider (jahan se parikshara.in liya) ke DNS me add karo
+   - ya **URL prefix** choose karo → `https://parikshara.in` → verify by DNS/HTML
+4. Verify hone ke baad: **Sitemaps** → `sitemap.xml` → Submit
+5. **URL Inspection** me apna test-series page dalo → **Request indexing**
+
+**Important:** indexing me **3 din se 3 hafte** lag sakte hain. Roz request mat karo — ek baar kaafi hai.
+
+---
+
+## 4. Content plan — 20 page (yahi asli SEO hai)
+
+Sitemap darwaze kholta hai, **content** logon ko andar laata hai. Har page ek asli sawaal ka jawab ho, bhara hua na ho.
+
+| # | Page ka topic | Target keyword | Angle (page par kya hoga) |
+|---|---|---|---|
+| 1 | JEE Main mock test free | "jee main mock test free" | free test kaise de, kitne sawaal, kitna time |
+| 2 | NEET mock test free | "neet mock test free" | wahi NEET ke liye |
+| 3 | Chapter wise test series JEE | "chapter wise test series jee" | 24 chapter tests ka structure |
+| 4 | Chapter wise test series NEET | "chapter wise test series neet" | wahi NEET |
+| 5 | PDF se test kaise banaye | "pdf se test kaise banaye" | 5 step, screenshot ke saath |
+| 6 | Test series kharidne se pehle 5 sawal | "best test series for jee" | buying guide, honest comparison |
+| 7 | JEE Main ka pattern 2027 | "jee main exam pattern 2027" | official pattern, marks, sections |
+| 8 | NEET ka pattern 2027 | "neet exam pattern 2027" | wahi |
+| 9 | Ghar se mock test kaise de | "mock test at home jee" | interface ka tour |
+| 10 | Test ke baad analysis kaise kare | "mock test analysis" | score ko kaise padhe |
+| 11 | Negative marking ka hisaab | "jee negative marking" | example ke saath |
+| 12 | Speed kaise badhaye | "jee mains speed tips" | 5 tips, timer practice |
+| 13 | Time management 3 ghante | "jee main time management" | section-wise plan |
+| 14 | Teachers ke liye test banane ka tarika | "online test for coaching class" | classroom code kaise kaam karta hai |
+| 15 | Classroom code se test kaise le | "classroom test code" | student ke liye guide |
+| 16 | 30 din ka study + test plan | "jee 30 day study plan" | din-wise table |
+| 17 | Test series vs coaching test | "test series vs coaching test" | honest comparison |
+| 18 | Free test dene ka fayda | "free mock test jee" | kya seekhne ko milta hai |
+| 19 | Answer key kaise check hoti hai | "jee answer key" | reviewed key ka process |
+| 20 | Parikshara vs market price | "cheap test series jee" | per-test price table (sach) |
+
+**Rule:** har page 600–900 shabd, ek asli screenshot, aur neeche ek CTA ("pehla test free"). 20 thin pages se **1 accha page** behtar hai — Google thin content ko punish karta hai.
+
+---
+
+## 5. Teen cheezein jo SEO ko sabse zyada hilati hain
+
+1. **Speed** — page 3 second me khule. Tumhari site already halki hai, par screenshots/images compress karna
+2. **Mobile** — 90% student phone se aayega. Har page phone par test karo
+3. **Asli link** — Telegram groups, Quora answers, YouTube description, college WhatsApp groups. 5 asli link > 500 fake link
+
+---
+
+## 6. Kya mat karna (penalty ka risk)
+
+- ❌ Kisi aur ka content copy-paste (Google duplicate detect karta hai)
+- ❌ "Backlink de do, paisa le lo" wale link farms
+- ❌ Chhupi hui text ya keyword thoosna (hidden text / keyword stuffing)
+- ❌ 100 thin pages ek saath daalna
+- ❌ Sitemap me wo page dalna jo abhi khulta nahi
+
+---
+
+## 7. Timeline — sach me kya expect karein
+
+| Kab | Kya hoga |
+|---|---|
+| Din 1–3 | Google sitemap padhega (Search Console me "Discovered" dikhega) |
+| Hafte 1–3 | Brand name search ("parikshara") par site aayegi |
+| Mahina 1–3 | Long-tail keyword ("pdf se test kaise banaye") par aane lagegi |
+| Mahina 3–6 | "jee mock test free" jaise words par chance banega |
+| Mahina 6+ | Content badhane par compound hoga |
+
+**Yani:** SEO aaj traffic nahi dega. Instagram aaj dega. Dono chalao — SEO ko 6 mahine ka khel samjho, mahine me 2 page likho aur bas.

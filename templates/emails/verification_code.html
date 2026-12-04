@@ -1,0 +1,31 @@
+{% extends "emails/base_email.html" %}
+{% block preheader %}{{ code }} is your {{ platform_name }} verification code. It expires in {{ minutes }} minutes.{% endblock %}
+{% block heading %}Your verification code{% endblock %}
+{% block content %}
+<p style="margin:0 0 18px 0;">Enter this code on the verification page to confirm this email address.</p>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px 0;">
+  <tr>
+    <td style="padding:16px 26px; background-color:#fff7f5; border:1px solid #ffd9d1; border-radius:12px; font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace; font-size:30px; font-weight:700; letter-spacing:8px; color:#171a19;">
+      {{ code }}
+    </td>
+  </tr>
+</table>
+
+<p style="margin:0 0 4px 0; font-size:14px; color:#5a5f5d;">The code expires in {{ minutes }} minutes.</p>
+<p style="margin:0; font-size:14px; color:#5a5f5d;">Prefer a link? It works once and stays valid for 24 hours.</p>
+{% endblock %}
+{% block action %}
+<a href="{{ url }}"
+   style="display:inline-block; background-color:#ff6b57; color:#ffffff; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:15px; font-weight:700; padding:14px 28px; border-radius:999px; text-decoration:none;">
+  Confirm my email
+</a>
+<p style="margin:18px 0 0 0; font-size:12px; line-height:1.6; color:#8a8f8d;">
+  Button not working? Copy this address into your browser:<br>
+  <a href="{{ url }}" style="color:#5a5f5d; text-decoration:underline; word-break:break-all;">{{ url }}</a>
+</p>
+{% endblock %}
+{% block footer %}
+Didn't create this account? Ignore this email — nothing happens, and the address is not confirmed.
+No one from {{ platform_name }} will ever ask you for this code.
+{% endblock %}

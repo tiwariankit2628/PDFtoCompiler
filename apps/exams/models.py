@@ -50,11 +50,11 @@ class Category(models.Model):
 
     @property
     def exam_count(self):
-        return self.exams.filter(is_private_practice=False).count()
+        return self.exams.filter(is_private_practice=False, is_classroom_only=False).count()
 
     @property
     def active_exam_count(self):
-        return self.exams.filter(status=Exam.ExamStatus.PUBLISHED, is_private_practice=False).count()
+        return self.exams.filter(status=Exam.ExamStatus.PUBLISHED, is_private_practice=False, is_classroom_only=False).count()
 
 
 class Exam(models.Model):
@@ -70,6 +70,9 @@ class Exam(models.Model):
         ARCHIVED = "archived", "Archived"
 
     is_private_practice = models.BooleanField(default=False, db_index=True)
+    # Dedicated classroom tests are available only through a session join code,
+    # never through the public/institutional catalog or ordinary start route.
+    is_classroom_only = models.BooleanField(default=False, db_index=True)
     title = models.CharField("Examination Title", max_length=255)
     slug = models.SlugField("URL Slug", max_length=260, unique=True)
     category = models.ForeignKey(
@@ -93,7 +96,10 @@ class Exam(models.Model):
     description = models.TextField("Examination Description", blank=True)
     subject = models.CharField("Subject / Domain", max_length=150, blank=True, db_index=True)
     topics = models.CharField("Topics / Syllabus Covered", max_length=255, blank=True)
+    # Legacy text is retained; target_type is the explicit access classification.
     target_exam = models.CharField("Target Examination", max_length=150, blank=True)
+    from apps.core.exam_targets import ExamTarget
+    target_type = models.CharField("Target examination", max_length=16, choices=ExamTarget.choices, blank=True, db_index=True)
 
     is_free = models.BooleanField(
         "Free Examination",
@@ -261,6 +267,10 @@ class ExamAttempt(models.Model):
     )
     # Snapshot needed for a database-enforced single active private attempt.
     is_private_practice = models.BooleanField(default=False, editable=False)
+    # A founder's own trial run of a series test. Preview attempts never count
+    # as candidate results: they are excluded from cohorts, ranks, analytics and
+    # revenue-facing student lists, and can be discarded at any time.
+    is_preview = models.BooleanField(default=False, editable=False, db_index=True)
     started_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField("Session Expiry Time", null=True, blank=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
@@ -293,6 +303,7 @@ class ExamAttempt(models.Model):
     rank = models.PositiveIntegerField("Candidate Rank", null=True, blank=True)
     percentile = models.DecimalField("Percentile", max_digits=5, decimal_places=2, null=True, blank=True)
     correct_count = models.PositiveIntegerField("Correct Count", default=0)
+    partial_count = models.PositiveIntegerField("Partially Correct Count", default=0)
     incorrect_count = models.PositiveIntegerField("Incorrect Count", default=0)
     unattempted_count = models.PositiveIntegerField("Unattempted Count", default=0)
     accuracy_percentage = models.DecimalField("Accuracy Percentage", max_digits=5, decimal_places=2, default=0.0)
@@ -350,7 +361,12 @@ class ExamAttempt(models.Model):
 
     @property
     def answered_count(self):
-        return self.responses.filter(selected_option__isnull=False).count()
+        answered = (models.Q(selected_option__isnull=False) | ~models.Q(selected_option_ids=[])
+                    | models.Q(numerical_response__isnull=False))
+        if self.status in self.FINAL_STATUSES:
+            answered |= (models.Q(selected_option_key_at_grading__isnull=False)
+                         | models.Q(is_correct__isnull=False))
+        return self.responses.filter(answered).count()
 
     @property
     def marked_review_count(self):
@@ -362,14 +378,45 @@ class ExamAttempt(models.Model):
 
     @property
     def not_answered_count(self):
-        return self.responses.filter(is_visited=True, selected_option__isnull=True).count()
+        return self.responses.filter(is_visited=True, selected_option__isnull=True,
+                                     selected_option_ids=[], numerical_response__isnull=True).count()
 
     @property
     def uses_confirmed_key_only(self):
         """Classroom and private-practice attempts grade only teacher/student
         confirmed keys; a missing key is 'awaiting key', never a wrong answer.
-        Ordinary institutional exams keep grading every assigned question."""
-        return self.exam.is_private_practice or self.classroom_session_id is not None
+        Ordinary single-correct institutional questions retain their existing
+        grading rules; PDF-derived and unsupported types are guarded as well."""
+        return (self.exam.is_private_practice or self.classroom_session_id is not None
+                or hasattr(self.exam, "series_slot"))
+
+    @property
+    def has_ungraded_keys(self):
+        """Whether a recorded grading snapshot includes an unavailable key."""
+        return self.responses.filter(key_confirmed_at_grading=False).exists()
+
+    @property
+    def has_legacy_pdf_key_snapshots(self):
+        """Older PDF attempts retain their recorded scores but lack key labels."""
+        return self.responses.filter(exam_question__question__is_pdf_derived=True,
+                                     key_confirmed_at_grading__isnull=True).exists()
+
+    @property
+    def has_legacy_key_snapshots(self):
+        """Older PDF or typed attempts may have a score but no recorded key."""
+        return self.responses.filter(
+            models.Q(exam_question__question__is_pdf_derived=True)
+            | models.Q(exam_question__question__question_type__in=("mcq_multiple", "numerical")),
+            key_confirmed_at_grading__isnull=True,
+        ).exists()
+
+    @property
+    def graded_possible_marks(self):
+        """Possible marks excluding ungraded questions, if the key status is known."""
+        if self.has_legacy_key_snapshots:
+            return None
+        return sum((r.exam_question.positive_marks for r in
+                    self.responses.select_related("exam_question").exclude(key_confirmed_at_grading=False)), Decimal("0.00"))
 
     def evaluate_attempt(self):
         """
@@ -381,27 +428,69 @@ class ExamAttempt(models.Model):
         total_pos = Decimal("0.00")
         total_neg = Decimal("0.00")
         corr = 0
+        partial = 0
         incorr = 0
         unatt = 0
         graded_marks = Decimal("0.00")
-        all_private_keys_verified = True
-        responses = self.responses.select_related("exam_question__question", "selected_option")
-        if confirmed:
-            responses = responses.prefetch_related("exam_question__question__options")
+        all_required_keys_verified = True
+        responses = self.responses.select_related("exam_question__question", "selected_option").prefetch_related(
+            "exam_question__question__options")
 
         for resp in responses.all():
             # Student PDFs commonly contain no answer key. Never interpret a
             # missing key as an incorrect answer or invent the correct choice.
             question = resp.exam_question.question
-            # A confirmed key is a student-confirmed key (key_verified) OR a
-            # teacher-confirmed key (answer_status 'manually_verified'), with
-            # exactly one correct option. A missing key is never a wrong answer.
-            key_confirmed = question.key_verified or question.answer_status == "manually_verified"
-            has_key = (not confirmed or
-                       (key_confirmed and sum(1 for opt in question.options.all() if opt.is_correct) == 1))
-            if confirmed and not has_key:
-                all_private_keys_verified = False
-            if has_key and confirmed:
+            # A private key is student-confirmed; a classroom/public PDF key is
+            # teacher-confirmed. Unsupported types are never scored as if one
+            # option represented the whole answer, even outside PDF workflows.
+            options = list(question.options.all())
+            correct_options = [opt for opt in options if opt.is_correct]
+            key_confirmed = (question.key_verified if question.is_private_practice
+                             else question.answer_status == "manually_verified")
+            if question.question_type in ("mcq_multiple", "numerical"):
+                from .typed_responses import grade_typed_response
+                decision = grade_typed_response(resp, question, options, key_confirmed)
+                resp.typed_grading_snapshot = decision
+                has_key = decision["key_confirmed"]
+                resp.key_confirmed_at_grading = has_key
+                # Multiple/numerical keys are stored only in the typed snapshot.
+                resp.correct_option_key_at_grading = None
+                resp.selected_option_key_at_grading = None
+                outcome = decision["outcome"]
+                marks = Decimal(decision["marks"])
+                resp.marks_awarded = marks
+                resp.is_correct = True if outcome == "correct" else False if outcome == "incorrect" else None
+                if not has_key:
+                    all_required_keys_verified = False
+                else:
+                    graded_marks += resp.exam_question.positive_marks
+                if outcome == "correct":
+                    corr += 1
+                    total_pos += marks
+                elif outcome == "partial":
+                    partial += 1
+                    total_pos += marks
+                elif outcome == "incorrect":
+                    incorr += 1
+                    total_neg -= marks
+                elif outcome == "unattempted":
+                    unatt += 1
+                resp.save(update_fields=["typed_grading_snapshot", "key_confirmed_at_grading",
+                    "correct_option_key_at_grading", "selected_option_key_at_grading", "is_correct", "marks_awarded"])
+                continue
+            guarded = (confirmed or question.is_pdf_derived or question.question_type != "mcq_single"
+                       or len(correct_options) != 1)
+            has_key = not guarded or (key_confirmed and question.question_type == "mcq_single" and len(correct_options) == 1)
+            snapshot_key = guarded
+            if snapshot_key:
+                # Preserve the actual decision for PDF and classroom questions;
+                # a later key edit must not rewrite a past attempt's outcome.
+                resp.key_confirmed_at_grading = has_key
+                resp.correct_option_key_at_grading = correct_options[0].option_key if has_key else None
+                resp.selected_option_key_at_grading = resp.selected_option.option_key if resp.selected_option else None
+            if not has_key:
+                all_required_keys_verified = False
+            if has_key:
                 graded_marks += resp.exam_question.positive_marks
             if resp.selected_option is not None and not has_key:
                 resp.is_correct = None
@@ -423,21 +512,27 @@ class ExamAttempt(models.Model):
                 unatt += 1
                 resp.is_correct = None
                 resp.marks_awarded = Decimal("0.00")
-            resp.save(update_fields=["is_correct", "marks_awarded"])
+            fields = ["is_correct", "marks_awarded"]
+            if snapshot_key:
+                fields += ["key_confirmed_at_grading", "correct_option_key_at_grading", "selected_option_key_at_grading"]
+            resp.save(update_fields=fields)
 
         net_score = total_pos - total_neg
         self.score_obtained = net_score
         self.correct_count = corr
+        self.partial_count = partial
         self.incorrect_count = incorr
         self.unattempted_count = unatt
 
-        attempted_total = corr + incorr
+        # Accuracy is the share of fully correct answers among graded attempts;
+        # partial-credit responses count in the denominator, not as incorrect.
+        attempted_total = corr + partial + incorr
         if attempted_total > 0:
             self.accuracy_percentage = round(Decimal(corr) / Decimal(attempted_total) * Decimal("100.0"), 2)
         else:
             self.accuracy_percentage = Decimal("0.00")
 
-        total_m = (graded_marks if confirmed else
+        total_m = (graded_marks if confirmed or not all_required_keys_verified else
                    Decimal(str(self.total_marks)) if self.total_marks else Decimal("0.00"))
         if total_m > Decimal("0.00"):
             pct = (net_score / total_m) * Decimal("100.0")
@@ -446,12 +541,12 @@ class ExamAttempt(models.Model):
             self.percentage = Decimal("0.00")
 
         passing_pct = Decimal(str(self.exam.passing_percentage)) if self.exam.passing_percentage else Decimal("0.00")
-        # A confirmed-key-only target (private practice or classroom) is meaningful
-        # only with a complete, confirmed key; it is not an institutional result.
+        # Never report a pass/fail result for a partially keyed paper. Views
+        # show a pending/partial outcome rather than interpreting False as fail.
         if confirmed:
-            self.is_passed = bool(all_private_keys_verified and graded_marks > 0 and passing_pct > 0 and self.percentage >= passing_pct)
+            self.is_passed = bool(all_required_keys_verified and graded_marks > 0 and passing_pct > 0 and self.percentage >= passing_pct)
         else:
-            self.is_passed = self.percentage >= passing_pct
+            self.is_passed = bool(all_required_keys_verified and self.percentage >= passing_pct)
         return self.score_obtained
 
     def recalculate_ranks(self):
@@ -462,15 +557,20 @@ class ExamAttempt(models.Model):
         2. Fewer incorrect questions
         3. Faster completion time
         """
-        attempts = list(
-            self.exam.attempts.filter(
-                status__in=[
-                    self.AttemptStatus.SUBMITTED,
-                    self.AttemptStatus.EVALUATED,
-                    self.AttemptStatus.TIMED_OUT,
-                ]
-            ).order_by("-score_obtained", "incorrect_count", "time_taken_seconds", "started_at")
+        # A founder's own trial run is not a candidate result and must never
+        # take a rank or shift another candidate's percentile.
+        completed = self.exam.attempts.filter(
+            classroom_session__isnull=True, is_preview=False,
+            status__in=[self.AttemptStatus.SUBMITTED, self.AttemptStatus.EVALUATED, self.AttemptStatus.TIMED_OUT],
         )
+        # A partial score cannot fairly compete with complete results. Historical
+        # attempts with no key snapshot keep their existing legacy treatment.
+        incomplete = completed.filter(responses__key_confirmed_at_grading=False)
+        incomplete.update(rank=None, percentile=None)
+        if self.has_ungraded_keys:
+            self.rank = self.percentile = None
+        attempts = list(completed.exclude(responses__key_confirmed_at_grading=False).order_by(
+            "-score_obtained", "incorrect_count", "time_taken_seconds", "started_at"))
         total_cohort = len(attempts)
         if total_cohort == 0:
             return
@@ -513,12 +613,21 @@ class ExamAttempt(models.Model):
         self.submitted_at = now
         if not self.time_taken_seconds and self.started_at:
             end = (min(now, self.expires_at)
-                   if self.exam.is_private_practice and is_timeout and self.expires_at else now)
+                   if (self.exam.is_private_practice or self.classroom_session_id or hasattr(self.exam, "series_slot"))
+                   and is_timeout and self.expires_at else now)
             self.time_taken_seconds = max(0, int((end - self.started_at).total_seconds()))
         self.evaluate_attempt()
-        self.save()
-        # Classroom ranks are computed per session in-view, not globally.
-        if not self.exam.is_private_practice and not self.classroom_session_id:
+        # Do not rewrite unchanged foreign keys while holding the attempt lock.
+        # PostgreSQL defers FK checks until commit; rewriting the session/exam
+        # FK can otherwise deadlock with a control/start that locks the parent
+        # first and then waits for this attempt.
+        self.save(update_fields=["status", "submitted_at", "time_taken_seconds", "score_obtained",
+                                 "correct_count", "partial_count", "incorrect_count", "unattempted_count",
+                                 "accuracy_percentage", "percentage", "is_passed"])
+        # Classroom ranks are per session. Series scores are private and do
+        # not use the institutional global leaderboard. Avoid touching other
+        # students' rows while holding this attempt's lock during submission.
+        if not self.exam.is_private_practice and not self.classroom_session_id and not hasattr(self.exam, "series_slot"):
             self.recalculate_ranks()
         return True
 
@@ -535,19 +644,29 @@ class ExamAttempt(models.Model):
             self.time_taken_seconds = max(0, int((now - self.started_at).total_seconds()))
         # Preserve and score whatever was already saved; termination is not a zero.
         self.evaluate_attempt()
-        self.save()
-        if not self.exam.is_private_practice and not self.classroom_session_id:
+        # As in submit_attempt(), avoid rechecking unchanged parent FKs at
+        # commit while a classroom control may be waiting for this attempt.
+        self.save(update_fields=["status", "is_security_locked", "submitted_at", "time_taken_seconds",
+                                 "score_obtained", "correct_count", "partial_count", "incorrect_count",
+                                 "unattempted_count", "accuracy_percentage", "percentage", "is_passed"])
+        if not self.exam.is_private_practice and not self.classroom_session_id and not hasattr(self.exam, "series_slot"):
             self.recalculate_ranks()
         return True
 
     def auto_timeout_if_expired(self):
-        """Auto-submit once; serialize private timeout with answer saves."""
-        if self.status != self.AttemptStatus.IN_PROGRESS or not self.is_expired:
+        """Auto-submit once under the attempt lock; never recreate a deleted row."""
+        if self.pk is None or self.status != self.AttemptStatus.IN_PROGRESS or not self.is_expired:
             return False
-        if not self.exam.is_private_practice:
-            return self.submit_attempt(is_timeout=True)
         with transaction.atomic():
-            locked = type(self).objects.select_for_update().select_related("exam").filter(pk=self.pk).first()
+            from django.db import connection
+            from django.db.models import F
+            # SQLite ignores SELECT FOR UPDATE. Acquire its writer lock before
+            # reading the row so concurrent timeout/submit operations serialize.
+            if connection.vendor == "sqlite":
+                type(self).objects.filter(pk=self.pk).update(id=F("id"))
+            # Classroom controls acquire session then attempt locks. Do not also
+            # lock the joined exam: that would invert the order against end-now.
+            locked = type(self).objects.select_for_update(of=("self",)).select_related("exam").filter(pk=self.pk).first()
             if not locked:  # The owner may have deleted the practice test.
                 return False
             changed = (locked.status == self.AttemptStatus.IN_PROGRESS and locked.is_expired
@@ -573,12 +692,25 @@ class ExamResponse(models.Model):
         blank=True,
         related_name="selected_in_responses",
     )
+    # The existing FK remains authoritative for single-choice responses.
+    # Multi IDs are validated against this question on every save/submit.
+    selected_option_ids = models.JSONField(default=list, blank=True)
+    numerical_response = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True)
+    # Grading-time answer, key, outcome and rule for new typed questions.
+    # NULL deliberately means a legacy/in-progress row, never a reconstructed key.
+    typed_grading_snapshot = models.JSONField(null=True, blank=True, editable=False)
     is_marked_for_review = models.BooleanField("Marked for Review", default=False)
     is_visited = models.BooleanField("Visited", default=False)
     time_spent_seconds = models.PositiveIntegerField("Time Spent (Seconds)", default=0)
     order = models.PositiveIntegerField("Candidate Display Order", default=0)
     marks_awarded = models.DecimalField("Marks Awarded", max_digits=5, decimal_places=2, default=0.0)
     is_correct = models.BooleanField("Is Correct", null=True, blank=True)
+    # Nullable grading snapshots for classroom, private-practice and PDF items.
+    # NULL means an older record (or an in-progress response), not an
+    # unconfirmed key. Option text may be edited; these preserve saved labels.
+    key_confirmed_at_grading = models.BooleanField(null=True, blank=True, editable=False)
+    correct_option_key_at_grading = models.CharField(max_length=10, null=True, blank=True, editable=False)
+    selected_option_key_at_grading = models.CharField(max_length=10, null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -599,11 +731,13 @@ class ExamResponse(models.Model):
         """
         if not self.is_visited:
             return "not_visited"
-        if self.selected_option is not None and self.is_marked_for_review:
+        answered = (self.selected_option_id is not None or bool(self.selected_option_ids)
+                    or self.numerical_response is not None)
+        if answered and self.is_marked_for_review:
             return "answered_and_marked"
         if self.is_marked_for_review:
             return "marked_for_review"
-        if self.selected_option is not None:
+        if answered:
             return "answered"
         return "not_answered"
 
@@ -663,14 +797,25 @@ class ClassroomSession(models.Model):
 
     exam = models.ForeignKey("Exam", on_delete=models.CASCADE, related_name="classroom_sessions")
     teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="classroom_sessions")
+    activation = models.ForeignKey("ClassroomActivation", on_delete=models.PROTECT, null=True, blank=True, related_name="sessions")
+    # Old sessions keep their recorded result-release policy. New sessions
+    # show scores and each student's own answers immediately after submission.
+    commercial_rules = models.BooleanField(default=False, editable=False)
     label = models.CharField("Session label", max_length=120, blank=True, help_text="e.g. 'Class 10-B, Monday'.")
     code = models.CharField(max_length=12, unique=True, db_index=True)
+    # An optional one-shot form token makes a retried PDF-to-session POST
+    # idempotent without limiting the number of sessions created from a paper.
+    creation_token = models.UUIDField(null=True, blank=True, unique=True, editable=False)
     is_open = models.BooleanField("Joining open", default=True)
     allow_retakes = models.BooleanField(
         "Allow retakes", default=False,
         help_text="If on, a student may take this session more than once; only their best graded attempt is ranked.",
     )
     show_leaderboard_to_students = models.BooleanField("Students can see leaderboard", default=False)
+    results_released = models.BooleanField(
+        "Release results and answer review to participants", default=False,
+        help_text="Per-session release; does not change the underlying examination or other sessions.",
+    )
     ended_at = models.DateTimeField(null=True, blank=True, help_text="Set when the teacher ends the session.")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -706,6 +851,8 @@ class ClassroomSession(models.Model):
         from django.db import IntegrityError
         for _ in range(12):
             new_code = self.generate_code()
+            if new_code == self.code:
+                continue
             try:
                 with transaction.atomic():
                     self.code = new_code
@@ -720,38 +867,66 @@ class ClassroomSession(models.Model):
         return self.ended_at is not None
 
     @property
+    def student_results_visible(self):
+        if self.commercial_rules:
+            return True  # New classroom rules: scores are immediate.
+        return bool(self.results_released or self.exam.show_result_immediately)
+
+    @property
+    def student_answers_visible(self):
+        if self.commercial_rules:
+            return self.results_released  # Keys/solutions need teacher release.
+        return bool(self.results_released or (self.exam.allow_review_answers and self.exam.show_result_immediately))
+
+    @property
+    def student_own_review_visible(self):
+        return bool(self.commercial_rules or self.student_answers_visible)
+
+    @property
     def joining_allowed(self):
         """Whether NEW students may join. Existing attempts are unaffected by this."""
-        return self.is_open and not self.is_ended and self.exam.status == Exam.ExamStatus.PUBLISHED
+        return (self.is_open and not self.is_ended and self.exam.status == Exam.ExamStatus.PUBLISHED
+                and (not self.activation_id or self.activation.available))
 
     def end_now(self):
-        """Close the session and time out any still-in-progress attempts (explicit,
-        teacher-confirmed action). Saved answers are preserved and evaluated."""
-        if self.is_ended:
-            return False
-        self.ended_at = timezone.now()
-        self.is_open = False
-        self.save(update_fields=["ended_at", "is_open", "updated_at"])
-        for attempt in self.attempts.filter(status=ExamAttempt.AttemptStatus.IN_PROGRESS):
-            attempt.submit_attempt(is_timeout=True)
+        """Atomically close the session and finalize saved active attempts.
+
+        Starts and end-now lock the same session first, so an attempt cannot be
+        created after the teacher has ended the session.
+        """
+        from django.db import connection
+        from django.db.models import F
+        with transaction.atomic():
+            if connection.vendor == "sqlite":
+                type(self).objects.filter(pk=self.pk).update(id=F("id"))
+            # Serialize session changes without blocking FK checks by a
+            # concurrently finishing attempt. Starts still take the same
+            # incompatible NO KEY UPDATE lock before creating an attempt.
+            session = type(self).objects.select_for_update(no_key=connection.vendor == "postgresql").get(pk=self.pk)
+            if session.is_ended:
+                self.ended_at, self.is_open = session.ended_at, session.is_open
+                return False
+            session.ended_at = timezone.now()
+            session.is_open = False
+            session.save(update_fields=["ended_at", "is_open", "updated_at"])
+            for attempt in session.attempts.select_for_update(of=("self",)).select_related("exam").filter(status=ExamAttempt.AttemptStatus.IN_PROGRESS):
+                attempt.submit_attempt(is_timeout=True)
+            self.ended_at, self.is_open = session.ended_at, session.is_open
         return True
 
     def counts(self):
         """Distinct, server-truthful participation counts for live monitoring.
 
-        joined     - students who entered the code (registered, timer not started)
-        started    - distinct students who began an attempt
-        in_progress- attempts currently running
-        submitted  - attempts submitted/evaluated
-        timed_out  - attempts auto-ended by the timer or End-Test-Now
-        These stay distinct; "joined" >= "started".
+        All counts are distinct students, not attempts. Retake statuses can
+        overlap: someone may have submitted and then started another attempt.
         """
         from django.db.models import Count, Q as _Q
         agg = self.attempts.aggregate(
-            in_progress=Count("id", filter=_Q(status=ExamAttempt.AttemptStatus.IN_PROGRESS)),
-            submitted=Count("id", filter=_Q(status__in=[ExamAttempt.AttemptStatus.SUBMITTED,
+            in_progress=Count("student_id", distinct=True, filter=_Q(status=ExamAttempt.AttemptStatus.IN_PROGRESS)),
+            submitted=Count("student_id", distinct=True, filter=_Q(status__in=[ExamAttempt.AttemptStatus.SUBMITTED,
                                                         ExamAttempt.AttemptStatus.EVALUATED])),
-            timed_out=Count("id", filter=_Q(status=ExamAttempt.AttemptStatus.TIMED_OUT)),
+            timed_out=Count("student_id", distinct=True, filter=_Q(status=ExamAttempt.AttemptStatus.TIMED_OUT)),
+            terminated=Count("student_id", distinct=True, filter=_Q(status=ExamAttempt.AttemptStatus.TERMINATED)),
         )
         agg["joined"] = self.participants.count()
         agg["started"] = self.attempts.values("student").distinct().count()
@@ -780,3 +955,123 @@ class ClassroomParticipant(models.Model):
 
     def __str__(self):
         return f"{self.student_id} in {self.session_id}"
+
+
+class TestSeries(models.Model):
+    """A separately priced collection of reviewed tests for one exam track."""
+    from apps.core.exam_targets import ExamTrack
+
+    class ReleaseMode(models.TextChoices):
+        # Existing series retain their free-first/full-pack sale behavior.
+        LEGACY = "legacy", "Existing series policy"
+        INCREMENTAL = "incremental", "Release ready tests individually"
+        TOGETHER = "together", "Release all tests together"
+
+    track = models.CharField(max_length=12, choices=ExamTrack.choices, db_index=True)
+    title = models.CharField(max_length=120)
+    subject = models.CharField(max_length=150, blank=True)
+    description = models.TextField(blank=True)
+    expected_tests = models.PositiveSmallIntegerField(default=16)
+    free_test_count = models.PositiveSmallIntegerField(default=1)
+    # Zero makes the whole series free. Paid access is bound to this series ID.
+    price_paise = models.PositiveIntegerField(default=29900)
+    release_mode = models.CharField(max_length=16, choices=ReleaseMode.choices, default=ReleaseMode.LEGACY)
+    # Only the original JEE/NEET series can inherit historical track-wide grants.
+    legacy_product = models.CharField(max_length=32, null=True, blank=True, unique=True, editable=False)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        verbose_name_plural = "Test series"
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expected_tests__gte=1, expected_tests__lte=500), name="series_expected_1_to_500"),
+            models.CheckConstraint(condition=models.Q(free_test_count__lte=models.F("expected_tests")), name="series_free_not_over_total"),
+        ]
+
+    @property
+    def price_rupees(self):
+        return f"{self.price_paise // 100}.{self.price_paise % 100:02d}"
+
+    @property
+    def price_per_test_rupees(self):
+        """Price divided by the tests a buyer actually gets.
+
+        A founder price like Rs 299 reads as expensive next to a free PDF. The
+        same number reads as cheap once a student sees it is about Rs 12 a
+        test, so the catalog shows both.
+        """
+        if not self.price_paise or not self.expected_tests:
+            return None
+        return self.price_paise // (100 * self.expected_tests)
+
+    def __str__(self):
+        return self.title
+
+
+class SeriesSlot(models.Model):
+    """A numbered test; an empty slot is not an invented question paper."""
+    series = models.ForeignKey(TestSeries, on_delete=models.PROTECT, related_name="slots")
+    position = models.PositiveSmallIntegerField()
+    exam = models.OneToOneField(Exam, on_delete=models.PROTECT, null=True, blank=True, related_name="series_slot")
+    # Founder-uploaded sources are private and resumable before publication.
+    source_paper = models.OneToOneField("questions.QuestionPaperUpload", on_delete=models.PROTECT,
+                                       null=True, blank=True, related_name="founder_series_slot")
+
+    class Meta:
+        ordering = ["position"]
+        constraints = [
+            models.UniqueConstraint(fields=["series", "position"], name="one_series_position"),
+            models.CheckConstraint(condition=models.Q(position__gte=1, position__lte=500), name="series_position_1_to_500"),
+        ]
+
+    def clean(self):
+        super().clean()
+        from django.core.exceptions import ValidationError
+        from apps.core.exam_targets import targets_for_track
+        old_exam_id = None
+        if self.pk:
+            old_exam_id = type(self).objects.filter(pk=self.pk).values_list("exam_id", flat=True).first()
+            if old_exam_id and old_exam_id != self.exam_id:
+                raise ValidationError("An assigned series test cannot be replaced; preserve existing purchases and attempts.")
+        if self.exam_id and self.series_id:
+            exam = self.exam
+            # Do not silently change the grading/access policy of a test that
+            # already has institutional or in-progress attempts.
+            if old_exam_id != self.exam_id and exam.attempts.exists():
+                raise ValidationError("Use an examination without existing attempts for a new series slot.")
+            allowed = targets_for_track(self.series.track)
+            if exam.is_private_practice or exam.is_classroom_only or exam.target_type not in allowed:
+                raise ValidationError("Choose a non-private examination explicitly classified for this series track.")
+            if exam.exam_questions.exclude(question__target_type__in=allowed).exists():
+                raise ValidationError("Every question must be classified for this series track.")
+            if exam.classroom_sessions.exists():
+                raise ValidationError("A test used for classrooms cannot be assigned to a series.")
+            from .series import series_content_is_private
+            if not series_content_is_private(exam):
+                raise ValidationError("A series test needs exclusive, privately stored question snapshots. Create it from a reviewed private paper; public media cannot be protected by the series gate.")
+
+    def __str__(self):
+        return f"{self.series} · Test {self.position:02d}"
+
+
+class ClassroomActivation(models.Model):
+    """A teacher/test window. Several classroom codes may share its 24 hours."""
+    teacher = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="classroom_activations")
+    exam = models.ForeignKey(Exam, on_delete=models.PROTECT, related_name="classroom_activations")
+    credit_use = models.OneToOneField("payments.CreditUse", on_delete=models.PROTECT, null=True, blank=True, related_name="activation")
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    # Legacy windows preserve existing sessions without retroactive charges.
+    is_legacy = models.BooleanField(default=False)
+
+    class Meta:
+        indexes = [models.Index(fields=["teacher", "exam", "ends_at"])]
+
+    @property
+    def available(self):
+        if not (self.starts_at <= timezone.now() < self.ends_at):
+            return False
+        if self.credit_use_id and self.credit_use.grant_id:
+            from django.conf import settings
+            grant = self.credit_use.grant
+            return not grant.is_revoked and (not grant.is_test or settings.ALLOW_TEST_PAYMENT_CREDITS)
+        return True

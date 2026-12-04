@@ -5,11 +5,22 @@
 {% block title %}Solution Review - {{ exam.title }} | {{ PLATFORM_NAME }}{% endblock %}
 
 {% block extra_head %}
+<link rel="stylesheet" href="{% static 'css/image-zoom.css' %}">
+<script src="{% static 'js/image-zoom.js' %}" defer></script>
 <!-- KaTeX -->
 <link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}">
 <script defer src="{% static 'vendor/katex/katex.min.js' %}"></script>
 <script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}],throwOnError:false});"></script>
 <style>
+    .review-question-crop { max-height: 420px; }
+    /* An anchor shrink-wraps its picture, so the "Tap to zoom" pill sits on the
+       corner of the image rather than in the empty space beside it. */
+    a.crop-zoom-trigger { display: inline-block; width: auto; max-width: 100%; vertical-align: top; }
+    @media (max-width: 767.98px) {
+        /* A phone cannot spare 420 px of height on a wide printed crop: show
+           it at the screen width and let the full-screen viewer do the rest. */
+        .review-question-crop { max-height: none; width: 100%; }
+    }
     .review-opt-card {
         border: 1.5px solid #e2e8f0;
         border-radius: 8px;
@@ -88,30 +99,36 @@
     <!-- Filter Buttons Bar -->
     <div class="card border-0 shadow-sm rounded-4 p-3 mb-4">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div class="btn-group" role="group">
+            <div class="btn-group flex-wrap" role="group" aria-label="Filter questions by outcome">
                 <button type="button" class="btn btn-sm btn-outline-dark active filter-btn" data-filter="all">
                     All Questions ({{ total_reviewed }})
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-success filter-btn" data-filter="correct">
                     Correct ({{ correct_total }})
                 </button>
+                {% if partial_total %}<button type="button" class="btn btn-sm btn-outline-warning filter-btn" data-filter="partial">Partial credit ({{ partial_total }})</button>{% endif %}
                 <button type="button" class="btn btn-sm btn-outline-danger filter-btn" data-filter="incorrect">
                     Incorrect ({{ incorrect_total }})
                 </button>
                 <button type="button" class="btn btn-sm btn-outline-secondary filter-btn" data-filter="unattempted">
                     Unattempted ({{ unattempted_total }})
                 </button>
+                {% if attempt.classroom_session_id or is_series or attempt.has_ungraded_keys %}<button type="button" class="btn btn-sm btn-outline-secondary filter-btn" data-filter="ungraded">Ungraded ({{ ungraded_total }})</button>{% endif %}
             </div>
             <div class="small text-muted">
-                Score: <strong class="text-dark">{{ attempt.score_obtained }} / {{ attempt.total_marks }}</strong> ({{ attempt.percentage }}%)
+                {% if attempt.classroom_session_id or is_series %}Score on confirmed keys: <strong class="text-dark">{% if classroom_summary.score_available %}{{ attempt.score_obtained }}{% else %}Not available{% endif %}</strong>{% if not classroom_summary.fully_keyed %} · incomplete{% endif %}
+                {% elif attempt.has_ungraded_keys %}Recorded score: <strong class="text-dark">{% if partial_summary.score_available %}{{ attempt.score_obtained }}{% if partial_summary.possible_marks != None %} / {{ partial_summary.possible_marks }}{% endif %}{% else %}Not available{% endif %}</strong> · partial, not ranked
+                {% else %}Score: <strong class="text-dark">{{ attempt.score_obtained }} / {{ attempt.total_marks }}</strong> ({{ attempt.percentage }}%){% endif %}
             </div>
         </div>
     </div>
 
+    {% if has_snapshot_reviews %}<div class="alert alert-light border small">Outcomes and saved key labels reflect grading when the attempt ended. Question text, options and explanations below are the current version and may have changed since then. Older attempts may not have a saved key label.</div>{% endif %}
+
     <!-- Questions Review Feed -->
     <div class="d-flex flex-column gap-4" id="questions-feed">
         {% for q_data in reviewed_questions %}
-        <div class="card border-0 shadow-sm rounded-4 p-4 review-card" data-status="{{ q_data.status }}">
+        <div class="card border-0 shadow-sm rounded-4 p-4 review-card" data-status="{{ q_data.status }}" data-image-question>
             <!-- Question Meta Header -->
             <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom pb-3 mb-3 gap-2">
                 <div class="d-flex align-items-center gap-2">
@@ -123,9 +140,13 @@
                     <span class="text-muted"><i class="bi bi-clock me-1"></i> {{ q_data.time_spent }}s spent</span>
                     <span class="badge bg-{{ q_data.badge_class }} px-2.5 py-1.5 fw-bold">
                         {% if q_data.status == 'correct' %}
-                            <i class="bi bi-check-circle-fill me-1"></i> Correct (+{{ q_data.positive_marks }})
+                            <i class="bi bi-check-circle-fill me-1"></i> Correct ({% if q_data.use_snapshot %}{{ q_data.marks_awarded }}{% else %}+{{ q_data.positive_marks }}{% endif %})
+                        {% elif q_data.status == 'partial' %}
+                            <i class="bi bi-dash-circle-fill me-1"></i> Partial credit ({{ q_data.marks_awarded }})
                         {% elif q_data.status == 'incorrect' %}
-                            <i class="bi bi-x-circle-fill me-1"></i> Incorrect (-{{ q_data.negative_marks }})
+                            <i class="bi bi-x-circle-fill me-1"></i> Incorrect ({% if q_data.use_snapshot %}{{ q_data.marks_awarded }}{% else %}-{{ q_data.negative_marks }}{% endif %})
+                        {% elif q_data.status == 'ungraded' %}
+                            <i class="bi bi-clock me-1"></i> Answered, ungraded
                         {% else %}
                             <i class="bi bi-dash-circle me-1"></i> Unattempted (0.00)
                         {% endif %}
@@ -133,41 +154,67 @@
                 </div>
             </div>
 
-            <!-- Question Statement -->
-            <div class="fs-6 text-dark mb-3 lh-base">
-                {{ q_data.question|render_question }}
-            </div>
+            {% if q_data.original_image_missing %}<p class="small text-danger">The original question image is unavailable. Available text and supporting images are shown below.</p>{% endif %}
+            {% if q_data.primary_crops %}
+              {% for figure in q_data.primary_crops %}<div class="mb-3 text-center"><a class="crop-zoom-trigger" data-zoom-src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" href="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" target="_blank" rel="noopener"><img data-primary-question-image loading="lazy" decoding="async" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Original question image{% if q_data.primary_crops|length > 1 %}, part {{ forloop.counter }}{% endif %}" class="img-fluid rounded border review-question-crop"></a></div>{% endfor %}
+              <p class="small text-danger" role="status" data-image-error hidden>An original image could not be loaded. Available text and supporting images are shown below.</p>
+              {% if q_data.missing_crop_pages %}<p class="small text-danger">A question image may be incomplete. Available text and supporting images are shown below.</p>{% endif %}
+              <details data-image-fallback class="small mb-3" {% if q_data.missing_crop_pages %}open{% endif %}><summary>Accessible text and supporting images</summary>
+            {% endif %}
+            <!-- Text-mode or unavailable-image fallback. -->
+            <div class="fs-6 text-dark mb-3 lh-base">{{ q_data.question|render_question }}</div>
 
             <!-- Diagram Image if present -->
-            {% if q_data.question.image %}
+            {% if q_data.question.private_image and attempt.exam.is_classroom_only %}
+            <div class="mb-3 text-center"><img src="{% url 'exams:classroom_attempt_image' attempt.attempt_uuid q_data.question.pk %}" alt="Question diagram" class="img-fluid rounded border shadow-sm" style="max-height:280px;"></div>
+            {% elif q_data.question.private_image and is_series %}
+            <div class="mb-3 text-center"><img src="{% url 'exams:series_attempt_image' attempt.attempt_uuid q_data.question.pk %}" alt="Question diagram" class="img-fluid rounded border shadow-sm" style="max-height:280px;"></div>
+            {% elif q_data.question.image and not attempt.exam.is_classroom_only and not is_series %}
             <div class="mb-3 text-center">
                 <img src="{{ q_data.question.image.url }}" alt="Question Diagram" class="img-fluid rounded border shadow-sm" style="max-height: 280px;">
             </div>
             {% endif %}
 
-            {% for figure in q_data.question.figures.all %}{% if not figure.option_id %}<div class="mb-3 text-center">{% if figure.source == 'option-source' %}<div class="small text-muted">Original choices in printed order (1=A, 2=B, etc.).</div>{% elif figure.source == 'parallel-source' %}<div class="small text-muted">Other original-language region — verify that choices match the printed labels (1=A, 2=B, etc.).</div>{% elif figure.source == 'stem-source' or figure.source == 'table-source' %}<div class="small text-muted">Original question or table region.</div>{% endif %}<img src="{{ figure.image.url }}" alt="Question figure" class="img-fluid rounded border" style="max-height:280px;"></div>{% endif %}{% endfor %}
+            {% for figure in q_data.question.figures.all %}{% if not figure.option_id and figure.source != 'question_crop' or not q_data.primary_crops and not figure.option_id %}{% if figure.private_image and attempt.exam.is_classroom_only or figure.private_image and is_series or figure.image and not attempt.exam.is_classroom_only and not is_series %}<div class="mb-3 text-center">{% if figure.source == 'option-source' %}<div class="small text-muted">Original choices in printed order (1=A, 2=B, etc.).</div>{% elif figure.source == 'parallel-source' %}<div class="small text-muted">Other original-language region — verify that choices match the printed labels (1=A, 2=B, etc.).</div>{% elif figure.source == 'stem-source' or figure.source == 'table-source' %}<div class="small text-muted">Original question or table region.</div>{% endif %}<img loading="lazy" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Question figure" class="img-fluid rounded border" style="max-height:280px;"></div>{% endif %}{% endif %}{% endfor %}
+            {% for opt in q_data.options %}
+              {% if opt.image and not attempt.exam.is_classroom_only and not is_series %}<figure><figcaption>Option {{ opt.option_key }} image</figcaption><img loading="lazy" src="{{ opt.image.url }}" alt="Option {{ opt.option_key }} image" class="img-fluid rounded border" style="max-height:120px;"></figure>{% endif %}
+              {% for figure in opt.figures.all %}{% if figure.private_image and attempt.exam.is_classroom_only or figure.private_image and is_series or figure.image and not attempt.exam.is_classroom_only and not is_series %}<figure><figcaption>Option {{ opt.option_key }} image</figcaption><img loading="lazy" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Option {{ opt.option_key }} image" class="img-fluid rounded border" style="max-height:120px;"></figure>{% endif %}{% endfor %}
+            {% endfor %}
+            {% if q_data.primary_crops %}</details>{% endif %}
+
+            {% if q_data.use_snapshot %}
+            <div class="small text-muted mb-3">
+                {% if q_data.saved_choice != None %}Choice when graded: <strong>{{ q_data.saved_choice }}</strong>.{% elif q_data.status != 'unattempted' %}Original choice label was not recorded.{% endif %}
+                {% if q_data.saved_key != None %} Key when graded: <strong>{{ q_data.saved_key }}</strong>.{% elif q_data.response.key_confirmed_at_grading == False %} No confirmed key when graded.{% else %} Original key status was not recorded.{% endif %}
+                {% if q_data.typed.type == 'mcq_multiple' %} Scoring: {% if q_data.typed.rules.mode == 'per_correct' %}{{ q_data.typed.rules.partial_per_choice }} per correct choice; wrong choice penalty {{ q_data.typed.rules.negative }}{% else %}exact set; wrong-set penalty {{ q_data.typed.rules.negative }}{% endif %}.
+                {% elif q_data.typed.type == 'numerical' %} Numerical tolerance: {{ q_data.typed.rules.tolerance }}.{% endif %}
+            </div>
+            {% endif %}
 
             <!-- Options Review Grid -->
             <div class="mb-3">
                 {% for opt in q_data.options %}
-                <div class="review-opt-card {% if opt.is_correct %}review-opt-correct{% elif q_data.selected_option.id == opt.id and not opt.is_correct %}review-opt-incorrect{% endif %}">
-                    <span class="review-badge-circle {% if opt.is_correct %}bg-success text-white{% elif q_data.selected_option.id == opt.id and not opt.is_correct %}bg-danger text-white{% else %}bg-light text-dark border{% endif %}">
+                <div class="review-opt-card {% if q_data.typed and opt.option_key in q_data.typed.key_labels or q_data.correct_option.id == opt.id or not q_data.use_snapshot and opt.is_correct %}review-opt-correct{% elif q_data.typed and opt.option_key in q_data.typed.answer_labels and q_data.status == 'incorrect' or q_data.selected_option.id == opt.id and q_data.status == 'incorrect' %}review-opt-incorrect{% endif %}">
+                    <span class="review-badge-circle {% if q_data.typed and opt.option_key in q_data.typed.key_labels or q_data.correct_option.id == opt.id or not q_data.use_snapshot and opt.is_correct %}bg-success text-white{% elif q_data.typed and opt.option_key in q_data.typed.answer_labels and q_data.status == 'incorrect' or q_data.selected_option.id == opt.id and q_data.status == 'incorrect' %}bg-danger text-white{% else %}bg-light text-dark border{% endif %}">
                         {{ opt.option_key }}
                     </span>
                     <div class="flex-grow-1 text-dark">
                         {{ opt.option_text|linebreaksbr }}
-                        {% if opt.image %}
-                        <img src="{{ opt.image.url }}" alt="Option Image" class="img-fluid d-block mt-2 rounded border" style="max-height: 120px;">
-                        {% endif %}
-                        {% for figure in opt.figures.all %}<img src="{{ figure.image.url }}" alt="Option image" class="img-fluid d-block mt-2 rounded border" style="max-height:120px;">{% endfor %}
+
                     </div>
                     <div>
-                        {% if opt.is_correct and q_data.selected_option.id == opt.id %}
+                        {% if q_data.typed and opt.option_key in q_data.typed.answer_labels %}<span class="badge text-bg-primary">Your choice</span> {% endif %}
+                        {% if q_data.typed and opt.option_key in q_data.typed.key_labels %}<span class="badge text-bg-success">Key at grading</span>{% endif %}
+                        {% if not q_data.typed and q_data.correct_option.id == opt.id and q_data.selected_option.id == opt.id and q_data.status == 'correct' %}
                             <span class="badge bg-success"><i class="bi bi-check2 me-1"></i> Your Answer (Correct)</span>
-                        {% elif opt.is_correct %}
-                            <span class="badge bg-success bg-opacity-25 text-success border border-success"><i class="bi bi-check2 me-1"></i> Correct Answer</span>
-                        {% elif q_data.selected_option.id == opt.id %}
+                        {% elif q_data.correct_option.id == opt.id or not q_data.use_snapshot and opt.is_correct %}
+                            <span class="badge bg-success bg-opacity-25 text-success border border-success"><i class="bi bi-check2 me-1"></i> {% if attempt.classroom_session_id %}Key at grading{% else %}Correct Answer{% endif %}</span>
+                        {% elif not q_data.typed and q_data.selected_option.id == opt.id and q_data.status == 'ungraded' %}
+                            <span class="badge text-bg-light border">Your answer · ungraded</span>
+                        {% elif not q_data.typed and q_data.selected_option.id == opt.id and q_data.status == 'incorrect' %}
                             <span class="badge bg-danger"><i class="bi bi-x me-1"></i> Your Answer</span>
+                        {% elif not q_data.typed and q_data.selected_option.id == opt.id %}
+                            <span class="badge text-bg-light border">Your answer</span>
                         {% endif %}
                     </div>
                 </div>
@@ -179,11 +226,22 @@
                 <h6 class="fw-bold text-dark mb-2">
                     <i class="bi bi-lightbulb-fill text-warning me-1"></i> Step-by-Step Solution & Explanation:
                 </h6>
-                <div class="text-secondary small lh-base">
+                {% if q_data.solution_image_url %}
+                    <a href="{{ q_data.solution_image_url }}" target="_blank" rel="noopener"
+                       data-zoom-src="{{ q_data.solution_image_url }}"
+                       data-zoom-alt="Worked solution for question {{ q_data.order }}"
+                       class="crop-zoom-trigger" title="Open the solution at full size">
+                        <img src="{{ q_data.solution_image_url }}" alt="Worked solution for question {{ q_data.order }}"
+                             class="img-fluid rounded border bg-white" loading="lazy"
+                             style="max-width: 100%;">
+                    </a>
+                    <p class="text-muted small mb-0 mt-1">Tap the picture to read it full screen — pinch or double-tap to zoom.</p>
+                {% endif %}
+                <div class="text-secondary small lh-base{% if q_data.solution_image_url and q_data.explanation %} mt-2{% endif %}">
                     {% if q_data.explanation %}
                         {{ q_data.explanation|linebreaksbr }}
-                    {% else %}
-                        <span class="text-muted fst-italic">Standard direct conceptual formulation. Refer to course syllabus.</span>
+                    {% elif not q_data.solution_image_url %}
+                        <span class="text-muted fst-italic">No confirmed explanation is available.</span>
                     {% endif %}
                 </div>
             </div>
@@ -218,4 +276,5 @@
     {% endif %}
 </div>
 {% endblock %}
+{% block extra_js %}<script src="{% static 'js/question-image-fallback.js' %}"></script>{% endblock %}
 

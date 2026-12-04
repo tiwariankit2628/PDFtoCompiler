@@ -1,0 +1,112 @@
+{% extends 'founder/base.html' %}{% load static question_content %}
+{% block title %}Review PDF questions{% endblock %}
+{% block breadcrumb %}Review questions{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'css/question-content.css' %}"><link rel="stylesheet" href="{% static 'vendor/katex/katex.min.css' %}"><script defer src="{% static 'vendor/katex/katex.min.js' %}"></script><script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}"></script><script defer src="{% static 'js/founder-math.js' %}"></script>{% endblock %}
+{% block content %}
+<a class="back-link" href="{% url 'founder:pdf_upload' %}">← Upload another PDF</a>
+<div class="page-intro"><div><p class="eyebrow">{{ paper.get_target_type_display }} · REVIEW</p><h1>Review {{ paper.title }}<span class="heading-period">.</span></h1><p>{{ total }} extracted questions · {{ keyed }} answer keys confirmed</p></div></div>
+<a class="button button-light" href="{% url 'founder:paper_pdf' paper.pk %}" target="_blank" rel="noopener">Open original PDF ↗</a>
+<div class="notice notice-info" style="margin:14px 0">
+  Every question shows the region it was read from. Check the recognised text against that image before you set a key:
+  a superscript or fraction can be imperfect (for example <code>x^(1/3)</code>) even when the question itself is complete.
+  If a question is unusable, untick <strong>Include in test</strong> instead of deleting it.
+</div>
+{% if paper.status == 'pending' or paper.status == 'processing' %}
+<div class="notice notice-info">Extraction is running. Refresh this page to check progress.</div>
+{% else %}
+{% if paper.status == 'failed' %}
+<div class="notice notice-warn">No questions were extracted. The source remains saved.</div>
+{% endif %}
+{% if not questions %}
+<div class="surface-card p-4"><h3 class="h5">No questions found</h3><p class="text-muted mb-0">The PDF was saved but no questions were extracted automatically.</p></div>
+{% else %}
+<form class="surface founder-form" method="post" novalidate>
+  {% csrf_token %}
+  <div class="founder-form-grid">
+    <div class="field field-wide">
+      <label>Test settings</label>
+      <div class="founder-form-grid">
+        <div class="field">
+          <label for="id_duration_minutes">Duration (minutes)</label>
+          <input type="number" name="duration_minutes" value="60" min="1" max="1440" class="form-control" id="id_duration_minutes" required>
+        </div>
+        <div class="field">
+          <label for="id_total_marks">Total marks</label>
+          <input type="number" name="total_marks" value="100" step="0.01" min="0" class="form-control" id="id_total_marks" required>
+        </div>
+        <div class="field">
+          <label for="id_passing_percentage">Passing percentage</label>
+          <input type="number" name="passing_percentage" value="40" step="0.01" min="0" max="100" class="form-control" id="id_passing_percentage" required>
+        </div>
+      </div>
+      <small>Students on the {{ paper.get_target_type_display }} track will see this test.</small>
+    </div>
+  </div>
+  <div class="form-actions mb-4">
+    <button class="button button-coral" type="submit" {% if keyed < total %}disabled{% endif %}>
+      Publish test to students
+    </button>
+    <span class="small-note">All {{ total }} questions need confirmed answer keys before publishing.</span>
+  </div>
+</form>
+<div class="section-heading founder-section">
+  <div><p class="eyebrow">QUESTIONS</p><h2>Review every extracted question</h2></div>
+</div>
+{% for question in questions %}
+<article class="surface founder-question" id="q-{{ question.pk }}">
+  <div class="founder-question-head">
+    <div>
+      <strong>Question {{ question.question_number }}</strong>
+      <span class="small-note">· page {{ question.page_number }}</span>
+      {% if question.preview_confirmed_key %}
+        <span class="badge-soft badge-good">Key confirmed</span>
+      {% else %}
+        <span class="badge-soft badge-warn">No key set</span>
+      {% endif %}
+      {% if question.blocking_issues %}<span class="badge-soft badge-warn">Needs review</span>{% endif %}
+    </div>
+    <div class="slot-actions">
+      <label class="founder-check" style="margin:0">
+        <input type="checkbox" name="include_{{ question.pk }}" checked {% if not question.include_in_practice %}unchecked{% endif %}>
+        Include in test
+      </label>
+      {% if question.detected_type == 'numerical' %}
+      <input type="text" inputmode="decimal" name="key_{{ question.pk }}" value="{{ question.correct_option }}"
+             class="form-control" style="max-width:140px;display:inline-block" placeholder="Number" aria-label="Numerical answer for question {{ question.question_number }}">
+      {% elif question.detected_type == 'multiple' %}
+      <input type="text" name="key_{{ question.pk }}" value="{{ question.correct_option }}"
+             class="form-control" style="max-width:140px;display:inline-block" placeholder="A,C" aria-label="Correct choices for question {{ question.question_number }}">
+      {% else %}
+      <select name="key_{{ question.pk }}" class="form-select" style="max-width:120px;display:inline-block">
+        <option value=""{% if not question.correct_option %} selected{% endif %}>—</option>
+        <option value="A"{% if question.correct_option == 'A' %} selected{% endif %}>A</option>
+        <option value="B"{% if question.correct_option == 'B' %} selected{% endif %}>B</option>
+        <option value="C"{% if question.correct_option == 'C' %} selected{% endif %}>C</option>
+        <option value="D"{% if question.correct_option == 'D' %} selected{% endif %}>D</option>
+      </select>
+      {% endif %}
+    </div>
+  </div>
+  {% for figure in question.primary_crops %}
+  <figure class="founder-main-crop">
+    <a href="{% url 'founder:figure_file' figure.pk %}" target="_blank" rel="noopener"><img class="founder-source-image" loading="lazy" src="{% url 'founder:figure_file' figure.pk %}" alt="Original question image"></a>
+    <figcaption class="small-note">{% if figure.source == 'stem-source' %}Original region from the PDF (page {{ figure.page_number }}) — check the recognised text below against it{% elif question.primary_crops|length > 1 %}Original PDF crop · part {{ forloop.counter }} of {{ question.primary_crops|length }} (page {{ figure.page_number }}){% else %}Original PDF crop · the complete question, table, diagram and choices as printed{% endif %}</figcaption>
+  </figure>
+  {% empty %}
+  {% if question.private_image %}<figure class="founder-main-crop"><img class="founder-source-image" src="{% url 'founder:extracted_image' question.pk %}" alt="Original question image"><figcaption class="small-note">Original diagram from the source PDF</figcaption></figure>{% endif %}
+  {% endfor %}
+  <div class="founder-question-text">{{ question|render_question }}</div>
+  {% if question.supporting_crops %}<details class="founder-extra-crops"><summary>{{ question.supporting_crops|length }} more source image{{ question.supporting_crops|length|pluralize }} (already included above)</summary>{% for figure in question.supporting_crops %}<figure><img class="founder-source-image" loading="lazy" src="{% url 'founder:figure_file' figure.pk %}" alt="Supporting source image"><figcaption class="small-note">Page {{ figure.page_number }}{% if figure.option_key %} · option {{ figure.option_key }}{% endif %}</figcaption></figure>{% endfor %}</details>{% endif %}
+  <ul class="founder-options">
+    {% for option in question.options %}
+    <li><strong>{{ option.key }}.</strong> {{ option.text }}</li>
+    {% endfor %}
+  </ul>
+  <p class="small-note">+{{ question.positive_marks }} / −{{ question.negative_marks }}</p>
+</article>
+{% empty %}
+<div class="surface">No questions yet.</div>
+{% endfor %}
+{% endif %}
+{% endif %}
+{% endblock %}

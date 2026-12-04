@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views, views_management
+from . import google_views, views, views_management
 
 app_name = "accounts"
 
@@ -8,7 +8,14 @@ urlpatterns = [
     path("login/", views.UserLoginView.as_view(), name="login"),
     path("logout/", views.UserLogoutView.as_view(), name="logout"),
     path("profile/", views.profile_view, name="profile"),
-    path("verify-email/<uuid:token>/", views.verify_email_view, name="verify_email"),
+    path("verify-email/pending/", views.verification_pending, name="verification_pending"),
+    path("verify-email/resend/", views.verification_resend, name="verification_resend"),
+    path("verify-email/code/", views.verification_code_view, name="verification_code"),
+    path("verify-email/<str:token>/", views.verify_email_view, name="verify_email"),
+    path("google/start/", google_views.google_start, name="google_start"),
+    path("google/callback/", google_views.google_callback, name="google_callback"),
+    path("google/complete/", google_views.google_signup, name="google_signup"),
+    path("google/add-password/", google_views.google_add_password, name="google_add_password"),
 
     # Password reset flow
     path(

@@ -25,8 +25,10 @@
                 </div>
 
                 <div class="card-body p-4">
+                    {% if user.is_student and not user.exam_track %}<div class="alert alert-warning" role="status"><strong>Choose your exam track.</strong> Your previous profile value{% if user.target_exam %} “{{ user.target_exam }}”{% endif %} was not automatically classified. Choose JEE or NEET below to see matching tests. Your existing records remain intact.</div>{% endif %}
                     <form method="post" enctype="multipart/form-data" action="{% url 'accounts:profile' %}">
                         {% csrf_token %}
+                        {% if form.errors %}<div class="alert alert-danger" role="alert">Please correct the highlighted fields. {{ form.non_field_errors }}</div>{% endif %}
 
                         <h5 class="fw-bold mb-3 border-bottom pb-2">Personal Information</h5>
                         <div class="row g-3 mb-4">
@@ -55,8 +57,10 @@
                                 {{ form.institute_name }}
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label fw-semibold small">Target Examination</label>
+                                <label class="form-label fw-semibold small" for="{{ form.target_exam.id_for_label }}">Target Examination{% if user.is_student %} *{% endif %}</label>
                                 {{ form.target_exam }}
+                                {% if form.target_exam.help_text %}<div class="form-text">{{ form.target_exam.help_text }}</div>{% endif %}
+                                {% for error in form.target_exam.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
                             </div>
                             <div class="col-12">
                                 <label class="form-label fw-semibold small">Bio / Candidate Notes</label>
@@ -75,6 +79,22 @@
                             </button>
                         </div>
                     </form>
+                    {% if user.is_student or user.is_teacher %}{% if not user.is_superuser %}
+                    <section class="google-profile-option border-top mt-4 pt-4" aria-labelledby="google-profile-heading">
+                        <h5 class="fw-bold" id="google-profile-heading">Google sign-in</h5>
+                        {% if user.google_identity %}
+                            {% if user.has_usable_password %}
+                            <p class="small text-muted mb-0">Google sign-in is connected. {% if GOOGLE_SIGN_IN_READY %}You can sign in with either Google or your existing password.{% else %}Google sign-in is currently not configured; you can still use your password.{% endif %} Your records and credits are unchanged.</p>
+                            {% else %}
+                            <p class="small text-muted">Google sign-in is connected. {% if not GOOGLE_SIGN_IN_READY %}Google sign-in is currently not configured. {% endif %}{% if not user.needs_email_verification %}You can add a password as another way to access this same account.{% else %}Verify your profile email before adding a password.{% endif %}</p>
+                            {% if not user.needs_email_verification %}<a href="{% url 'accounts:google_add_password' %}" class="btn btn-cbt-outline">Add a password</a>{% endif %}
+                            {% endif %}
+                        {% else %}
+                        <p class="small text-muted">Connect the Google account matching your profile email to sign in either way.</p>
+                        {% include 'accounts/_google_signin.html' with google_mode='link' %}
+                        {% endif %}
+                    </section>
+                    {% endif %}{% endif %}
                 </div>
             </div>
         </div>

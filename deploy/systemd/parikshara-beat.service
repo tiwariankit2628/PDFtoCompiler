@@ -1,0 +1,15 @@
+[Unit]
+Description=PARIKSHARA scheduler (celery beat)
+After=network.target redis-server.service
+
+[Service]
+Type=simple
+User=parikshara
+WorkingDirectory=/var/www/parikshara/current
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/var/www/parikshara/shared/venv/bin/celery -A config beat --loglevel=INFO
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -3,28 +3,23 @@
 {% block title %}Administrator Dashboard | {{ PLATFORM_NAME }}{% endblock %}
 
 {% block dashboard_content %}
-<div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center pb-3 mb-4 border-bottom">
-    <div>
-        <div class="d-flex align-items-center gap-2 mb-1">
-            <h2 class="fw-bold mb-0">Administrator Operations Portal</h2>
-            <span class="badge bg-primary text-uppercase px-2 py-1">Administrator</span>
+<div class="welcome-banner p-4 mb-4">
+    <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-3">
+        <div><span class="workspace-kicker">YOUR GOVERNANCE SPACE / ADMINISTRATOR</span>
+            <h2 class="fw-bold mt-2 mb-1">Administrator Operations Portal</h2>
+            <p class="mb-0" style="color:rgba(255,255,255,.82)">Manage people, categories and examinations from one place.</p>
         </div>
-        <p class="text-muted mb-0">Manage candidates, faculty staff, examination categories, and assess student performance.</p>
-    </div>
-    <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2">
-        <a href="{% url 'accounts:student_create' %}" class="btn btn-sm btn-cbt-outline">
-            <i class="bi bi-person-plus me-1"></i> Add Student
-        </a>
-        <a href="{% url 'accounts:teacher_create' %}" class="btn btn-sm btn-cbt-outline">
-            <i class="bi bi-person-video3 me-1"></i> Add Teacher
-        </a>
-        <a href="{% url 'exams:category_create' %}" class="btn btn-sm btn-cbt-primary">
-            <i class="bi bi-folder-plus me-1"></i> Add Category
-        </a>
+        <div class="d-flex flex-wrap gap-2">
+            <a href="{% url 'accounts:student_create' %}" class="btn btn-sm btn-light"><i class="bi bi-person-plus me-1" aria-hidden="true"></i> Add Student</a>
+            <a href="{% url 'accounts:teacher_create' %}" class="btn btn-sm btn-light"><i class="bi bi-person-video3 me-1" aria-hidden="true"></i> Add Teacher</a>
+            <a href="{% url 'exams:category_create' %}" class="btn btn-sm btn-cbt-primary"><i class="bi bi-folder-plus me-1" aria-hidden="true"></i> Add Category</a>
+            <a href="{% url 'exams:series_operator' %}" class="btn btn-sm btn-light"><i class="bi bi-journal-check me-1" aria-hidden="true"></i> Manage test series</a>
+        </div>
     </div>
 </div>
 
 <!-- Quick Stats -->
+<div class="workspace-section-label"><h3>Platform overview</h3><span>REAL-TIME ACTIVITY</span></div>
 <div class="row g-3 mb-4">
     <div class="col-sm-6 col-md-3">
         <div class="card h-100 p-3 border shadow-sm">
@@ -57,6 +52,7 @@
 </div>
 
 <!-- Quick Management Actions -->
+<div class="workspace-section-label"><h3>Manage your workspace</h3><span>QUICK ACTIONS</span></div>
 <div class="row g-3 mb-4">
     <div class="col-md-4">
         <div class="card p-3 border shadow-sm card-hover-effect">
@@ -68,7 +64,7 @@
                     <h6 class="fw-bold mb-0">Student Management</h6>
                     <small class="text-muted">Search, create, activate/deactivate</small>
                 </div>
-                <a href="{% url 'accounts:student_list' %}" class="btn btn-sm btn-outline-primary">&rarr;</a>
+                <a href="{% url 'accounts:student_list' %}" class="btn btn-sm btn-outline-primary" aria-label="Manage students">&rarr;</a>
             </div>
         </div>
     </div>
@@ -82,7 +78,7 @@
                     <h6 class="fw-bold mb-0">Teacher Management</h6>
                     <small class="text-muted">Staff roles & permitted categories</small>
                 </div>
-                <a href="{% url 'accounts:teacher_list' %}" class="btn btn-sm btn-outline-success">&rarr;</a>
+                <a href="{% url 'accounts:teacher_list' %}" class="btn btn-sm btn-outline-success" aria-label="Manage teachers">&rarr;</a>
             </div>
         </div>
     </div>
@@ -96,7 +92,7 @@
                     <h6 class="fw-bold mb-0">Category Management</h6>
                     <small class="text-muted">Dynamic exam categories & order</small>
                 </div>
-                <a href="{% url 'exams:category_list' %}" class="btn btn-sm btn-outline-warning text-dark">&rarr;</a>
+                <a href="{% url 'exams:category_list' %}" class="btn btn-sm btn-outline-warning text-dark" aria-label="Manage categories">&rarr;</a>
             </div>
         </div>
     </div>
@@ -114,12 +110,16 @@
                 {% if recent_students %}
                 <div class="list-group list-group-flush small">
                     {% for student in recent_students %}
-                    <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
-                        <div>
-                            <span class="fw-bold text-dark">{{ student.get_full_name|default:student.username }}</span>
-                            <span class="text-muted d-block" style="font-size: 0.75rem;">{{ student.email }} | {{ student.target_exam|default:"General Practice" }}</span>
+                    <div class="list-group-item py-2 px-3">
+                        <div class="list-row">
+                            <div class="list-row__main">
+                                <span class="fw-bold text-dark list-row__title">{{ student.get_full_name|default:student.username }}</span>
+                                <span class="text-muted d-block" style="font-size: 0.75rem;">{{ student.email }} | {{ student.get_exam_track_display|default:"Not classified" }}</span>
+                            </div>
+                            <div class="list-row__action">
+                                <a href="{% url 'accounts:student_detail' student.pk %}" class="btn btn-sm btn-light border py-1 px-2">Details</a>
+                            </div>
                         </div>
-                        <a href="{% url 'accounts:student_detail' student.pk %}" class="btn btn-sm btn-light border py-1 px-2">Details</a>
                     </div>
                     {% endfor %}
                 </div>
@@ -153,7 +153,7 @@
                                 <td class="fw-semibold">{{ attempt.student.username }}</td>
                                 <td>{{ attempt.exam.title|truncatechars:24 }}</td>
                                 <td><span class="badge text-bg-light border">{{ attempt.get_status_display }}</span></td>
-                                <td class="fw-bold">{{ attempt.score_obtained }} / {{ attempt.total_marks }}</td>
+                                <td class="fw-bold">{% if attempt.status == 'in_progress' %}—{% elif attempt.classroom_session_id %}<a class="small text-decoration-none" href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}">View result</a>{% elif attempt.has_ungraded_keys %}Partial · unranked{% else %}{{ attempt.score_obtained }} / {{ attempt.total_marks }}{% endif %}</td>
                             </tr>
                             {% endfor %}
                         </tbody>

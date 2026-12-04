@@ -1,0 +1,100 @@
+{% extends 'base.html' %}
+
+{% block title %}Refund &amp; Cancellation Policy{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-9">
+            <div class="mb-4">
+                <span class="badge text-bg-primary-subtle text-primary border border-primary-subtle mb-2 px-3 py-1">Legal</span>
+                <h1 class="fw-bold mb-2">Refund &amp; Cancellation Policy</h1>
+                <p class="text-muted mb-0">{{ POLICY.entity }} · {{ POLICY.address }} · Last updated {{ POLICY.effective_date }}</p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">1. Try before paying</h2>
+                <p class="text-muted mb-0">
+                    The first test of every series is free. Sit it, read the review, and only then decide whether
+                    to buy the rest. That is the best protection against buying something that is not right for you.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">2. Digital content, delivered at once</h2>
+                <p class="text-muted mb-0">
+                    Unlocking a paid test gives immediate access to digital content. Once you have opened or
+                    attempted a paid test, it cannot be refunded, because the content has already been delivered.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">3. When we do refund</h2>
+                <ul class="text-muted mb-0">
+                    <li>You were charged twice for the same test.</li>
+                    <li>The payment succeeded but access was not granted.</li>
+                    <li>The payment was made without your authorisation.</li>
+                    <li>A technical failure on our side stopped you from using a test you had paid for.</li>
+                </ul>
+                <p class="text-muted mb-0 mt-2">
+                    Please write to us within <strong>{{ POLICY.refund_days }} days</strong> of the payment.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">4. When we do not refund</h2>
+                <ul class="text-muted mb-0">
+                    <li>A change of mind after a paid test has been opened.</li>
+                    <li>Your examination date changed, or you chose not to attempt the test.</li>
+                    <li>An account suspended for cheating, sharing a login, or breaking the terms.</li>
+                    <li>Results or ranks that you did not expect.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">5. How to ask for a refund</h2>
+                <p class="text-muted mb-0">
+                    Email <a href="mailto:{{ POLICY.email }}">{{ POLICY.email }}</a>
+                    from your registered address, with your name, the Razorpay payment reference, the date and the
+                    amount. We reply within 7 working days.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">6. How refunds are paid</h2>
+                <p class="text-muted mb-0">
+                    An approved refund goes back to the same method you paid with, through Razorpay. It usually
+                    reaches you in 5–10 working days, depending on your bank. We do not refund in cash, and we
+                    cannot refund to a different account or card.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">7. Failed or stuck payments</h2>
+                <p class="text-muted mb-0">
+                    A failed payment never creates access, and any temporary hold is released by your bank. If
+                    money was debited and access did not arrive, send us the payment reference and we will either
+                    unlock the test or refund the amount.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">8. Cancelling your account</h2>
+                <p class="text-muted mb-0">
+                    You can ask us to close your account at any time. Closing it stops future charges; it does
+                    not refund tests you have already opened. See our
+                    <a href="{% url 'core:privacy' %}">Privacy Policy</a> for what happens to your data.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border">
+                <h2 class="h5 fw-bold">9. Contact</h2>
+                <p class="text-muted mb-0">
+                    <a href="mailto:{{ POLICY.email }}">{{ POLICY.email }}</a>{% if POLICY.phone %} · {{ POLICY.phone }}{% endif %}.
+                    This policy works with our <a href="{% url 'core:terms' %}">Terms &amp; Conditions</a>.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
