@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core import signing
 from django.core.cache import cache
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
+from django.core.mail import send_mail as _django_send_mail
 from django.db import OperationalError, connection, transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -19,6 +20,36 @@ from .models import User
 logger = logging.getLogger(__name__)
 SALT = "accounts.email-verification.v1"
 CODE_LENGTH = 6
+
+
+def _verification_html(*, code, minutes, url):
+    """The branded body, or None when rendering fails.
+
+    A broken template must never block an account confirmation, so the caller
+    falls back to the plain-text mail it has always sent.
+    """
+    try:
+        from apps.core.emails import render_html
+        return render_html("emails/verification_code.html", code=code, minutes=minutes, url=url)
+    except Exception:
+        logger.exception("Verification email HTML could not be rendered; sending text only")
+        return None
+
+
+def send_mail(subject, message, from_email, recipient_list, fail_silently=False,
+              html_message=None):
+    """Plain text always; branded HTML when a template rendered one.
+
+    The HTML part is only an alternative: a client that cannot render it, a
+    watch, or a plain-text-only reader still shows the full message and the
+    verification link.
+    """
+    if not html_message:
+        return _django_send_mail(subject, message, from_email, recipient_list,
+                                 fail_silently=fail_silently)
+    email = EmailMultiAlternatives(subject, message, from_email, recipient_list)
+    email.attach_alternative(html_message, "text/html")
+    return email.send(fail_silently=fail_silently)
 
 
 def invalidate_changed_email(user, original_email):
@@ -209,6 +240,7 @@ def send_verification(user):
             f"Or open this link instead:\n{url}\n\n"
             "The link expires after 24 hours. If you did not create this account, ignore this email.",
             settings.DEFAULT_FROM_EMAIL, [address], fail_silently=False,
+            html_message=_verification_html(code=code, minutes=minutes, url=url),
         )
         if count != 1:
             return "send_failed"

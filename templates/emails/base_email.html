@@ -1,0 +1,85 @@
+{% autoescape on %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light">
+<title>{{ platform_name }}</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f2ee; -webkit-font-smoothing:antialiased;">
+<div style="display:none; max-height:0; overflow:hidden; opacity:0; mso-hide:all;">{% block preheader %}{% endblock %}</div>
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f4f2ee; padding:32px 12px;">
+  <tr>
+    <td align="center">
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
+             style="max-width:560px; background-color:#ffffff; border-radius:14px; overflow:hidden; border:1px solid #ece9e4;">
+
+        <!-- coral rule -->
+        <tr>
+          <td style="height:5px; background-color:#ff6b57; font-size:0; line-height:0;">&nbsp;</td>
+        </tr>
+
+        <!-- logo -->
+        <tr>
+          <td style="padding:28px 32px 0 32px;">
+            <a href="{{ site_url }}" style="text-decoration:none;">
+              <img src="{{ logo_url }}" width="132" alt="{{ platform_name }}"
+                   style="display:block; width:132px; max-width:132px; height:auto; border:0; outline:none;">
+            </a>
+          </td>
+        </tr>
+
+        <!-- heading -->
+        <tr>
+          <td style="padding:22px 32px 0 32px;">
+            <h1 style="margin:0; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:23px; line-height:1.3; font-weight:700; color:#171a19; letter-spacing:-0.2px;">
+              {% block heading %}{% endblock %}
+            </h1>
+          </td>
+        </tr>
+
+        <!-- body -->
+        <tr>
+          <td style="padding:14px 32px 0 32px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:15px; line-height:1.65; color:#3f4442;">
+            {% block content %}{% endblock %}
+          </td>
+        </tr>
+
+        <!-- action -->
+        <tr>
+          <td style="padding:22px 32px 4px 32px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+            {% block action %}{% endblock %}
+          </td>
+        </tr>
+
+        <!-- footer -->
+        <tr>
+          <td style="padding:22px 32px 26px 32px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12px; line-height:1.7; color:#8a8f8d;">
+            {% block footer %}
+            Need help? Write to
+            <a href="mailto:{{ support_email }}" style="color:#171a19; text-decoration:underline;">{{ support_email }}</a>
+            — a person replies, usually within a working day.
+            {% endblock %}
+          </td>
+        </tr>
+
+      </table>
+
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;">
+        <tr>
+          <td style="padding:16px 8px 0 8px; text-align:center; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:11px; line-height:1.7; color:#9aa0a6;">
+            {{ platform_name }} · a proprietorship of Ankit Tiwari · Buxar, Bihar, India<br>
+            <a href="{{ site_url }}" style="color:#9aa0a6; text-decoration:underline;">{{ site_url }}</a>
+          </td>
+        </tr>
+      </table>
+
+    </td>
+  </tr>
+</table>
+
+</body>
+</html>{% endautoescape %}

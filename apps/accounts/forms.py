@@ -115,13 +115,18 @@ class PasswordResetRequestForm(BootstrapFormMixin, PasswordResetForm):
         context = dict(context)
         context["platform_name"] = getattr(settings, "PLATFORM_NAME", "PARIKSHARA")
         context["support_email"] = getattr(settings, "PLATFORM_SUPPORT_EMAIL", "")
+        # Assets referenced from an inbox need an absolute URL; the shared
+        # helper falls back to the live domain when PUBLIC_BASE_URL is unset.
+        from apps.core.emails import brand_context
+        context.update(brand_context())
         base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
         parts = urlsplit(base) if base else None
         if parts and parts.scheme in ("http", "https") and parts.hostname:
             context["protocol"] = parts.scheme
             context["domain"] = parts.netloc
         super().send_mail(subject_template_name, email_template_name, context,
-                          from_email, to_email, html_email_template_name)
+                          from_email, to_email,
+                          html_email_template_name or "accounts/emails/password_reset_email_html.html")
         if remaining is not None:
             record_sent_message()
 
