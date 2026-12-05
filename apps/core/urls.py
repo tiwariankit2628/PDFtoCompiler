@@ -1,4 +1,6 @@
 from django.urls import path
+from django.views.generic import TemplateView
+
 from . import views, views_management
 
 app_name = "core"
@@ -7,6 +9,15 @@ urlpatterns = [
     path("", views.HomeView.as_view(), name="home"),
     path("about/", views.AboutView.as_view(), name="about"),
     path("contact/", views.ContactView.as_view(), name="contact"),
+
+    # Public legal pages. Payment providers review these before enabling a live
+    # account, so they must stay reachable without signing in.
+    path("terms/", TemplateView.as_view(template_name="core/terms.html"),
+         name="terms"),
+    path("privacy/", TemplateView.as_view(template_name="core/privacy.html"),
+         name="privacy"),
+    path("refund-policy/", TemplateView.as_view(template_name="core/refund_policy.html"),
+         name="refund_policy"),
 
     # Role-based Dashboards
     path("dashboard/", views.DashboardRouterView.as_view(), name="dashboard_router"),

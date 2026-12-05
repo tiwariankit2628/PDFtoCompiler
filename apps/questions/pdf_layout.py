@@ -11,6 +11,7 @@ from collections import Counter
 from copy import deepcopy
 from dataclasses import dataclass, field
 from statistics import median
+from threading import Lock
 import re
 import unicodedata
 
@@ -19,15 +20,22 @@ import pymupdf as fitz
 from .pdf_tables import borderless_table_from_pdf, repair_simple_superscripts, source_box, table_from_pdf
 from .pdf_math import is_type3_font, reconstruct_option_fractions, inline_stacked_fractions, radical_overbars, math_residue
 from .pdf_graphics import bounded_ink_candidate, scanned_graphic_candidates
-from .pdf_options import reorder_wrapped_options
+from .pdf_options import recover_column_major_grid, reorder_wrapped_options
 from .pdf_symbols import is_private_use, is_symbol_font, symbol_translation
 
 
 PREFIXED_QUESTION = re.compile(
-    r"^(?:(?:Q(?:uestion)?\.?\s*(\d+)[:.)]?)|(?:प्रश्न\s*(\d+)[:.)]?)|(?:प्र\.\s*(\d+)[:.)]?))(?=\s|$)",
+    r"^(?:(?:Q(?:uestion)?\.?\s*(?:No\.{1,2}\s*)?(\d+)[:.)]?)"
+    r"|(?:प्रश्न\s*(\d+)[:.)]?)|(?:प्र\.\s*(\d+)[:.)]?))(?=\s|$|\([A-Ea-e]\))",
     re.IGNORECASE,
 )
 NUMBERED_QUESTION = re.compile(r"^([1-9१-९]\d{0,3})[.)](?=\s|$)")
+# OCR can misread the initial Q of "Q. No. 2" as 0 or as the nearby
+# question number. Accept only the explicit No. label and flag the inference.
+OCR_DAMAGED_QNO = re.compile(
+    r"^(?:[0O][.)]|[\[(]?\d{1,4}[.)])\s*No\.{1,2}\s*(\d{1,4})[:.)]?(?=\s|$|\([A-Ea-e]\))",
+    re.IGNORECASE,
+)
 # Support common printed labels without treating decimal numbers or arbitrary
 # parenthesised references in prose as answers. Parsing still requires an
 # ordered sequence starting at A / 1.
@@ -38,7 +46,60 @@ OPTION_MARKER = re.compile(
     r"|(?<!\S)(?P<right>[A-Ea-e1-5१२३४५])\)(?=\s|$)"
 )
 OPTION_AT_START = re.compile(r"^\s*(?:\([A-Ea-e1-5कखगघङ१२३४५]\)|\[[A-Ea-e1-5कखगघङ१२३४५]\]|[A-Ea-e1-5१२३४५][.)](?=\s|$))")
-FIGURE_REFERENCE = re.compile(r"\b(?:figure|diagram|illustration|graph)\b|\bas shown\b|चित्र|आरेख|ग्राफ", re.IGNORECASE)
+FIGURE_REFERENCE = re.compile(
+    r"\b(?:figure|diagram|illustration|graph|chart|plot|schematic)\b|\bas shown\b"
+    r"|\b(?:shown|illustrated|depicted|plotted)\s+(?:below|above|alongside|here)\b|चित्र|आरेख|ग्राफ",
+    re.IGNORECASE,
+)
+# Avoid automatically placing a visibly labelled answer/solution inside a
+# source screenshot shown during a later test. Image-only keys can still be
+# missed, so every crop must be reviewed before publishing.
+ANSWER_OR_SOLUTION = re.compile(
+    r"(?:^|\s)(?:ans(?:wer)?\.?|correct\s+answer|solution|explanation|उत्तर|सही\s*उत्तर)"
+    r"\s*(?::|=|[-–—]|\s+is\s+(?:\([A-Ea-e1-5]\)|[A-Ea-e1-5](?=\s|[.,;:]|$))|\([A-Ea-e1-5]\))"
+    r"|(?:^|\n)\s*(?:solutions?|explanations?)\s*(?:\n|$)",
+    re.IGNORECASE,
+)
+MULTIPLE_CORRECT = re.compile(
+    r"\b(?:one\s+or\s+more(?:\s+than\s+one)?|more\s+than\s+one|multiple)\b.{0,100}\b(?:correct|right|true)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+SINGLE_CORRECT = re.compile(
+    r"\b(?:only|exactly)\s+one\b.{0,80}\b(?:correct|right|true)\b", re.IGNORECASE | re.DOTALL,
+)
+# Section cues need stronger evidence than a phrase in one question. A heading
+# or instruction applying to a group can affect later questions, but text in an
+# individual stem must not silently change the type of subsequent questions.
+SECTION_HEADING = re.compile(
+    r"^\s*(?:section|part)(?:\s*[:\-–—]\s*|\s+(?:[a-z]|\d{1,2}|[ivx]{1,5})(?=\s|[.):\-–—]|$)|\s*$)",
+    re.IGNORECASE,
+)
+SECTION_SCOPE = re.compile(
+    r"\b(?:each|all|these|following)\s+(?:of\s+the\s+)?questions?\b"
+    r"|\bquestions?\s+(?:in|of)\s+(?:this|the)\s+section\b",
+    re.IGNORECASE,
+)
+NUMERICAL_SECTION_TITLE = re.compile(
+    r"^\s*(?:numerical|numeric|integer)(?:[-\s]+(?:answer|value|response))?[-\s]+(?:type|questions?|section)\b",
+    re.IGNORECASE,
+)
+NUMERICAL_SECTION_CUE = re.compile(
+    r"\b(?:numerical|numeric|integer)(?:[-\s]+(?:answer|value|response|type|entry|questions?))\b"
+    r"|\b(?:answer|response|value)s?\s+(?:is|are|as|of)\s+(?:an?\s+)?(?:numerical|numeric|integer)\b",
+    re.IGNORECASE,
+)
+SINGLE_SECTION_CUE = re.compile(r"\bsingle[-\s]+(?:correct|answer|choice)\b", re.IGNORECASE)
+# Only unmistakable, standalone section labels are separated from the previous
+# question's *text*. Their original geometry and pixels are never cropped away.
+# Other lines stay in the extracted question unless they explicitly scope an
+# instruction to a group, and all separated boundaries require human review.
+SECTION_BOUNDARY_HEADING = re.compile(
+    r"^\s*(?:section|part)(?:\s+(?:[a-z]|\d{1,2}|[ivx]{1,5})(?=\s|[.():\-–—]|$))?"
+    r"\s*[.():\-–—]?\s*(?:(?:single|multiple|numerical|numeric|integer|only\s+one|one\s+or\s+more|more\s+than\s+one)\b[^\n?]{0,160})?\s*$"
+    r"|^\s*(?:numerical|numeric|integer)(?:[-\s]+(?:answer|value|response))?[-\s]+(?:type|questions?|section)\s*[:.\-–—]?\s*$",
+    re.IGNORECASE,
+)
+
 TABLE_REFERENCE = re.compile(
     r"\b(?:match\s+(?:the\s+)?(?:list|column)|(?:list|column)[-\s]*[i1]+|table)\b"
     r"|तालिका|सारणी",
@@ -46,15 +107,55 @@ TABLE_REFERENCE = re.compile(
 )
 
 
+def _find_geometric_tables(page, **kwargs):
+    """Use line/text geometry even if another library activated a layout model."""
+    try:
+        return page.find_tables(use_layout=False, **kwargs)
+    except TypeError as exc:
+        if not re.search(r"unexpected keyword argument [\"']use_layout[\"']", str(exc)):
+            raise
+        return page.find_tables(**kwargs)
+
+
+# Older supported PyMuPDF versions use a module-global character buffer for
+# Table.extract(). Capture table text immediately, before the next detection on
+# this or another page overwrites that buffer. Our detector calls are serialized
+# so concurrent extraction requests do not overwrite one another's buffer.
+_TABLE_DETECTION_LOCK = Lock()
+
+
+class _CapturedTable:
+    def __init__(self, table):
+        self._table = table
+        try:
+            if 1 <= table.row_count <= 100 and 2 <= table.col_count <= 20:
+                self._data = table.extract()
+            else:
+                self._data = []  # outside the limits accepted by table_from_pdf
+        except Exception:
+            self._data = None
+
+    def __getattr__(self, name):
+        return getattr(self._table, name)
+
+    def extract(self):
+        if self._data is None:
+            raise ValueError("Source table text could not be captured")
+        return self._data
+
+
+def _capture_geometric_tables(page, *, limit=100, **kwargs):
+    with _TABLE_DETECTION_LOCK:
+        tables = _find_geometric_tables(page, **kwargs).tables[:limit]
+        return [_CapturedTable(table) for table in tables]
+
+
 # A bare page number such as "[2]", "- 3 -" or "Page 4 of 9" (never a question label).
 PAGE_FURNITURE = re.compile(r"^\W*(?:page\s*)?\d{1,4}\W*(?:(?:of|/)\s*\d{1,4}\W*)?$", re.IGNORECASE)
 
 
 def _is_long_rule(drawing, page_rect):
-    """True for a straight rule that spans a large part of the page: a column
-    separator, header/footer line or section divider. Such rules chain unrelated
-    figures into one cluster. Short strokes are kept, because diagrams (axes,
-    arrows, boxes) are made of them."""
+    """True for a straight rule that spans a large part of the page."""
     items = drawing.get("items", [])
     box = drawing.get("rect")
     if not items or box is None:
@@ -71,8 +172,30 @@ def _is_long_rule(drawing, page_rect):
             return False
     box = fitz.Rect(box)
     if box.height > 2 and box.width > 2:
-        return False  # an L-shape/box outline made of strokes, not one rule
+        return False
     return box.width > page_rect.width * 0.38 or box.height > page_rect.height * 0.25
+
+
+def _is_large_thin_outline(drawing, page_rect):
+    """Identify a thin page/column-sized border encoded as nested PDF paths.
+
+    HTML-to-PDF renderers often draw a bottom rule as two almost identical
+    filled rectangles. Treating its *bounding box* as filled artwork chains
+    together every diagram on a page. Smaller boxes, including ordinary
+    diagram and table cells, remain eligible for review.
+    """
+    items = drawing.get("items", [])
+    if not drawing.get("even_odd") or len(items) != 2 or any(item[0] != "re" for item in items):
+        return False
+    rects = [fitz.Rect(item[1]) for item in items]
+    outer = max(rects, key=lambda rect: rect.get_area())
+    inner = min(rects, key=lambda rect: rect.get_area())
+    if (not outer.contains(inner) or outer.width < page_rect.width * .30
+            or outer.height < max(20, page_rect.height * .02)):
+        return False
+    edges = (inner.x0 - outer.x0, inner.y0 - outer.y0,
+             outer.x1 - inner.x1, outer.y1 - inner.y1)
+    return max(edges) <= 2.5
 
 
 def _option_raw(match):
@@ -122,6 +245,37 @@ def _ocr_line_text(spans):
     return "".join(parts).strip()
 
 
+def _has_near_size_positioned_scripts(spans):
+    """Flag adjacent raised/lowered glyphs that plain text can flatten.
+
+    Some PDFs use sub/superscripts at 85% of body size, too large for the
+    small-font heuristic. Their baseline and attachment to a larger span are
+    evidence to show the original, not enough evidence to invent formatting.
+    Very dense segments are flagged without a quadratic glyph comparison.
+    """
+    if len(spans) > 600:
+        return True
+    for script in spans:
+        value = script.get("text", "").strip()
+        if not re.fullmatch(r"[\w+−-]{1,8}", value, flags=re.UNICODE):
+            continue
+        origin, size = script.get("origin"), script.get("size", 0)
+        if not origin or not size:
+            continue
+        box = fitz.Rect(script["bbox"])
+        for base in spans:
+            base_origin, base_size = base.get("origin"), base.get("size", 0)
+            if not base_origin or not base_size or not base.get("text", "").strip():
+                continue
+            if not .55 <= size / base_size <= .94:
+                continue
+            delta = abs(origin[1] - base_origin[1])
+            gap = box.x0 - fitz.Rect(base["bbox"]).x1
+            if .18 * base_size <= delta <= .75 * base_size and -.3 * base_size <= gap <= .7 * base_size:
+                return True
+    return False
+
+
 @dataclass
 class Anchor:
     number: int
@@ -140,7 +294,17 @@ class Segment:
     images: list = field(default_factory=list)
     has_crossing_image: bool = False
     has_complex_math: bool = False
+    has_positioned_scripts: bool = False
     first_option_y: float = None
+
+
+@dataclass(frozen=True)
+class SectionBreak:
+    """A source-backed horizontal break between independently flowing columns."""
+    top: float
+    bottom: float
+    text: str
+    inferred: bool = False
 
 
 @dataclass
@@ -154,10 +318,16 @@ class LayoutQuestion:
     image: tuple = None  # (source page number, PNG bytes)
     issues: list = field(default_factory=list)
     tables: list = field(default_factory=list)
+    # Transient geometry for original table screenshots, not a database field.
+    table_regions: list = field(default_factory=list)
     source_regions: list = field(default_factory=list)
     extra_figures: list = field(default_factory=list)
     primary_image_region: dict = field(default_factory=dict)
     needs_source: bool = False
+    # Transient paper-section cues; never a database update to existing items.
+    multiple_correct_section: bool = False
+    numerical_section: bool = False
+    single_correct_section: bool = False
 
 
 def parse_options(text):
@@ -220,6 +390,12 @@ def parse_options(text):
 
     if not best:
         return _compact(text), [], None, ambiguous
+    # Repeated labels inside the selected run may be nested statements rather
+    # than additional answers. Do not silently imply that their boundaries are
+    # certain, even if one A-D sequence could be assembled by skipping them.
+    repeated = Counter(key for start, _, key, style in candidates
+                       if best[0][0] <= start <= best[-1][0] and style == best[0][3])
+    ambiguous = ambiguous or any(count > 1 for count in repeated.values())
     options = []
     for index, (_, end, key, _) in enumerate(best):
         next_start = best[index + 1][0] if index + 1 < len(best) else len(text)
@@ -255,8 +431,89 @@ class DigitalQuestionLayout:
         self._vectors_by_page = {}
         self._decoration_signatures = None
         self._symbol_tables = {}
+        # The legacy document-wide signal remains a fallback for continuation
+        # pages. Per-page evidence prevents a multi-column page from slicing a
+        # later full-width page in half.
         self.two_columns = False
+        self.column_counts = {}
+        self.mixed_column_pages = set()
+        # A page can have separate sets of columns above and below a section
+        # heading. These breaks are inferred from source geometry and numbering,
+        # never from an expected total or invented question labels.
+        self.section_breaks = {}
+        self.parallel_pages = set()
+        self.parallel_primary = 0
+        self._selected_anchors = []
+        self.ignored_question_labels = False
         self._index_document()
+        self._drop_wrapped_sentence_tails()
+
+    def _drop_wrapped_sentence_tails(self):
+        """Discard a label that only carries on the previous line's sentence.
+
+        A stem like "... molecularity is always a positive integer (1, 2, or"
+        wraps, and the following line begins "3) equal to the sum ...". Read as
+        a line, that tail looks exactly like question 3 with a bracket
+        delimiter sitting on the question margin. Accepting it is what makes an
+        extractor report a repeated 3, jump back from 70 to 3, and merge the two
+        real questions around it: the tail becomes an anchor between them, so
+        neither gets its own option block.
+
+        A printed label is followed by a capital letter, a digit or a symbol,
+        and it continues the line directly above it, which left its sentence
+        open mid-word. A stem that merely begins with a lowercase term ("13.
+        pH-dependent ...", "5. mRNA ...") is kept unless a real continuation
+        sits immediately above it.
+        """
+        terminators = (".", "?", "!", ":", ";", "\u0964")
+        connectors = (",", "-", "\u2013", "\u2014", "(", "/", "=")
+        for collection in (self.numbered, self.prefixed):
+            kept = []
+            for anchor in collection:
+                source = next((text for text, box, _ in self.lines[anchor.page_index]
+                               if box == anchor.rect), "")
+                body = source[len(anchor.label):].strip() if source.startswith(anchor.label) else ""
+                if not body or not body[0].isalpha() or not body[0].islower():
+                    kept.append(anchor)
+                    continue
+                previous = self._line_above(anchor)
+                if previous is None:
+                    kept.append(anchor)
+                    continue
+                tail = previous.rstrip()
+                if tail.endswith(terminators):
+                    kept.append(anchor)
+                    continue
+                # A sentence can only continue after a word, comma, dash or an
+                # open bracket. Anything else (a running head, a caption, a
+                # figure label) ends the region and the label below is real.
+                if not (tail[-1].islower() or tail.endswith(connectors)):
+                    kept.append(anchor)
+                    continue
+            collection[:] = kept
+
+    def _line_above(self, anchor):
+        """Return the line this label could continue, or ``None``.
+
+        Only the line physically touching the label counts. A running head or
+        footer sits several points higher and is never the sentence being
+        continued, and the page-edge zones are excluded for the same reason.
+        """
+        page = self.doc[anchor.page_index]
+        width = max(page.rect.width, 1)
+        height = max(page.rect.height, 1)
+        closest = anchor.rect.y0 - max(6.0, anchor.rect.height * 0.75)
+        best = None
+        for text, rect, _ in self.lines[anchor.page_index]:
+            if rect.y1 > anchor.rect.y0 + 2 or rect.y1 < closest:
+                continue
+            if rect.y0 < height * 0.09 or rect.y1 > height * 0.87:
+                continue
+            if abs(rect.x0 - anchor.rect.x0) > width * 0.30:
+                continue
+            if best is None or rect.y0 > best[1].y0:
+                best = (text, rect)
+        return best[0] if best else None
 
     def _index_document(self):
         for page_index, page in enumerate(self.doc):
@@ -283,10 +540,14 @@ class DigitalQuestionLayout:
                     rect = fitz.Rect(line["bbox"])
                     page_lines.append((text, rect, line["spans"]))
                     match = PREFIXED_QUESTION.match(text)
+                    inferred = False
+                    if not match and page_index in self.ocr_pages:
+                        match = OCR_DAMAGED_QNO.match(text)
+                        inferred = bool(match)
                     if match:
                         number = int(next(group for group in match.groups() if group))
                         if number > 0:
-                            self.prefixed.append(Anchor(number, page_index, rect, match.group(0), True))
+                            self.prefixed.append(Anchor(number, page_index, rect, match.group(0), True, inferred))
                     else:
                         match = NUMBERED_QUESTION.match(text)
                         if match:
@@ -317,6 +578,595 @@ class DigitalQuestionLayout:
         left = [a for a in self.prefixed if a.rect.x0 / self.doc[a.page_index].rect.width < 0.30]
         right = [a for a in self.prefixed if 0.45 <= a.rect.x0 / self.doc[a.page_index].rect.width < 0.75]
         self.two_columns = bool(left and right and len(left) + len(right) >= 3)
+        self._refresh_columns()
+
+    def _detect_parallel_pages(self):
+        """Detect two aligned versions of the same numbered items.
+
+        Repeated, vertically corresponding labels are different evidence from
+        newspaper-style columns with increasing numbers. Choose the more
+        readable text layer as the primary one and preserve the other original
+        language as a reviewable source crop. This is not a translation.
+        """
+        page_pairs = {}
+        for page_index, page in enumerate(self.doc):
+            anchors = [a for a in self.prefixed + self.numbered if a.page_index == page_index]
+            groups = []
+            for column in (0, 1):
+                possible = [a for a in anchors if column * .5 <= a.rect.x0 / page.rect.width < column * .5 + .30]
+                if not possible:
+                    groups = []
+                    break
+                margin = min(a.rect.x0 / page.rect.width - column * .5 for a in possible)
+                groups.append([a for a in possible if abs(a.rect.x0 / page.rect.width - column * .5 - margin) <= .025])
+            if len(groups) != 2:
+                continue
+            pairs = []
+            for left in groups[0]:
+                matches = [right for right in groups[1] if right.number == left.number]
+                if matches:
+                    right = min(matches, key=lambda item: abs(item.rect.y0 - left.rect.y0))
+                    if abs(right.rect.y0 - left.rect.y0) <= max(50, page.rect.height * .08):
+                        pairs.append((left, right))
+            unique = {left.number: (left, right) for left, right in pairs}
+            if unique:
+                page_pairs[page_index] = list(unique.values())
+        strong = {index for index, pairs in page_pairs.items()
+                  if len(pairs) >= 3 and max(left.rect.y0 for left, _ in pairs) -
+                  min(left.rect.y0 for left, _ in pairs) >= 70}
+        pages = set(strong)
+        # A page with only one or two long questions can inherit the pattern
+        # from a neighbouring, strongly evidenced bilingual page.
+        pages.update(index for index in page_pairs if any(abs(index - near) == 1 for near in strong))
+        for index in range(1, len(self.doc) - 1):
+            if index not in page_pairs and index - 1 in strong and index + 1 in strong:
+                if not any(a.page_index == index for a in self.prefixed + self.numbered):
+                    pages.add(index)
+        scores = [0, 0]
+        for index in pages:
+            width = self.doc[index].rect.width
+            for column in (0, 1):
+                text = " ".join(value for value, box, _ in self.lines[index]
+                                if column * .5 <= (box.x0 + box.x1) / (2 * width) < (column + 1) * .5)
+                common = len(re.findall(r"\b(?:the|which|following|with|for|from|are|and|is|of|to|be|this|that|what|one|correct)\b", text, re.I))
+                words = sum(len(word) for word in re.findall(r"\b[A-Za-z]{3,}\b", text))
+                devanagari = sum("\u0900" <= char <= "\u097f" for char in text)
+                broken = sum(text.count(char) for char in "{}$`~\\§")
+                scores[column] += common * 8 + words + devanagari - broken * 4
+        self.parallel_pages = pages
+        self.parallel_primary = 1 if scores[1] > scores[0] else 0
+
+    def _question_text_after(self, anchor, following=None):
+        """The printed text that belongs to ``anchor`` in its own column."""
+        page_index = anchor.page_index
+        x0, x1 = self._column_bounds(page_index, self._column_of(anchor))
+        if following is not None and following.page_index == page_index:
+            bottom = following.rect.y0 - 5
+        else:
+            bottom = self.doc[page_index].rect.height
+        rect = fitz.Rect(x0, max(0.0, anchor.rect.y0 - 5), x1, bottom)
+        if rect.y1 <= rect.y0:
+            return ""
+        text = self._text_in_rect(page_index, rect)
+        return re.sub(r"(?<!\w)" + re.escape(anchor.label.strip()) + r"(?!\d)", "", text, count=1)
+
+    def _anchor_line(self, anchor):
+        return next((text for text, box, _ in self.lines[anchor.page_index]
+                     if box == anchor.rect), "")
+
+    def _continues_question(self, question, page_index, rect) -> bool:
+        """True when ``rect`` can still belong to ``question``.
+
+        A question only continues inside its own column: its text lines begin at
+        that column's left margin. A full-width panel printed across the page
+        (the instruction block above the first question, a running head) is
+        clipped into a column with its lines starting far to the left of it, so
+        such a region is page furniture and is never stitched under a question.
+        """
+        if not question.segments:
+            return True
+        margin = rect.x0
+        boxes = [box for text, box, _ in self.lines[page_index]
+                 if text.strip() and box.intersects(rect) and box.y1 > rect.y0 and box.y0 < rect.y1]
+        if not boxes:
+            # Blank space adds nothing to a finished question. Only artwork —
+            # a figure that belongs to it — keeps the continuation.
+            return self._region_has_artwork(page_index, rect)
+        inside = sum(1 for box in boxes if box.x0 >= margin - 3)
+        return inside * 2 >= len(boxes)
+
+    def _region_has_artwork(self, page_index, rect) -> bool:
+        """True when a text-free region still holds a figure of its own."""
+        for image in self.images[page_index]:
+            if fitz.Rect(image["bbox"]).intersects(rect) and not self._decorative_image(page_index, image):
+                return True
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.intersects(rect) and box.get_area() >= 400:
+                return True
+        return False
+
+    def _is_header_band(self, page_index, top, bottom):
+        """True for a thin strip that only repeats the page's running head."""
+        if bottom - top >= self._text_unit(page_index) * .85:
+            return False
+        height = self.doc[page_index].rect.height
+        return top < height * .06 or bottom > height * .94
+
+    def _prefer_question_margin(self, anchors):
+        """Prefer a page's own question margin over an inset instruction label.
+
+        A cover page numbers its instruction paragraphs ("1." "2." "3." "4.")
+        slightly inset from the question margin, and one of those labels can win
+        the anchor selection over the paper's own question 4. Such a label is
+        dropped only when another candidate on the same page prints the same
+        number at that column's outer question margin.
+        """
+        outer = {}
+        for candidate in self.numbered:
+            key = (candidate.page_index, self._column_of(candidate))
+            outer[key] = min(outer.get(key, candidate.rect.x0), candidate.rect.x0)
+        rivals = {}
+        for candidate in self.numbered:
+            rivals.setdefault((candidate.page_index, candidate.number), []).append(candidate)
+        kept = []
+        for anchor in anchors:
+            margin = outer.get((anchor.page_index, self._column_of(anchor)))
+            if margin is not None and abs(anchor.rect.x0 - margin) > 1.5:
+                same_number = [other for other in rivals.get((anchor.page_index, anchor.number), [])
+                               if other is not anchor and abs(other.rect.x0 - margin) <= 1.5]
+                if same_number:
+                    continue  # an inset label; the real question has this number
+            kept.append(anchor)
+        return kept
+
+    def _recover_numbered_questions(self, anchors):
+        """Restore real numbered questions the cover's instructions pushed out.
+
+        When a paper opens with a numbered instruction list, the margin-group
+        scoring can select those instruction numbers and drop the paper's own
+        first questions at a slightly tighter margin. A recovered anchor must
+        sit on the page's own question margin, print a stem next to its label,
+        fill a number that no selected anchor owns, and be followed by printed
+        answer choices. Nothing is invented.
+        """
+        if not anchors:
+            return anchors
+        present = {anchor.number for anchor in anchors}
+        by_page: dict[int, list] = {}
+        for anchor in anchors:
+            by_page.setdefault(anchor.page_index, []).append(anchor)
+        recovered = []
+        # Two columns can print two different questions at the same height.
+        taken = {(anchor.page_index, round(anchor.rect.x0, 1), round(anchor.rect.y0, 1))
+                 for anchor in anchors}
+        for candidate in sorted(self.numbered, key=self._anchor_order):
+            key = (candidate.page_index, round(candidate.rect.x0, 1), round(candidate.rect.y0, 1))
+            if key in taken or candidate.number in present:
+                continue
+            page_anchors = by_page.get(candidate.page_index) or []
+            if not page_anchors:
+                continue
+            column = self._column_of(candidate)
+            same_column = [anchor.rect.x0 for anchor in page_anchors
+                           if self._column_of(anchor) == column]
+            if not same_column:
+                # Every anchor of this column was dropped (a cover panel owned
+                # its numbers): read the margin from the printed candidates.
+                same_column = [other.rect.x0 for other in self.numbered
+                               if other.page_index == candidate.page_index
+                               and self._column_of(other) == column]
+            if not same_column:
+                continue
+            # Questions start at the outer margin of their column; numbered
+            # instructions are inset from it.
+            margin = min(same_column)
+            if abs(candidate.rect.x0 - margin) > 1.5:
+                continue
+            line = self._anchor_line(candidate)
+            body = line[len(candidate.label):].strip() if line.startswith(candidate.label) else line.strip()
+            if len(body) < 25:
+                continue
+            ordered = sorted(page_anchors + recovered, key=self._anchor_order)
+            # Only the same column continues below this candidate; a question in
+            # the other column can start at exactly the same height.
+            following = next((anchor for anchor in ordered
+                              if anchor.page_index == candidate.page_index
+                              and self._column_of(anchor) == column
+                              and self._anchor_order(anchor) > self._anchor_order(candidate)), None)
+            if len(parse_options(self._question_text_after(candidate, following))[1]) < 2:
+                continue
+            recovered.append(candidate)
+            present.add(candidate.number)
+            taken.add(key)
+        return anchors + recovered
+
+    def _is_primary_anchor(self, anchor):
+        if anchor.page_index not in self.parallel_pages:
+            return True
+        width = self.doc[anchor.page_index].rect.width
+        return int(anchor.rect.x0 >= width / 2) == self.parallel_primary
+
+    def _reading_columns(self, page_index):
+        if page_index in self.parallel_pages:
+            return (self.parallel_primary,)
+        return range(self._columns_on(page_index))
+
+    def _column_anchor_groups(self, page_index, candidates, count):
+        """Find comparable outer question margins, excluding inset labels.
+
+        In particular, numbered instructions just inside a question margin
+        must not be mixed with the question sequence when deciding columns.
+        This is evidence for a layout, not the final selection of questions.
+        """
+        width = self.doc[page_index].rect.width
+        groups = [[] for _ in range(count)]
+        for anchor in candidates:
+            position = anchor.rect.x0 / width
+            column = min(count - 1, max(0, int(position * count)))
+            groups[column].append((position - column / count, anchor))
+        if any(not group for group in groups):
+            return []
+        clustered = []
+        for group in groups:
+            margin = min(position for position, _ in group)
+            clustered.append([(position, anchor) for position, anchor in group
+                              if abs(position - margin) <= .015])
+        margins = [median(position for position, _ in group) for group in clustered]
+        return clustered if max(margins) - min(margins) <= .055 else []
+
+    def _infer_section_breaks(self, page_index, count, groups):
+        """Find a section heading only when it improves the printed order.
+
+        A real section can end halfway down every column, then start new
+        columns below its heading. A heading in a single question must not
+        reorder an otherwise sequential page. Both sides of a proposed break
+        need question margins in multiple columns, a clear horizontal gap,
+        and a better sequence in band-then-column order. No missing labels or
+        answers are supplied by this heuristic.
+        """
+        page = self.doc[page_index]
+        anchors = [anchor for group in groups for _, anchor in group]
+        if count < 2 or len(anchors) < 4:
+            return []
+
+        def column(anchor):
+            return min(count - 1, max(0, int(anchor.rect.x0 / page.rect.width * count)))
+
+        def score(breaks):
+            ordered = sorted(anchors, key=lambda a: (
+                sum(a.rect.y0 >= item.bottom for item in breaks), column(a), a.rect.y0))
+            differences = [right.number - left.number for left, right in zip(ordered, ordered[1:])]
+            backwards = sum(value <= 0 for value in differences)
+            distance = sum(0 if value == 1 else min(value - 1, 10) if value > 1
+                           else 10 + min(1 - value, 10) for value in differences)
+            return backwards, distance
+
+        candidates = []
+        for text, box, _ in self.lines[page_index]:
+            text = text.strip()
+            if (len(text) > 160 or "?" in text or not
+                    (SECTION_HEADING.match(text) or NUMERICAL_SECTION_TITLE.match(text))):
+                continue
+            # Coloured heading bars can be taller than their text. Exclude the
+            # entire original bar, but not unrelated question or figure ink.
+            top, bottom = box.y0, box.y1
+            bars = []
+            for drawing in self._page_drawings(page_index):
+                rect = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+                if (drawing.get("fill") is not None and rect.contains(box)
+                        and rect.width >= page.rect.width * .35
+                        and rect.height <= max(45, box.height * 4)):
+                    bars.append(rect)
+                    top, bottom = min(top, rect.y0), max(bottom, rect.y1)
+            heading_lines = [(value, line) for value, line, _ in self.lines[page_index]
+                             if line == box or any(bar.contains(line) for bar in bars)]
+            if any(line.y0 < bottom + .5 and line.y1 > top - .5
+                   and not any(line == known for _, known in heading_lines)
+                   for _, line, _ in self.lines[page_index]):
+                continue
+            if any(fitz.Rect(image["bbox"]).y0 < bottom and fitz.Rect(image["bbox"]).y1 > top
+                   and fitz.Rect(image["bbox"]).get_area() < page.rect.get_area() * .8
+                   and not self._decorative_image(page_index, image)
+                   for image in self.images[page_index]):
+                continue
+            # A vector illustration crossing this band is not an empty gap.
+            # Ignore the heading's own background and ordinary long rules, but
+            # do not silently cut an unrelated graph or table in half.
+            crossing_drawing = False
+            for drawing in self._content_drawings(page_index):
+                rect = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+                if (any(rect == bar for bar in bars) or _is_large_thin_outline(drawing, page.rect)
+                        or (_is_long_rule(drawing, page.rect) and rect.width > rect.height)):
+                    continue
+                if (rect.y0 < bottom and rect.y1 > top and (rect.width >= 3 or rect.height >= 3)):
+                    crossing_drawing = True
+                    break
+            if crossing_drawing:
+                continue
+            value = " ".join(part for part, _ in sorted(heading_lines, key=lambda row: (row[1].y0, row[1].x0)))
+            candidates.append(SectionBreak(max(0, top - 1), min(page.rect.height, bottom + 1), value))
+
+        breaks = []
+        for candidate in sorted(candidates, key=lambda item: item.top):
+            if any(not (candidate.bottom < item.top or candidate.top > item.bottom) for item in breaks):
+                continue
+            earlier = max((item.bottom for item in breaks if item.bottom <= candidate.top), default=0)
+            later = min((item.top for item in breaks if item.top >= candidate.bottom), default=page.rect.height)
+            above = [a for a in anchors if earlier <= a.rect.y0 < candidate.top]
+            below = [a for a in anchors if candidate.bottom <= a.rect.y0 < later]
+            if len({column(a) for a in above}) < 2 or len({column(a) for a in below}) < 2:
+                continue
+            proposed = sorted(breaks + [candidate], key=lambda item: item.top)
+            if score(proposed) < score(breaks):
+                breaks = proposed
+
+        # Some papers restart the columns without printing a heading. Only
+        # infer such a break on digital pages when all source ink leaves a
+        # sizeable common horizontal gap AND the resulting entire sequence is
+        # consecutive. OCR/raster pages can have invisible-to-text diagrams,
+        # so a text gap there is not safe evidence of empty space.
+        if score(breaks) != (0, 0) and page_index not in self.ocr_pages and page_index not in self.raster_pages:
+            ink = [(max(0, box.y0), min(page.rect.height, box.y1))
+                   for _, box, _ in self.lines[page_index] if box.height > 0]
+            for image in self.images[page_index]:
+                box = fitz.Rect(image["bbox"]) & page.rect
+                if not box.is_empty and not self._decorative_image(page_index, image):
+                    ink.append((box.y0, box.y1))
+            for drawing in self._content_drawings(page_index):
+                box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0))) & page.rect
+                if (_is_large_thin_outline(drawing, page.rect)
+                        or (_is_long_rule(drawing, page.rect) and box.width > box.height)):
+                    continue
+                # A vertical line has an empty-area rectangle but can be a
+                # graph axis crossing an otherwise empty-looking band.
+                if box.y1 > box.y0:
+                    ink.append((box.y0, box.y1))
+            merged = []
+            for start, end in sorted(ink):
+                if end <= start:
+                    continue
+                if merged and start <= merged[-1][1] + .5:
+                    merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+                else:
+                    merged.append((start, end))
+            minimum_gap = max(10, self._text_unit(page_index))
+            gaps = sorted(((right[0] - left[1], (left[1] + right[0]) / 2)
+                           for left, right in zip(merged, merged[1:])
+                           if right[0] - left[1] >= minimum_gap), reverse=True)
+            for _, y in gaps:
+                if any(item.top <= y <= item.bottom for item in breaks):
+                    continue
+                earlier = max((item.bottom for item in breaks if item.bottom <= y), default=0)
+                later = min((item.top for item in breaks if item.top >= y), default=page.rect.height)
+                above = [a for a in anchors if earlier <= a.rect.y0 < y]
+                below = [a for a in anchors if y <= a.rect.y0 < later]
+                if len({column(a) for a in above}) < 2 or len({column(a) for a in below}) < 2:
+                    continue
+                candidate = SectionBreak(y, y, "", inferred=True)
+                proposed = sorted(breaks + [candidate], key=lambda item: item.top)
+                if score(proposed) == (0, 0):
+                    breaks = proposed
+                    break
+        return breaks
+
+    def _refresh_columns(self):
+        """Infer per-page columns and evidence-backed horizontal section bands."""
+        self._detect_parallel_pages()
+        signals, first_question_y, groups_by_page = {}, {}, {}
+        for page_index, page in enumerate(self.doc):
+            prefixed = [a for a in self.prefixed if a.page_index == page_index]
+            numbered = [a for a in self.numbered if a.page_index == page_index]
+            candidates = prefixed if prefixed else numbered
+            first_question_y[page_index] = min((a.rect.y0 for a in candidates), default=0)
+            if page_index in self.parallel_pages:
+                signals[page_index] = 2
+                continue
+            for count in (3, 2):
+                groups = self._column_anchor_groups(page_index, candidates, count)
+                if not groups:
+                    continue
+                if not prefixed and sum(len(group) for group in groups) < count + 1:
+                    continue  # a question and side-by-side numeric choices
+                ordinary_order = not any(max(a.number for _, a in left) >= min(a.number for _, a in right)
+                                         for left, right in zip(groups, groups[1:]))
+                if not ordinary_order and not self._infer_section_breaks(page_index, count, groups):
+                    continue
+                signals[page_index] = count
+                groups_by_page[page_index] = groups
+                first_question_y[page_index] = min(a.rect.y0 for group in groups for _, a in group)
+                break
+        spanning = {}
+        for page_index, page in enumerate(self.doc):
+            width = page.rect.width
+            first_y = first_question_y[page_index]
+            spanning[page_index] = sum(
+                1 for value, box, _ in self.lines[page_index]
+                if box.y0 >= first_y - 2 and box.y0 < page.rect.height * .87
+                and box.x0 < width * .30 and box.x1 > width * .58
+                and not self.edge_counts[self._edge_key(page, value, box)] >= max(2, int(len(self.doc) * .15))
+            )
+        multi = Counter(count for count in signals.values() if count > 1)
+        if multi:
+            default = max(multi, key=lambda count: (multi[count], count == 2 and self.two_columns, count))
+        else:
+            default = 2 if self.two_columns else 1
+        self.column_counts = {}
+        self.mixed_column_pages = set()
+        self.section_breaks = {}
+        for page_index in range(len(self.doc)):
+            if page_index in signals:
+                self.column_counts[page_index] = signals[page_index]
+                if spanning[page_index] and page_index not in self.parallel_pages:
+                    self.mixed_column_pages.add(page_index)
+            elif spanning[page_index] >= 2:
+                self.column_counts[page_index] = 1
+            else:
+                self.column_counts[page_index] = default
+            count = self.column_counts[page_index]
+            if count > 1 and page_index not in self.parallel_pages:
+                candidates = [a for a in self.prefixed if a.page_index == page_index]
+                candidates = candidates or [a for a in self.numbered if a.page_index == page_index]
+                groups = groups_by_page.get(page_index) or self._column_anchor_groups(page_index, candidates, count)
+                if groups:
+                    breaks = self._infer_section_breaks(page_index, count, groups)
+                    if breaks:
+                        self.section_breaks[page_index] = breaks
+
+    def _columns_on(self, page_index):
+        return self.column_counts.get(page_index, 2 if self.two_columns else 1)
+
+    def _column_of(self, anchor):
+        count = self._columns_on(anchor.page_index)
+        width = self.doc[anchor.page_index].rect.width
+        return min(count - 1, max(0, int(anchor.rect.x0 / width * count)))
+
+    def _column_bounds(self, page_index, column):
+        count = self._columns_on(page_index)
+        width = self.doc[page_index].rect.width
+        return width * column / count, width * (column + 1) / count
+
+    def _page_bands(self, page_index):
+        """Return top/bottom and the preceding section heading for each band."""
+        result, top, heading = [], 0.0, None
+        for boundary in self.section_breaks.get(page_index, []):
+            result.append((top, boundary.top, heading))
+            top, heading = boundary.bottom, boundary
+        result.append((top, self.doc[page_index].rect.height, heading))
+        return result
+
+    def _anchor_order(self, anchor):
+        band = sum(anchor.rect.y0 >= boundary.bottom
+                   for boundary in self.section_breaks.get(anchor.page_index, []))
+        return anchor.page_index, band, self._column_of(anchor), anchor.rect.y0
+
+    def _content_end_in_region(self, page_index, rect):
+        """The last pixel of printed content in a region, not the region's edge.
+
+        A column's final question ended at the column bottom, so the crop kept a
+        large blank strip (and any band below it). A figure that follows the
+        text closely still belongs to the question and is kept.
+        """
+        last_text = rect.y0
+        for text, box, _ in self.lines[page_index]:
+            if not text.strip() or box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            last_text = max(last_text, box.y1)
+        end = last_text
+        limit = last_text + 90  # a figure directly under the text is still its own
+        for image in self.images[page_index]:
+            box = fitz.Rect(image["bbox"])
+            if box.is_empty or box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.y0 <= limit:
+                end = max(end, box.y1)
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.is_empty or box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.y0 <= limit:
+                end = max(end, box.y1)
+        if end <= rect.y0:
+            return rect.y1
+        return min(rect.y1, end + 4)
+
+    def _trim_trailing_furniture(self, page_index, rect):
+        """End a column before page furniture that is not part of its question.
+
+        Coaching papers print a full-width panel (difficulty band, total marks,
+        "F1" code, standing instructions) below the columns. It is not repeated
+        on every page, so the running-head rules cannot see it, and a question
+        that ends the column used to swallow it — the crop then showed the
+        question with a slab of clipped instructions underneath.
+
+        Such a panel is wider than the column it overlaps: its text runs past
+        the column edge and is cut by the crop. When that overflow is the last
+        thing in the region, the region ends above it.
+        """
+        page = self.doc[page_index]
+        edge = 6.0  # justified text can end a hair past the boundary
+        items = []
+        for text, box, _ in self.lines[page_index]:
+            if box.y1 <= rect.y0 + 1 or box.y0 >= rect.y1 - 1 or not text.strip():
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue  # another column, not this one
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                items.append((box.y0, box.y1, box.x0, box.x1))
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.is_empty or box.y1 <= rect.y0 + 1 or box.y0 >= rect.y1 - 1:
+                continue
+            if min(box.width, box.height) < 12:
+                continue  # a rule or a dot, not a panel
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue  # a panel in another column
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                items.append((box.y0, box.y1, box.x0, box.x1))
+        if not items:
+            return rect.y1
+        items.sort()
+        run = []
+        for item in reversed(items):
+            if run and run[-1][0] - item[1] > 18:
+                break
+            run.append(item)
+        run.reverse()
+        top = run[0][0]
+        bottom = run[-1][1]
+        if top < rect.y0 + 40:
+            return rect.y1  # furniture at the top of the region: not this rule
+        widest = max(item[3] - item[2] for item in run)
+        if len(run) < 2 and widest < rect.width * 1.15:
+            return rect.y1  # one narrow overflowing line is not a panel
+        # Only a trailing panel is furniture. If the column keeps going below it
+        # (a question continues under the band), nothing is trimmed.
+        threshold = max(2, int(len(self.doc) * 0.15))
+        for text, box, _ in self.lines[page_index]:
+            if box.y0 <= bottom + 1 or box.y0 >= rect.y1 - 1:
+                continue  # outside this region, below it or above it
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                continue
+            if self.edge_counts[self._edge_key(page, text, box)] >= threshold:
+                continue
+            return rect.y1
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if box.is_empty or box.y0 <= bottom + 1 or box.y0 >= rect.y1 - 1:
+                continue
+            if min(box.width, box.height) < 2:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if box.x0 < rect.x0 - edge or box.x1 > rect.x1 + edge:
+                continue
+            return rect.y1
+        return max(rect.y0, top - 4)
+
+    def _reading_regions(self, page_index, anchors, *, content_bounds=True):
+        """Yield source rectangles in band, then column, reading order."""
+        page = self.doc[page_index]
+        top, bottom = self._content_bounds(page_index, anchors) if content_bounds else (0.0, page.rect.height)
+        for band, (band_top, band_bottom, heading) in enumerate(self._page_bands(page_index)):
+            y0, y1 = max(top, band_top), min(bottom, band_bottom)
+            if y1 <= y0:
+                continue
+            for column in self._reading_columns(page_index):
+                x0, x1 = self._column_bounds(page_index, column)
+                region = fitz.Rect(x0, y0, x1, y1)
+                if content_bounds:
+                    region.y1 = self._trim_trailing_furniture(page_index, region)
+                    if region.y1 <= region.y0:
+                        continue
+                yield band, column, region, heading
 
     @staticmethod
     def _edge_key(page, text, rect):
@@ -370,10 +1220,50 @@ class DigitalQuestionLayout:
         into one bogus page-wide "table".
         """
         page = self.doc[page_index]
+        drawings = self._content_drawings(page_index)
+        outlines = [drawing for drawing in drawings if _is_large_thin_outline(drawing, page.rect)]
+        paths = [drawing for drawing in drawings if not _is_large_thin_outline(drawing, page.rect)]
         try:
-            return page.find_tables(paths=self._content_drawings(page_index)).tables[:100]
-        except TypeError:  # older PyMuPDF without the ``paths`` argument
-            return page.find_tables().tables[:100]
+            return _capture_geometric_tables(page, paths=paths)
+        except TypeError as exc:
+            if not re.search(r"unexpected keyword argument [\"']paths[\"']", str(exc)):
+                raise
+
+        # PyMuPDF 1.24 has no ``paths`` parameter. Retain its page-wide
+        # candidates, then try bounded clips around clusters of the remaining
+        # source drawings inside a removed outline. This can separate a table
+        # from its surrounding question box without manufacturing any lines.
+        # Candidate tables still pass the usual question/choice-boundary and
+        # cell validation below; uncertain material remains in source crops.
+        tables = _capture_geometric_tables(page)
+        if not outlines:
+            return tables
+        try:
+            clusters = page.cluster_drawings(drawings=paths, x_tolerance=5, y_tolerance=5)
+            clips = []
+            for cluster in clusters:
+                box = fitz.Rect(cluster) & page.rect
+                if (box.is_empty or box.width < 25 or box.height < 25
+                        or box.get_area() > page.rect.get_area() * .8):
+                    continue
+                if any((box & fitz.Rect(outline["rect"])).get_area() >= box.get_area() * .8
+                       for outline in outlines):
+                    clips.append(box)
+            # Bound work on extremely complex pages; page-wide detection above
+            # is still retained if a later cluster is not inspected.
+            for box in sorted(clips, key=lambda item: item.get_area(), reverse=True)[:24]:
+                clip = (box + (-1, -1, 1, 1)) & page.rect
+                for table in _capture_geometric_tables(page, limit=100 - len(tables), clip=clip):
+                    candidate = fitz.Rect(table.bbox)
+                    if not any(table.row_count == old.row_count and table.col_count == old.col_count
+                               and max(abs(a - b) for a, b in zip(candidate, old.bbox)) <= 1
+                               for old in tables):
+                        tables.append(table)
+                if len(tables) >= 100:
+                    break
+        except Exception:
+            self.log(f"Warning: Page {page_index + 1}: isolated table detection failed; review the original page.")
+        return tables
 
     def _text_unit(self, page_index):
         heights = [rect.height for _, rect, _ in self.lines[page_index] if rect.height > 0]
@@ -408,6 +1298,8 @@ class DigitalQuestionLayout:
         candidates = []
         repeated_threshold = max(2, int(len(self.doc) * 0.15))
         for anchor in self.numbered:
+            if not self._is_primary_anchor(anchor):
+                continue
             page = self.doc[anchor.page_index]
             source_line = next((text for text, box, _ in self.lines[anchor.page_index]
                                 if box == anchor.rect), "")
@@ -434,12 +1326,13 @@ class DigitalQuestionLayout:
                         and min(a.number for a in rgroup) > max(a.number for a in lgroup)):
                     self.two_columns = True
                     break
+        self._refresh_columns()
 
         def col(anchor):
-            return int(self.two_columns and anchor.rect.x0 >= self.doc[anchor.page_index].rect.width / 2)
+            return self._column_of(anchor)
 
         def order(anchor):
-            return anchor.page_index, col(anchor), anchor.rect.y0
+            return self._anchor_order(anchor)
 
         def region_text(anchor, following):
             # A differently indented numbered question can intervene before the
@@ -457,29 +1350,30 @@ class DigitalQuestionLayout:
                 if question_like:
                     following = other
                     break
-            # Read up to the next question in column order, including a bounded
-            # continuation into the next column/page. This also lets a question
-            # at the end of a page establish confidence from its actual choices.
-            start_page, start_col, _ = order(anchor)
+            # Read through the same band/column sequence used for extraction,
+            # including a bounded continuation into the next page. Otherwise a
+            # choice from a later section could falsely confirm this anchor.
+            start_page = anchor.page_index
+            start_region = order(anchor)[:3]
+            end_region = order(following)[:3] if following else None
             last_page = min(len(self.doc) - 1, start_page + 1,
                             following.page_index if following else len(self.doc) - 1)
             pieces = []
             for page_index in range(start_page, last_page + 1):
-                page = self.doc[page_index]
                 page_anchors = [a for a in candidates if a.page_index == page_index]
-                top, bottom = self._content_bounds(page_index, page_anchors)
-                for column in range(2 if self.two_columns else 1):
-                    if page_index == start_page and column < start_col:
+                for band, column, region, _ in self._reading_regions(page_index, page_anchors):
+                    key = (page_index, band, column)
+                    if key < start_region:
                         continue
-                    if following and (page_index, column) > (following.page_index, col(following)):
+                    if end_region and key > end_region:
                         break
-                    x0 = page.rect.width * column / 2 if self.two_columns else 0
-                    x1 = page.rect.width * (column + 1) / 2 if self.two_columns else page.rect.width
-                    y0 = max(top, anchor.rect.y0 - 5) if (page_index, column) == (start_page, start_col) else top
-                    y1 = min(bottom, following.rect.y0 - 5) if following and (page_index, column) == (following.page_index, col(following)) else bottom
-                    if y1 > y0:
-                        pieces.append(self._text_in_rect(page_index, fitz.Rect(x0, y0, x1, y1)))
-                    if following and (page_index, column) == (following.page_index, col(following)):
+                    if key == start_region:
+                        region.y0 = max(region.y0, anchor.rect.y0 - 5)
+                    if end_region and key == end_region:
+                        region.y1 = min(region.y1, following.rect.y0 - 5)
+                    if region.y1 > region.y0:
+                        pieces.append(self._text_in_rect(page_index, region))
+                    if end_region and key == end_region:
                         break
             body = "\n".join(pieces)
             return re.sub(r"(?<!\w)" + re.escape(anchor.label.strip()) + r"(?!\d)", "", body, count=1)
@@ -487,7 +1381,8 @@ class DigitalQuestionLayout:
         # Cluster margins instead of assuming the leftmost number in the PDF
         # is a question; a cover can have instructions at a different indent.
         groups = []
-        positioned = sorted(((a.rect.x0 / self.doc[a.page_index].rect.width - .5 * col(a), a)
+        positioned = sorted(((a.rect.x0 / self.doc[a.page_index].rect.width
+                              - col(a) / self._columns_on(a.page_index), a)
                              for a in candidates), key=lambda pair: pair[0])
         for position, anchor in positioned:
             if groups and abs(position - median(value for value, _ in groups[-1])) <= .015:
@@ -509,7 +1404,7 @@ class DigitalQuestionLayout:
                 if candidate.number != 1 or index == 0 or id(candidate) in choice_ids:
                     continue
                 previous = aligned[index - 1]
-                if (previous.page_index != candidate.page_index or col(previous) != col(candidate)
+                if (order(previous)[:3] != order(candidate)[:3]
                         or candidate.rect.y0 - previous.rect.y0 > 180):
                     continue
                 previous_line = next((text for text, box, _ in self.lines[previous.page_index]
@@ -519,7 +1414,7 @@ class DigitalQuestionLayout:
                     continue
                 run = [candidate]
                 for later in aligned[index + 1:]:
-                    if (later.page_index != candidate.page_index or col(later) != col(candidate)
+                    if (order(later)[:3] != order(candidate)[:3]
                             or later.number != len(run) + 1 or later.number > 5
                             or later.rect.y0 - run[-1].rect.y0 > 120):
                         break
@@ -552,64 +1447,121 @@ class DigitalQuestionLayout:
                     first = (not previous and following and anchor.number + 1 == following.number
                              and not any(a.number == anchor.number for a in aligned[index + 1:aligned.index(following)]))
                     line = next((text for text, box, _ in self.lines[anchor.page_index] if box == anchor.rect), "")
+                    body = line[len(anchor.label):].strip() if line.startswith(anchor.label) else line
                     last = (previous and not following and anchor.number == previous.number + 1
-                            and "?" in line)
+                            and ("?" in line or (len(confirmed) >= 3 and len(body) >= 12)))
                     if between or first or last:
                         anchor.inferred = True
                         selected.append(anchor)
                 best, best_score = selected, score
-        # A paper can shift its question margin between pages. Recover a
-        # separately confirmed anchor from another margin only when it extends
-        # the existing sequence in reading order without duplicating a number.
-        for anchor in sorted(alternatives, key=order):
-            if anchor in best or any(item.number == anchor.number for item in best):
-                continue
-            combined = sorted(best + [anchor], key=order)
-            position = combined.index(anchor)
-            previous = combined[position - 1] if position else None
-            following = combined[position + 1] if position + 1 < len(combined) else None
-            fits_before = following and anchor.number + 1 == following.number and (not previous or previous.number < anchor.number)
-            fits_after = previous and previous.number + 1 == anchor.number and (not following or anchor.number < following.number)
-            if fits_before or fits_after:
-                best = combined
+        # A paper can shift its question margin between pages or columns.
+        # Extend a confirmed sequence only with separately confirmed anchors in
+        # the correct source order. Repeat until stable: if the best group is
+        # the right column, Q1 and Q2 cannot be attached until Q3 is attached.
+        ordered_alternatives = sorted(alternatives, key=order)
+        while True:
+            changed = False
+            for anchor in ordered_alternatives:
+                if anchor in best or any(item.number == anchor.number for item in best):
+                    continue
+                combined = sorted(best + [anchor], key=order)
+                position = combined.index(anchor)
+                previous = combined[position - 1] if position else None
+                following = combined[position + 1] if position + 1 < len(combined) else None
+                fits_before = following and anchor.number + 1 == following.number and (not previous or previous.number < anchor.number)
+                fits_after = previous and previous.number + 1 == anchor.number and (not following or anchor.number < following.number)
+                if fits_before or fits_after:
+                    best, changed = combined, True
+            if not changed:
+                break
         return best
 
     def _anchors(self):
-        if not self.prefixed:
+        prefixed = [anchor for anchor in self.prefixed if self._is_primary_anchor(anchor)]
+        plain = [anchor for anchor in self.numbered if self._is_primary_anchor(anchor)]
+        if not prefixed:
             return self._numbered_anchors()
         leaders = {}
-        for anchor in self.prefixed:
+        for anchor in prefixed:
             page = self.doc[anchor.page_index]
-            column = int(self.two_columns and anchor.rect.x0 >= page.rect.width / 2)
-            leaders.setdefault(column, []).append(anchor.rect.x0 / page.rect.width)
+            column = self._column_of(anchor)
+            offset = anchor.rect.x0 / page.rect.width - column / self._columns_on(anchor.page_index)
+            leaders.setdefault(column, []).append(offset)
+        all_leaders = [value for values in leaders.values() for value in values]
         leaders = {column: median(values) for column, values in leaders.items()}
 
         def column_of(anchor):
-            return int(self.two_columns and anchor.rect.x0 >= self.doc[anchor.page_index].rect.width / 2)
+            return self._column_of(anchor)
 
         def reading_order(anchor):
-            return anchor.page_index, column_of(anchor), anchor.rect.y0
+            return self._anchor_order(anchor)
+
+        if prefixed and len(plain) >= max(6, len(prefixed) * 2):
+            # A few Q1/Q2 references, section headings or formula labels must
+            # not override a long, coherent plain-numbered paper. Require a
+            # strong sequence rather than merely counting all digit labels,
+            # since numeric answer choices can also look like question labels.
+            numbered = self._numbered_anchors()
+            longest = run = 0
+            previous_number = None
+            for anchor in numbered:
+                run = run + 1 if anchor.number == (previous_number or 0) + 1 else 1
+                longest = max(longest, run)
+                previous_number = anchor.number
+            if (len(numbered) >= max(6, len(prefixed) * 2)
+                    and longest >= 6):
+                numbers = {anchor.number for anchor in numbered}
+                combined = list(numbered)
+                ignored = 0
+                for candidate in sorted(prefixed, key=reading_order):
+                    if candidate.number in numbers:
+                        ignored += 1
+                        continue
+                    before = [item for item in combined if reading_order(item) < reading_order(candidate)]
+                    after = [item for item in combined if reading_order(item) > reading_order(candidate)]
+                    previous = max(before, key=reading_order) if before else None
+                    following = min(after, key=reading_order) if after else None
+                    sequential = ((previous and candidate.number == previous.number + 1)
+                                  or (following and candidate.number + 1 == following.number))
+                    neighbour = previous or following
+                    margin_ok = False
+                    if neighbour:
+                        def relative_margin(item):
+                            page_width = max(self.doc[item.page_index].rect.width, 1)
+                            count = self._columns_on(item.page_index)
+                            return item.rect.x0 / page_width - self._column_of(item) / count
+                        margin_ok = abs(relative_margin(candidate) - relative_margin(neighbour)) < 0.04
+                    if sequential and margin_ok:
+                        combined.append(candidate)
+                        numbers.add(candidate.number)
+                    else:
+                        ignored += 1
+                if ignored:
+                    # Reported after counting: a cover page that repeats
+                    # "Q.1 - Q.45" is not a missing-question warning when the
+                    # paper's own declared total is met exactly.
+                    self.ignored_question_labels = True
+                return sorted(combined, key=reading_order)
 
         aligned = []
-        for anchor in self.numbered:
+        for anchor in plain:
             page = self.doc[anchor.page_index]
             column = column_of(anchor)
-            expected = leaders.get(column)
-            if expected is None and self.two_columns:
-                expected = leaders.get(1 - column, 0.05) + (0.5 if column else -0.5)
-            if expected is not None and abs(anchor.rect.x0 / page.rect.width - expected) <= 0.025:
+            expected = leaders.get(column, median(all_leaders) if all_leaders else None)
+            offset = anchor.rect.x0 / page.rect.width - column / self._columns_on(anchor.page_index)
+            if expected is not None and abs(offset - expected) <= 0.025:
                 aligned.append(anchor)
 
         # Numeric answer labels may align with an explicit Q label. Treat an
         # adjacent 1,2,... run following a question as choices, not new
         # question anchors. The prefixed anchors also bound the run.
-        ordered = sorted(self.prefixed + aligned, key=reading_order)
+        ordered = sorted(prefixed + aligned, key=reading_order)
         numeric_choices = set()
         for index, candidate in enumerate(ordered):
             if candidate.prefixed or candidate.number != 1 or index == 0:
                 continue
             previous = ordered[index - 1]
-            if (previous.page_index != candidate.page_index or column_of(previous) != column_of(candidate)
+            if (reading_order(previous)[:3] != reading_order(candidate)[:3]
                     or candidate.rect.y0 - previous.rect.y0 > 180):
                 continue
             if not previous.prefixed:
@@ -618,15 +1570,13 @@ class DigitalQuestionLayout:
                     continue
             run = [candidate]
             for later in ordered[index + 1:]:
-                if (later.prefixed or later.page_index != candidate.page_index
-                        or column_of(later) != column_of(candidate)
+                if (later.prefixed or reading_order(later)[:3] != reading_order(candidate)[:3]
                         or later.number != len(run) + 1 or later.number > 5
                         or later.rect.y0 - run[-1].rect.y0 > 120):
                     break
                 page = self.doc[candidate.page_index]
                 column = column_of(candidate)
-                x0 = page.rect.width * column / 2 if self.two_columns else 0
-                x1 = page.rect.width * (column + 1) / 2 if self.two_columns else page.rect.width
+                x0, x1 = self._column_bounds(candidate.page_index, column)
                 between = self._text_in_rect(candidate.page_index, fitz.Rect(
                     x0, max(0, run[-1].rect.y0 - 5), x1, later.rect.y0 - 5))
                 between = re.sub(r"(?<!\w)" + re.escape(run[-1].label.strip()) + r"(?!\d)", "", between, count=1)
@@ -639,8 +1589,8 @@ class DigitalQuestionLayout:
                    and not re.match(r"^\d+\.\s+\d+\s*$", next(
                        (text for text, box, _ in self.lines[anchor.page_index] if box == anchor.rect), ""))]
 
-        first_prefixed = min(self.prefixed, key=reading_order)
-        anchors = list(self.prefixed)
+        first_prefixed = min(prefixed, key=reading_order)
+        anchors = list(prefixed)
         for anchor in aligned:
             if reading_order(anchor) >= reading_order(first_prefixed):
                 anchors.append(anchor)
@@ -654,10 +1604,9 @@ class DigitalQuestionLayout:
             # option list on this page; otherwise it is likely front matter.
             page = self.doc[anchor.page_index]
             column = column_of(anchor)
-            x0 = page.rect.width * column / 2 if self.two_columns else 0
-            x1 = page.rect.width * (column + 1) / 2 if self.two_columns else page.rect.width
+            x0, x1 = self._column_bounds(anchor.page_index, column)
             following = [
-                other.rect.y0 for other in aligned + self.prefixed
+                other.rect.y0 for other in aligned + prefixed
                 if other.page_index == anchor.page_index and column_of(other) == column
                 and other.rect.y0 > anchor.rect.y0 + 1
             ]
@@ -676,9 +1625,32 @@ class DigitalQuestionLayout:
         sizes = [span["size"] for _, _, spans in self.lines[page_index] for span in spans if span["text"].strip()]
         typical_size = median(sizes) if sizes else 10
         first_y = min((anchor.rect.y0 for anchor in anchors), default=0)
-        middle = page.rect.width / 2
+        columns = self._columns_on(page_index)
+        if page_index == 0 and columns > 1 and anchors:
+            # The first page often has full-width instructions above the first
+            # section. They are not a continuation of the last left-column
+            # question when the first right-column question starts lower down.
+            # Only use an explicit heading before *all selected* anchors, and
+            # only on the opening page where no previous question can continue.
+            headings = [(text, rect) for text, rect, _ in self.lines[page_index]
+                        if rect.y1 < first_y and len(text) <= 160 and "?" not in text
+                        and (SECTION_HEADING.match(text) or NUMERICAL_SECTION_TITLE.match(text))]
+            if headings:
+                _, heading = max(headings, key=lambda item: item[1].y1)
+                end = heading.y1
+                for drawing in self._page_drawings(page_index):
+                    box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+                    if (drawing.get("fill") is not None and box.contains(heading)
+                            and box.width >= page.rect.width * .35
+                            and box.height <= max(45, heading.height * 4)):
+                        end = max(end, box.y1)
+                top = max(top, min(first_y, end + 1))
         for text, rect, spans in self.lines[page_index]:
-            repeated = self.edge_counts[self._edge_key(page, text, rect)] >= threshold
+            # Repeated short choice labels at the very top/bottom of many
+            # pages are content, not headers or footers. Cropping them can
+            # silently remove a question stem or its first/last answer.
+            repeated = (self.edge_counts[self._edge_key(page, text, rect)] >= threshold
+                        and not OPTION_AT_START.match(text))
             if repeated and rect.y0 < page.rect.height * 0.09:
                 top = max(top, rect.y1 + 1)
             elif repeated and rect.y0 > page.rect.height * 0.87:
@@ -686,7 +1658,8 @@ class DigitalQuestionLayout:
             # A large title spanning both columns is not a continuation of
             # the previous question when the right column is read.
             elif (
-                self.two_columns and rect.x0 < middle < rect.x1 and rect.y1 < first_y
+                columns > 1 and any(rect.x0 < page.rect.width * boundary / columns < rect.x1
+                                    for boundary in range(1, columns)) and rect.y1 < first_y
                 and rect.y1 < page.rect.height * 0.25
                 and max((span["size"] for span in spans), default=0) > typical_size * 1.3
             ):
@@ -699,7 +1672,56 @@ class DigitalQuestionLayout:
                 and max((span["size"] for span in spans), default=0) < typical_size * 0.85
             ):
                 top = max(top, rect.y1 + 1)
+        if anchors:
+            # A detected question always wins over furniture detection. Table
+            # captions such as "List-I" repeat at the same height on many pages
+            # and can sit above the first question of a column; treating that
+            # caption as a running header used to crop the region past the
+            # question label, silently dropping every question printed at the
+            # top of a column. Clamp instead of guessing which line was which.
+            top = min(top, min(anchor.rect.y0 for anchor in anchors))
+            bottom = max(bottom, max(anchor.rect.y1 for anchor in anchors))
         return top, bottom
+
+    ROUGH_WORK = re.compile(
+        r"(?i)\b(?:rough\s+work|space\s+for\s+rough|blank\s+page|"
+        r"this\s+page\s+(?:is|left)\s+intentionally)\b")
+
+    def _page_is_noncontent(self, page_index):
+        """True for a trailing page that only carries furniture or rough work.
+
+        Such a page has no continuation to attach, so warning about it would
+        train reviewers to ignore real misses on other papers. Text, pictures
+        and drawn objects are only counted inside the band a question can
+        occupy; headers, footers, publisher logos and rough-work pages are not
+        content.
+        """
+        threshold = max(2, int(len(self.doc) * 0.15))
+        page = self.doc[page_index]
+        top, bottom = page.rect.height * 0.06, page.rect.height * 0.85
+
+        def in_band(box):
+            return box.y0 >= top and box.y1 <= bottom
+
+        for text, rect, _ in self.lines[page_index]:
+            if not in_band(rect) or self.ROUGH_WORK.search(text):
+                continue
+            if self.edge_counts[self._edge_key(page, text, rect)] < threshold:
+                return False
+        for image in self.images[page_index]:
+            box = fitz.Rect(image["bbox"]) & page.rect
+            if not box.is_empty and in_band(box) and box.get_area() >= page.rect.get_area() * 0.005:
+                return False
+        for drawing in self._content_drawings(page_index):
+            box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0))) & page.rect
+            if box.is_empty or not in_band(box):
+                continue
+            if min(box.width, box.height) < 2:
+                continue  # a hairline rule, not a picture
+            if _is_long_rule(drawing, page.rect) or _is_large_thin_outline(drawing, page.rect):
+                continue
+            return False
+        return True
 
     def _decorative_image(self, page_index, image):
         page = self.doc[page_index]
@@ -714,8 +1736,31 @@ class DigitalQuestionLayout:
         )
         return repeats and (near_edge or spanning_watermark)
 
+    def _text_rect(self, page_index, rect):
+        """Trim a crop edge that only clips the line above.
+
+        Segments are cut a few points above a question label so the printed
+        number and any raised superscript are not sliced. Native text clipping
+        then also drags in a subscript belonging to the previous line ("Kp",
+        "Br3-"), which surfaces as stray letters such as "p" or "y p p" at the
+        start of the next question. A line whose centre sits above the crop
+        belongs to the earlier question and is dropped from the text.
+        """
+        rect = fitz.Rect(rect)
+        for _, box, _ in self.lines[page_index]:
+            if box.y1 <= rect.y0 or box.y0 >= rect.y1:
+                continue
+            if box.x1 <= rect.x0 or box.x0 >= rect.x1:
+                continue
+            if (box.y0 + box.y1) / 2 < rect.y0:
+                trimmed = max(rect.y0, box.y1)
+                if trimmed < rect.y1 - 1:
+                    rect.y0 = trimmed
+        return rect
+
     def _text_in_rect(self, page_index, rect):
         page = self.doc[page_index]
+        rect = self._text_rect(page_index, rect)
         if page_index not in self.ocr_pages:
             # Inline vertically-stacked fractions (num over den) before reading
             # order can split them across lines and scramble options/statements.
@@ -767,8 +1812,12 @@ class DigitalQuestionLayout:
                 spans.extend(span for span in line_spans if span["text"].strip())
                 if OPTION_AT_START.match(text):
                     first_option_y = min(first_option_y, line_rect.y0) if first_option_y is not None else line_rect.y0
-        sizes = [span["size"] for span in spans]
-        typical_size = median(sizes) if sizes else 0
+        sizes = sorted(span["size"] for span in spans)
+        # A run of fractions can contain more small numerator/denominator
+        # spans than body spans. A median then mistakes the small glyphs for
+        # normal text and silently misses the visual formatting. Use the upper
+        # quartile as a conservative body-size reference instead.
+        typical_size = sizes[min(len(sizes) - 1, len(sizes) * 3 // 4)] if sizes else 0
         complex_math = any(
             is_type3_font(span["font"])
             or (typical_size and span["size"] < typical_size * 0.80 and re.search(r"\w", span["text"]))
@@ -781,53 +1830,333 @@ class DigitalQuestionLayout:
             images=images,
             has_crossing_image=crossing_image,
             has_complex_math=complex_math,
+            has_positioned_scripts=_has_near_size_positioned_scripts(spans),
             first_option_y=first_option_y,
         )
+
+    def _explicit_essay_instructions(self):
+        # Only a strong paper-wide instruction is used; a mention of an essay
+        # in an ordinary multiple-choice statement is not enough evidence.
+        pattern = re.compile(r"\bessay\s+type\s+question\b.{0,100}\bshort\s+note\b.{0,100}\b(?:compulsory|required)\b", re.I)
+        for index in range(min(2, len(self.doc))):
+            try:
+                if index in self.ocr_pages:
+                    page, textpage = self.ocr_pages[index]
+                    text = page.get_text("text", textpage=textpage)
+                else:
+                    text = self.doc[index].get_text("text")
+                if pattern.search(_compact(text)):
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def _declared_question_counts(self):
+        """Find explicit paper-wide totals on opening pages, never section totals."""
+        patterns = (
+            re.compile(r"\btotal\s+(?:number\s+of\s+)?questions?\s*[:=–—-]?\s*(\d{1,4})\b", re.I),
+            re.compile(r"\b(?:question\s+paper|test\s+booklet|entire\s+paper|examination)\b"
+                       r"[^.]{0,120}?\b(?:contains|has|comprises|consists\s+of)\s+(\d{1,4})\s+"
+                       r"(?:multiple[-\s]+choice\s+)?questions?\b", re.I),
+        )
+        counts = set()
+        for index in range(min(2, len(self.doc))):
+            try:
+                if index in self.ocr_pages:
+                    page, textpage = self.ocr_pages[index]
+                    text = page.get_text("text", textpage=textpage)
+                else:
+                    text = self.doc[index].get_text("text")
+                text = _compact(text)
+                counts.update(int(match.group(1)) for pattern in patterns for match in pattern.finditer(text)
+                              if 0 < int(match.group(1)) <= 2000)
+            except Exception:
+                continue
+        return counts
+
+    def _section_types_by_anchor(self, by_page):
+        """Find explicit section instructions *before* each question anchor.
+
+        Section headers between questions are often included in the previous
+        question's crop. Reading them as part of that earlier question would
+        change the wrong type. Track their geometric reading order separately;
+        single-question text does not become a paper-wide instruction. This is
+        only a heuristic: review remains necessary when headers are absent,
+        ambiguous, misordered or OCR has damaged the instructions.
+        """
+        contexts = {}
+        active = None
+        heading_text = None
+        for page_index in range(len(self.doc)):
+            page_anchors = by_page.get(page_index, [])
+            for band, column, region, heading in self._reading_regions(page_index, page_anchors, content_bounds=False):
+                events = [(anchor.rect.y0, 1, anchor) for anchor in page_anchors
+                          if region.x0 <= anchor.rect.x0 < region.x1 and region.y0 <= anchor.rect.y0 < region.y1]
+                events.extend((box.y0, 0, text) for text, box, _ in self.lines[page_index]
+                              if region.x0 <= box.x0 < region.x1 and region.y0 <= box.y0 < region.y1)
+                if heading and column == next(iter(self._reading_columns(page_index))):
+                    # The heading bar is excluded from question crops, but its
+                    # instructions still apply to the following section.
+                    events.append((region.y0 - 1, 0, heading.text))
+                events.sort(key=lambda event: (event[0], event[1]))
+                for _, kind, item in events:
+                    if kind == 1:
+                        contexts[id(item)] = active
+                        # An instruction after this point belongs to a question
+                        # unless it explicitly identifies a section/group.
+                        heading_text = None
+                        continue
+                    text = item.strip()
+                    if (not text or PREFIXED_QUESTION.match(text) or NUMBERED_QUESTION.match(text)
+                            or OPTION_AT_START.match(text)):
+                        continue
+                    heading = bool(SECTION_HEADING.match(text) or NUMERICAL_SECTION_TITLE.match(text))
+                    if heading:
+                        # Even an unknown new section ends a previous cue.
+                        active = None
+                        heading_text = text
+                    elif heading_text is not None:
+                        # Some printed instructions wrap across adjacent lines.
+                        heading_text = (heading_text + " " + text)[-500:]
+                    if not (heading or heading_text is not None or SECTION_SCOPE.search(text)):
+                        continue
+                    cue = heading_text if heading_text is not None else text
+                    matches = set()
+                    if MULTIPLE_CORRECT.search(cue):
+                        matches.add("multiple")
+                    if SINGLE_CORRECT.search(cue) or SINGLE_SECTION_CUE.search(cue):
+                        matches.add("single")
+                    if (NUMERICAL_SECTION_CUE.search(cue) or NUMERICAL_SECTION_TITLE.match(cue)
+                            or heading and re.search(r"\b(?:numerical|numeric|integer)\b", cue, re.I)):
+                        matches.add("numerical")
+                    # A summary mentioning multiple types is not enough to
+                    # assign either type to every question in the section.
+                    if len(matches) == 1:
+                        active = next(iter(matches))
+                    elif len(matches) > 1:
+                        active = None
+        return contexts
+
+    def _section_lines_before_anchor(self, by_page):
+        """Identify certain heading lines only when another question follows.
+
+        The full source segments remain unchanged. An ambiguous heading, an
+        unscoped instruction, or a heading without a following anchor is not
+        sufficient reason to remove text from the extracted question.
+        """
+        pending, confirmed = [], []
+        for page_index in range(len(self.doc)):
+            page_anchors = by_page.get(page_index, [])
+            for _, _, region, _ in self._reading_regions(page_index, page_anchors, content_bounds=False):
+                events = [(anchor.rect.y0, 1, anchor) for anchor in page_anchors
+                          if region.x0 <= anchor.rect.x0 < region.x1 and region.y0 <= anchor.rect.y0 < region.y1]
+                events.extend((box.y0, 0, (text, box)) for text, box, _ in self.lines[page_index]
+                              if region.x0 <= box.x0 < region.x1 and region.y0 <= box.y0 < region.y1)
+                events.sort(key=lambda event: (event[0], event[1]))
+                for _, kind, item in events:
+                    if kind == 1:
+                        # A bare "Part A" or "Section B" can also be part of
+                        # a question. Separate it only when a type or group
+                        # instruction provides stronger evidence of a boundary.
+                        if any(SECTION_SCOPE.search(line) or MULTIPLE_CORRECT.search(line)
+                               or SINGLE_CORRECT.search(line) or SINGLE_SECTION_CUE.search(line)
+                               or re.search(r"\b(?:numerical|numeric|integer)\b", line, re.I)
+                               for _, _, line in pending):
+                            confirmed.extend(pending)
+                        pending = []
+                        continue
+                    text, box = item
+                    text = text.strip()
+                    if (not text or PREFIXED_QUESTION.match(text) or NUMBERED_QUESTION.match(text)
+                            or OPTION_AT_START.match(text)):
+                        continue
+                    if SECTION_BOUNDARY_HEADING.fullmatch(text):
+                        pending.append((page_index, fitz.Rect(box), text))
+                    elif pending and len(text) <= 240 and SECTION_SCOPE.search(text):
+                        pending.append((page_index, fitz.Rect(box), text))
+        return confirmed
+
+    def _separate_section_lines(self, question, texts):
+        """Remove exact confirmed lines, retaining the full source rectangles."""
+        changed = False
+        for index, segment in enumerate(question.segments):
+            for page_index, box, line in self._section_lines:
+                center = (box.tl + box.br) / 2
+                if page_index != segment.page_index or not segment.rect.contains(center):
+                    continue
+                # Match the entire text line, not a substring in a statement or
+                # option. If text reconstruction changed it, keep it unchanged.
+                line_pattern = r"^[ \t]*" + r"[ \t]+".join(map(re.escape, line.split())) + r"[ \t]*(?:\r?\n|$)"
+                texts[index], count = re.subn(line_pattern, "", texts[index], count=1, flags=re.IGNORECASE | re.MULTILINE)
+                changed |= bool(count)
+        if changed:
+            question.issues.append("A following section heading or instruction was separated from this question's text; check the original boundaries.")
+        return texts
 
     def extract(self):
         anchors = self._anchors()
         if not anchors:
             return None
+        # A cover page's numbered instructions can win the margin grouping and
+        # hide the paper's own first questions; re-check both sides.
+        anchors = self._recover_numbered_questions(self._prefer_question_margin(anchors))
+        anchors.sort(key=self._anchor_order)
+        self._selected_anchors = anchors
+        if self.parallel_pages:
+            self.log("Parallel numbered columns detected: one text layer was used and the other "
+                     "is preserved as source images when boundaries are reliable. Review both languages and the question count.")
         by_page = {}
         for anchor in anchors:
             by_page.setdefault(anchor.page_index, []).append(anchor)
+        section_types = self._section_types_by_anchor(by_page)
+        self._section_lines = self._section_lines_before_anchor(by_page)
+        modes = {self._columns_on(index) for index in range(len(self.doc))}
+        description = ({1: "single column", 2: "two columns", 3: "three columns"}.get(next(iter(modes)))
+                       if len(modes) == 1 else "mixed page columns")
         self.log(
-            f"{'OCR-assisted' if self.ocr_pages else 'Digital'} layout detected: {'two columns' if self.two_columns else 'single column'}; "
+            f"{'OCR-assisted' if self.ocr_pages else 'Digital'} layout detected: {description}; "
             "matching question labels and figures by their position."
         )
+        if self.section_breaks:
+            pages = ", ".join(str(index + 1) for index in sorted(self.section_breaks))
+            self.log("Section and column reading order was inferred on page(s) " + pages +
+                     "; review the original question and choice boundaries.")
+            unlabelled = [str(index + 1) for index, breaks in sorted(self.section_breaks.items())
+                          if any(item.inferred for item in breaks)]
+            if unlabelled:
+                self.log("Warning: An unlabelled column break was inferred from a source gap on page(s) " +
+                         ", ".join(unlabelled) + "; check for missing continuations or graphics.")
         questions = []
         current = None
         for page_index, page in enumerate(self.doc):
             page_anchors = by_page.get(page_index, [])
-            top, bottom = self._content_bounds(page_index, page_anchors)
             # Ignore back covers after a finished question.  A continuation
             # page without anchors is retained if the preceding item is still
             # incomplete (or has not yet been parsed).
             if not page_anchors and current:
                 so_far = "\n".join(seg.text for seg in current.segments)
                 if len(parse_options(so_far)[1]) >= 4:
+                    # It could be a cover/answer key, or a late illustration
+                    # belonging to the previous item. Never attach it by guess,
+                    # but do not silently imply that nothing was missed.
+                    if ((self.lines[page_index] or self.images[page_index] or self._content_drawings(page_index))
+                            and not self._page_is_noncontent(page_index)):
+                        message = (f"Unnumbered page {page_index + 1} was not assigned after this apparently complete question; "
+                                   "check it for a continuation, figure or separate material.")
+                        current.issues.append(message)
+                        self.log("Warning: " + message)
                     continue
-            for column in range(2 if self.two_columns else 1):
-                x0 = page.rect.width * column / 2 if self.two_columns else 0
-                x1 = page.rect.width * (column + 1) / 2 if self.two_columns else page.rect.width
+            previous_band = None
+            for band, column, region, heading in self._reading_regions(page_index, page_anchors):
+                if previous_band is not None and band != previous_band:
+                    # An inferred band is not a continuation of the final
+                    # question in the previous band. Do not attach its heading,
+                    # introductory whitespace or instructions to that question.
+                    if current:
+                        current.issues.append("A section boundary was inferred after this question; check that its content is complete.")
+                    current = None
+                previous_band = band
                 column_anchors = sorted(
-                    (a for a in page_anchors if x0 <= a.rect.x0 < x1), key=lambda a: a.rect.y0
+                    (a for a in page_anchors if region.x0 <= a.rect.x0 < region.x1
+                     and region.y0 <= a.rect.y0 < region.y1), key=lambda a: a.rect.y0
                 )
-                start = top
+                start = region.y0
                 for anchor in column_anchors:
-                    cut = max(top, min(bottom, anchor.rect.y0 - 5))
+                    cut = max(region.y0, min(region.y1, anchor.rect.y0 - 5))
                     if current and cut > start:
-                        current.segments.append(self._segment(page_index, fitz.Rect(x0, start, x1, cut)))
+                        # A thin band in the page's header/footer zone cannot hold
+                        # the rest of the question; it is the running head.
+                        piece = fitz.Rect(region.x0, start, region.x1, cut)
+                        if not (current.segments and
+                                (self._is_header_band(page_index, start, cut)
+                                 or not self._continues_question(current, page_index, piece))):
+                            current.segments.append(self._segment(page_index, piece))
                     current = LayoutQuestion(anchor.number, page_index + 1, anchor.label)
+                    section_type = section_types.get(id(anchor))
+                    current.multiple_correct_section = section_type == "multiple"
+                    current.numerical_section = section_type == "numerical"
+                    current.single_correct_section = section_type == "single"
                     if anchor.inferred:
                         current.issues.append("Question numbering was inferred from nearby labels; verify the source and choices.")
+                    if page_index in self.section_breaks:
+                        current.issues.append("Section and column order was inferred from the source; verify this question and its choices.")
                     questions.append(current)
                     start = cut
-                if current and bottom > start and (page_anchors or current.segments):
-                    current.segments.append(self._segment(page_index, fitz.Rect(x0, start, x1, bottom)))
+                if current and region.y1 > start and (page_anchors or current.segments):
+                    tail = fitz.Rect(region.x0, start, region.x1, region.y1)
+                    tail.y1 = self._content_end_in_region(page_index, tail)
+                    # A band thinner than a printed line cannot hold the rest of
+                    # the question; it is the next page's header or a rule.
+                    if tail.y1 > tail.y0 and not (
+                            current.segments and
+                            (self._is_header_band(page_index, tail.y0, tail.y1)
+                             or not self._continues_question(current, page_index, tail))):
+                        current.segments.append(self._segment(page_index, tail))
 
+        possible_multi = False
+        essay_instructions = self._explicit_essay_instructions()
+        if essay_instructions:
+            self.log("Warning: The paper specifies essay and short-note answers. Single-choice CBT grading does not support these questions.")
         for question in questions:
             self._finalize(question)
+            source_text = " ".join(segment.text for segment in question.segments)
+            essay_parts = (len(question.options) < 3 or
+                           (re.search(r"\bmarks\s*[:.]\s*\d+", source_text, re.I) and
+                            re.search(r"^\s*OR\s*$", source_text, re.I | re.M)))
+            if essay_instructions and essay_parts:
+                # Subparts (a)/(b) and OR alternatives are not MCQ answers.
+                # Preserve the source text as-is, remove the misleading parsed
+                # options, and leave any option-assigned figures unassigned.
+                label = re.compile(r"(?<!\w)" + re.escape(question.label.strip()) + r"(?!\d)")
+                question.text = _compact(label.sub("", source_text, count=1))
+                question.options = []
+                question.tables = []
+                for figure in question.extra_figures:
+                    if figure.get("option_key"):
+                        figure["option_key"] = None
+                question.issues.insert(0, "Printed essay/short-note questions cannot be graded as single-choice answers; review or exclude this item.")
+            # A section instruction found before this anchor is a safety cue,
+            # not an answer key. Later/unknown sections end the earlier cue.
+            # A phrase in one question can also be a section instruction whose
+            # heading was lost. Continue to warn, but don't force later types
+            # without explicit evidence that it applies to the whole section.
+            if question.single_correct_section or question.numerical_section:
+                possible_multi = False
+            multi = MULTIPLE_CORRECT.search(question.text)
+            single = SINGLE_CORRECT.search(question.text)
+            if single and (not multi or single.start() > multi.start()):
+                possible_multi = False
+            elif multi:
+                possible_multi = True
+            if question.multiple_correct_section:
+                question.issues.append("Printed section instructions may allow multiple correct choices. Confirm the type, key and marking rules against the original.")
+            elif question.numerical_section:
+                question.issues.append("Printed section instructions indicate numerical answers. Confirm the type, key and marking rules against the original.")
+            elif possible_multi:
+                question.issues.append("Earlier instructions may allow multiple correct choices. Check whether they apply here and confirm the type and marking rules.")
+            if len(question.options) < 2:
+                question.issues.append("A complete supported answer-choice list was not found; image-only, numerical or incomplete questions need manual review.")
+            elif len(question.options) < 5:
+                expected = {option["key"] for option in question.options}
+                possible = {_normalize_option(_option_raw(match))
+                            for option in question.options for match in OPTION_MARKER.finditer(option.get("text", ""))}
+                if any(key not in expected and key > max(expected) for key in possible):
+                    question.issues.append("Additional option labels may be embedded in an extracted choice; verify the choice boundaries.")
+        declared = self._declared_question_counts()
+        if getattr(self, "ignored_question_labels", False) and not (
+                len(declared) == 1 and next(iter(declared)) == len(questions)):
+            self.log("Warning: Some isolated Q labels were treated as references rather than "
+                     "questions; review the question count and the original paper.")
+        if len(declared) == 1:
+            expected = next(iter(declared))
+            if expected != len(questions):
+                self.log(f"Warning: The paper states {expected} questions, but {len(questions)} were detected. "
+                         "Check for missing or duplicated items; do not assume the printed total is correct.")
+        elif len(declared) > 1:
+            self.log("Warning: Conflicting paper-wide question totals were found; verify the question count manually.")
+        if questions and questions[0].number > 1:
+            self.log(f"Warning: The first detected question is {questions[0].number}; "
+                     "earlier questions may be missing or intentionally omitted.")
         counts = Counter(question.number for question in questions)
         duplicates = sorted(number for number, count in counts.items() if count > 1)
         if duplicates:
@@ -843,6 +2172,14 @@ class DigitalQuestionLayout:
         if gaps:
             jumps = ", ".join(f"{start} to {end}" for start, end in gaps[:10])
             self.log(f"Warning: Question numbers jump from {jumps}. Check for missing questions or intentional gaps.")
+        backwards = [(previous, current) for previous, current in zip(questions, questions[1:])
+                     if current.number < previous.number]
+        if backwards:
+            jumps = ", ".join(f"{previous.number} to {current.number}" for previous, current in backwards[:10])
+            self.log(f"Warning: Question numbers move backwards from {jumps}. This can be a section reset or an uncertain reading order; check the original pages.")
+            for previous, current in backwards:
+                for question in (previous, current):
+                    question.issues.append("Numbering moves backwards here; verify the section and source-crop order.")
         return questions
 
     def _structured_table_text(self, question, texts):
@@ -863,6 +2200,9 @@ class DigitalQuestionLayout:
         previous_options = question.options
         question.options = preliminary
         markers = self._option_label_boxes(question, joined, offset)
+        aligned = self._aligned_line_choices(question, joined, offset)
+        if aligned and sum(map(len, markers.values())) == len(preliminary):
+            markers = aligned[3]
         question.options = previous_options
         output = []
         last_table_segment = None
@@ -874,7 +2214,7 @@ class DigitalQuestionLayout:
                     # A raster scan has no usable vector rulings for this
                     # detector; OCR text alone cannot establish a cell grid.
                     self._tables_by_page[segment.page_index] = (
-                        [] if segment.page_index in self.ocr_pages else self._ruled_tables(segment.page_index)
+                        [] if segment.page_index in self.ocr_pages else (self._ruled_tables(segment.page_index) if hasattr(self, '_ruled_tables') else _find_geometric_tables(page).tables[:100])
                     )
                 except Exception:
                     self._tables_by_page[segment.page_index] = []
@@ -897,7 +2237,7 @@ class DigitalQuestionLayout:
                         clip.y1 = clip.y0  # Unknown answer boundary: do not guess.
                 if clip.height >= 25 and clip.width >= 35:
                     try:
-                        text_tables = page.find_tables(clip=clip, strategy="text").tables[:20]
+                        text_tables = _capture_geometric_tables(page, limit=20, clip=clip, strategy="text")
                         tables.extend((table, True) for table in text_tables)
                     except Exception:
                         self.log(f"Warning: Page {segment.page_index + 1}: borderless table detection failed; review the source.")
@@ -935,10 +2275,13 @@ class DigitalQuestionLayout:
                     except Exception:
                         continue
                 if not has_reference:
-                    # An unreferenced grid needs stronger evidence than a
-                    # one-row header or a few incidental intersecting rules.
-                    values = [cell["text"].strip() for row in data["rows"] for cell in row]
-                    if table.row_count < 2 or sum(bool(value) for value in values) < 4:
+                    # A labelled diagram can resemble a grid: for example two
+                    # connected bars between end boxes. Require two genuinely
+                    # populated rows, not just row-spanning end labels plus one
+                    # row of component names, when no table is referenced.
+                    dense_rows = sum(sum(bool(cell["text"].strip()) and cell["rowspan"] == 1
+                                         for cell in row) >= 2 for row in data["rows"])
+                    if table.row_count < 2 or dense_rows < 2:
                         continue
                 if first_option_segment is not None:
                     if index > first_option_segment:
@@ -995,6 +2338,10 @@ class DigitalQuestionLayout:
                 if box.y0 < cursor:
                     continue
                 before = fitz.Rect(segment.rect.x0, cursor, segment.rect.x1, box.y0)
+                if before.height > 0:
+                    # The table box can start inside the line above; a raw clip
+                    # would carry that line's subscript into this question.
+                    before = self._text_rect(segment.page_index, before)
                 pre = repair_simple_superscripts(page, before, page.get_text("text", clip=before, sort=True)) if before.height > 0 else ""
                 # Label was already removed from texts; remove it again from slices.
                 pre = re.sub(r"(?<!\w)" + re.escape(question.label.strip()) + r"(?!\d)", "", pre, count=1)
@@ -1022,10 +2369,13 @@ class DigitalQuestionLayout:
                 else:
                     question.tables.append(data)
                     fragments.append(f"\n[[table:{len(question.tables)}]]\n")
+                question.table_regions.append((segment.page_index, fitz.Rect(box), fitz.Rect(segment.rect)))
                 cursor = box.y1
                 last_table_segment = index
                 last_table_geometry = (box.width, boundary)
             after = fitz.Rect(segment.rect.x0, cursor, segment.rect.x1, segment.rect.y1)
+            if after.height > 0:
+                after = self._text_rect(segment.page_index, after)
             post = repair_simple_superscripts(page, after, page.get_text("text", clip=after, sort=True)) if after.height > 0 else ""
             fragments.append(post)
             if post.strip():
@@ -1034,10 +2384,11 @@ class DigitalQuestionLayout:
         return output
 
     def _vector_candidates(self, page_index):
-        """Return substantial local line-art clusters, excluding ruled tables.
+        """Return substantial local line-art clusters as review candidates.
 
-        These are candidates, not a visual understanding model. The caller
-        either flags a source-backed crop or leaves it in the review pool.
+        Table detection can mistake graphs for tables, so accepted table
+        regions are excluded later per question rather than discarding every
+        candidate that overlaps an unverified page-level table guess.
         """
         if page_index in self._vectors_by_page:
             return self._vectors_by_page[page_index]
@@ -1050,20 +2401,18 @@ class DigitalQuestionLayout:
             # figures into one page-sized cluster that is then discarded. Short
             # strokes stay: axes, arrows and boxes are what diagrams are made of.
             shaped = [drawing for drawing in self._content_drawings(page_index)
-                      if not _is_long_rule(drawing, page.rect)]
+                      if not _is_long_rule(drawing, page.rect)
+                      and not _is_large_thin_outline(drawing, page.rect)]
             clusters = page.cluster_drawings(drawings=shaped, x_tolerance=5, y_tolerance=5)
         except Exception:
             self._vectors_by_page[page_index] = []
             self.log(f"Warning: Page {page_index + 1}: vector diagram detection failed; review the original page.")
             return []
-        table_boxes = [fitz.Rect(table.bbox) for table in self._tables_by_page.get(page_index, [])]
         result = []
         for box in clusters:
             box = fitz.Rect(box) & page.rect
             if (box.width < 25 or box.height < 25
                     or box.get_area() > page.rect.get_area() * .30):
-                continue
-            if any((box & table).get_area() >= box.get_area() * .60 for table in table_boxes):
                 continue
             expanded = box + (-1, -1, 1, 1)
             unit = self._text_unit(page_index)
@@ -1091,6 +2440,87 @@ class DigitalQuestionLayout:
             if vicinity.contains(center) and segment.rect.contains(line):
                 box |= line + (-2, -2, 2, 2)
         return box & segment.rect & page.rect
+
+    def _aligned_line_choices(self, question, text, first_offset):
+        """Recover a unique vertical choice run without consuming nested steps.
+
+        The flat parser can mistake numbered steps inside a choice for the next
+        option. Only override it when both the original digital page geometry
+        and the text have exactly one A-D run at aligned line starts, beginning
+        at the same first option. Every other token remains in its original text
+        slice. Ambiguous, scanned, multi-segment and multi-column runs keep the
+        previous result and require review instead.
+        """
+        if (len(question.segments) != 1 or first_offset is None
+                or [option["key"] for option in question.options] != list("ABCD")):
+            return None
+        segment = question.segments[0]
+        if segment.page_index in self.ocr_pages or segment.page_index in self.raster_pages:
+            return None
+        initial = OPTION_MARKER.match(text[first_offset:])
+        if not initial:
+            return None
+        signature = (_option_style(_option_raw(initial)),
+                     next(name for name, value in initial.groupdict().items() if value))
+
+        def label(match):
+            if not match:
+                return None
+            raw = _option_raw(match)
+            kind = next(name for name, value in match.groupdict().items() if value)
+            return _normalize_option(raw) if (_option_style(raw), kind) == signature else None
+
+        # Text offsets come from the same processed text that parse_options saw,
+        # so even repaired table placeholders and whitespace remain intact.
+        text_labels, cursor = [], 0
+        for line in text.splitlines(keepends=True):
+            start = len(line) - len(line.lstrip(" \t"))
+            match = OPTION_MARKER.match(line, start)
+            key = label(match)
+            if key:
+                text_labels.append((key, cursor + match.start(), cursor + match.end()))
+            cursor += len(line)
+        if ([key for key, _, _ in text_labels] != list("ABCD")
+                or text_labels[0][1] != first_offset):
+            return None
+
+        # Independently confirm that each line-start label is at the same
+        # source margin, not a numbered clause elsewhere on a shared line.
+        page = self.doc[segment.page_index]
+        source_labels = []
+        for block in page.get_text("rawdict", clip=segment.rect).get("blocks", []):
+            for line in block.get("lines", []):
+                chars = [char for span in line.get("spans", []) for char in span.get("chars", [])]
+                value = "".join(char.get("c", "") for char in chars)
+                start = len(value) - len(value.lstrip(" \t"))
+                match = OPTION_MARKER.match(value, start)
+                key = label(match)
+                if not key:
+                    continue
+                line_box = fitz.Rect(line["bbox"])
+                if (match.group(0).strip() == question.label.strip()
+                        and line_box.y0 <= segment.rect.y0 + 16):
+                    continue  # question number, not its first answer
+                selected = chars[match.start():match.end()]
+                if not selected:
+                    continue
+                box = fitz.Rect(selected[0]["bbox"])
+                for char in selected[1:]:
+                    box |= fitz.Rect(char["bbox"])
+                if segment.rect.contains((box.tl + box.br) / 2):
+                    source_labels.append((key, box))
+        source_labels.sort(key=lambda item: (item[1].y0, item[1].x0))
+        if ([key for key, _ in source_labels] != list("ABCD")
+                or max(box.x0 for _, box in source_labels) - min(box.x0 for _, box in source_labels) > 4
+                or any(right.y0 - left.y0 < 4 for (_, left), (_, right) in zip(source_labels, source_labels[1:]))):
+            return None
+
+        stem = _compact(text[:text_labels[0][1]])
+        options = []
+        for index, (key, _, end) in enumerate(text_labels):
+            stop = text_labels[index + 1][1] if index + 1 < len(text_labels) else len(text)
+            options.append({"key": key, "text": _compact(text[end:stop])})
+        return stem, options, text_labels[0][1], {0: source_labels}
 
     def _option_label_boxes(self, question, text, first_offset):
         """Locate the chosen option run, including several labels on one line.
@@ -1185,6 +2615,242 @@ class DigitalQuestionLayout:
             result[index].append((key, box))
         return result
 
+    def _parallel_source_regions(self, question):
+        regions = []
+        for segment in question.segments:
+            index = segment.page_index
+            if index not in self.parallel_pages:
+                continue
+            primary = sorted((a for a in self._selected_anchors if a.page_index == index),
+                             key=lambda a: a.rect.y0)
+            alternate = [a for a in self.prefixed + self.numbered
+                         if a.page_index == index and not self._is_primary_anchor(a)]
+            top, bottom = self._content_bounds(index, primary)
+            own = next((a for a in primary if a.number == question.number
+                        and segment.rect.y0 <= a.rect.y0 < segment.rect.y1), None)
+            following = next((a for a in primary if a.rect.y0 >= segment.rect.y1 - 1), None)
+            def counterpart(anchor):
+                if not anchor:
+                    return None
+                options = [a for a in alternate if a.number == anchor.number]
+                if not options:
+                    return None
+                result = min(options, key=lambda a: abs(a.rect.y0 - anchor.rect.y0))
+                limit = max(50, self.doc[index].rect.height * .08)
+                return result if abs(result.rect.y0 - anchor.rect.y0) <= limit else None
+            other = counterpart(own)
+            next_other = counterpart(following)
+            if (not own and not following) or (own and not other) or (following and not next_other):
+                question.issues.append("The parallel-language boundary could not be matched; inspect the original page.")
+                continue
+            y0 = max(top, other.rect.y0 - 5) if other else top
+            y1 = min(bottom, next_other.rect.y0 - 5) if next_other else bottom
+            if y1 <= y0 or (not own and segment.rect.y0 > top + 2):
+                question.issues.append("The parallel-language boundary could not be matched; inspect the original page.")
+                continue
+            x0, x1 = self._column_bounds(index, 1 - self.parallel_primary)
+            region = fitz.Rect(x0, y0, x1, y1)
+            if region.height < 22 and not self._text_in_rect(index, region).strip():
+                continue
+            regions.append((index, region))
+        return regions
+
+    def _save_source_snapshot(self, question, page_index, rect, source):
+        """Keep a bounded, original-PDF crop; never draw or infer content."""
+        page = self.doc[page_index]
+        rect = fitz.Rect(rect) & page.rect
+        if rect.is_empty or rect.width < 10 or rect.height < 8:
+            return False
+        if any(rect.intersects(line) and ANSWER_OR_SOLUTION.search(value)
+               for value, line, _ in self.lines[page_index]):
+            message = "A source image was omitted because a printed answer or solution may be visible; review the original."
+            if message not in question.issues:
+                question.issues.append(message)
+            return False
+        try:
+            # The limit applies to the rendered side, including on unusually
+            # large physical pages. Original coordinates remain available.
+            factor = min(2.0, 2200 / max(rect.width, rect.height))
+            pix = page.get_pixmap(matrix=fitz.Matrix(factor, factor), clip=rect, alpha=False)
+            question.extra_figures.append({
+                "page": page_index + 1, "box": source_box(page, rect),
+                "data": pix.tobytes("png"), "option_key": "", "source": source,
+            })
+            return True
+        except Exception:
+            question.issues.append("Could not save an original source image; compare the question with its PDF page.")
+            return False
+
+    def _has_positioned_fraction(self, segment, markers):
+        """Recognize source geometry of a short bar with glyphs above/below.
+
+        This is only a reason to preserve an image, never a transcription or an
+        answer. It also catches fractions whose glyph sizes are identical to
+        body text and would therefore evade the font-size heuristic.
+        """
+        if not markers or segment.page_index in self.ocr_pages:
+            return False
+        drawings = self._drawings_by_page.get(segment.page_index, [])
+        low = min(box.y0 for _, box in markers) - 15
+        high = max(box.y1 for _, box in markers) + 35
+        spans = [span for _, line, parts in self.lines[segment.page_index]
+                 if segment.rect.intersects(line) and low - 15 <= line.y0 <= high + 15
+                 for span in parts if span.get("text", "").strip()]
+        for drawing in drawings:
+            bar = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+            if not (4 <= bar.width <= 80 and bar.height <= 1.5 and low <= bar.y0 <= high
+                    and segment.rect.x0 <= bar.x0 < bar.x1 <= segment.rect.x1):
+                continue
+            above, below = False, False
+            for span in spans:
+                text = span.get("text", "").strip()
+                if len(text) > 8 or not re.search(r"\w", text):
+                    continue
+                box = fitz.Rect(span["bbox"])
+                center = (box.tl + box.br) / 2
+                if not bar.x0 - 3 <= center.x <= bar.x1 + 3:
+                    continue
+                above = above or -16 <= center.y - bar.y0 < -0.5
+                below = below or 0.5 < center.y - bar.y0 <= 16
+            if above and below:
+                return True
+        return False
+
+    def _bounded_incomplete_regions(self, question):
+        """Yield conservative source regions when no choice list was recovered.
+
+        A next question in the same column provides an end boundary. At a
+        page break, require a nearby sequential anchor at the start of the next
+        page and a short final region. Never infer options from these images.
+        """
+        for segment in question.segments:
+            index, box = segment.page_index, segment.rect
+            page = self.doc[index]
+            same_column = [a for a in self._selected_anchors if a.page_index == index
+                           and box.x0 <= a.rect.x0 < box.x1]
+            starts_here = any(a.number == question.number and abs(a.rect.y0 - box.y0 - 5) <= 1.5
+                              for a in same_column)
+            if not starts_here:
+                continue  # Do not save an unbounded continuation or a cover.
+            if any(abs(a.rect.y0 - box.y1 - 5) <= 1.5 for a in same_column):
+                yield index, box
+                continue
+            if index + 1 >= len(self.doc) or box.height > page.rect.height * .65:
+                continue
+            _, bottom = self._content_bounds(index, [a for a in self._selected_anchors if a.page_index == index])
+            if abs(box.y1 - bottom) > 1.5:
+                continue
+            next_page = [a for a in self._selected_anchors if a.page_index == index + 1]
+            if not next_page:
+                continue
+            next_width = self.doc[index + 1].rect.width
+            first = min(next_page, key=lambda a: (int(a.rect.x0 / next_width * self._columns_on(index + 1)), a.rect.y0))
+            if first.number == question.number + 1 and first.rect.y0 <= self.doc[index + 1].rect.height * .25:
+                yield index, box
+
+    def _preserve_source_snapshots(self, question, markers, first_option_segment):
+        """Supplement uncertain maths/scans and tables with source pixels.
+
+        These group images are not assigned to individual choices and do not
+        replace any parsed text. The display explains that source labels are in
+        their original order; users must review both crop and transcription.
+        """
+        all_markers = [(key, box) for index in range(len(question.segments))
+                       for key, box in markers.get(index, [])]
+        complete = (len(question.options) >= 2 and len(all_markers) == len(question.options)
+                    and [key for key, _ in all_markers] == [o["key"] for o in question.options])
+        fraction_segments = {index for index, segment in enumerate(question.segments)
+                             if self._has_positioned_fraction(segment, markers.get(index, []))}
+        if fraction_segments and not any("Mathematical formatting" in issue for issue in question.issues):
+            question.issues.append("Positioned fraction-like content may be inaccurate; compare with the source.")
+        saved_options = False
+        if complete and first_option_segment is not None:
+            for index in range(first_option_segment, len(question.segments)):
+                segment = question.segments[index]
+                choice_markers = markers.get(index, [])
+                # OCR and scan text can be wrong even when font metrics look
+                # ordinary; digital pages need a clear complex-math signal.
+                if not choice_markers or not (segment.has_complex_math or segment.has_positioned_scripts
+                                              or index in fraction_segments or segment.page_index in self.ocr_pages
+                                              or segment.page_index in self.raster_pages):
+                    continue
+                box = fitz.Rect(segment.rect)
+                box.y0 = max(box.y0, min(marker.y0 for _, marker in choice_markers) - 12)
+                # Do not capture the rest of a page: it may contain unseen
+                # questions or an answer key if segmentation failed. This is a
+                # supplemental view, not a promise to include a tall diagram.
+                box.y1 = min(box.y1, max(marker.y1 for _, marker in choice_markers) + 35)
+                if self._save_source_snapshot(question, segment.page_index, box, "option-source"):
+                    saved_options = True
+        if saved_options:
+            question.issues.append("Original answer choices saved as a source image; check its boundaries, order and extracted text.")
+
+        saved_stem = False
+        # A referenced but unstructured table is already preserved as a
+        # statement-region table snapshot below; avoid saving identical crops.
+        needs_table_fallback = not question.table_regions and TABLE_REFERENCE.search(question.text)
+        if complete and first_option_segment is not None and not needs_table_fallback:
+            for index, segment in enumerate(question.segments):
+                if index > first_option_segment:
+                    break
+                if not (segment.has_complex_math or segment.has_positioned_scripts or index in fraction_segments
+                        or segment.page_index in self.ocr_pages or segment.page_index in self.raster_pages):
+                    continue
+                box = fitz.Rect(segment.rect)
+                if index == first_option_segment:
+                    option_boxes = [marker for _, marker in markers.get(index, [])]
+                    if not option_boxes:
+                        continue
+                    box.y1 = min(box.y1, min(marker.y0 for marker in option_boxes) - 3)
+                if box.height >= 20 and self._save_source_snapshot(question, segment.page_index, box, "stem-source"):
+                    saved_stem = True
+        if saved_stem:
+            question.issues.append("Original question region saved as a source image; check formulas and extracted text.")
+
+        if len(question.options) < 2:
+            # A diagram-only or otherwise incomplete choice list cannot be
+            # made gradable safely. Preserve the bounded original pixels to
+            # help the reviewer reconstruct it, without inventing any labels.
+            saved_incomplete = False
+            for page_index, box in self._bounded_incomplete_regions(question):
+                saved_incomplete |= self._save_source_snapshot(question, page_index, box, "stem-source")
+            if saved_incomplete:
+                question.issues.append("Original question and possible choices saved as a source image; manually repair and verify this incomplete item.")
+
+        saved_table = False
+        for page_index, box, segment_box in question.table_regions:
+            crop = (box + (-3, -3, 3, 3)) & segment_box
+            if self._save_source_snapshot(question, page_index, crop, "table-source"):
+                saved_table = True
+        if needs_table_fallback and complete and first_option_segment is not None:
+            # For OCR, a damaged grid, or a rejected table structure, preserve
+            # the statement region above the confirmed first option. No cells
+            # or table semantics are invented from this screenshot.
+            for index, segment in enumerate(question.segments):
+                if first_option_segment is not None and index > first_option_segment:
+                    break
+                crop = fitz.Rect(segment.rect)
+                if index == first_option_segment:
+                    option_boxes = [box for _, box in markers.get(index, [])]
+                    if not option_boxes:
+                        continue
+                    crop.y1 = min(crop.y1, min(box.y0 for box in option_boxes) - 3)
+                if crop.height >= 30 and self._save_source_snapshot(question, segment.page_index, crop, "table-source"):
+                    saved_table = True
+        if saved_table:
+            question.issues.append("Original table or statement region saved as a source image; verify it and all extracted cells.")
+        parallel_regions = self._parallel_source_regions(question)
+        if parallel_regions:
+            question.issues.append("Parallel-language columns were separated; check the other original region and choice order before use.")
+            for page_index, box in parallel_regions:
+                question.source_regions.append({"page": page_index + 1, "box": source_box(self.doc[page_index], box)})
+                self._save_source_snapshot(question, page_index, box, "parallel-source")
+        ranks = {"stem-source": 0, "table-source": 1, "parallel-source": 2, "option-source": 3}
+        regular = [figure for figure in question.extra_figures if figure["source"] not in ranks]
+        snapshots = [figure for figure in question.extra_figures if figure["source"] in ranks]
+        snapshots.sort(key=lambda figure: (ranks[figure["source"]], figure["page"]))
+        question.extra_figures = regular + snapshots
+
     def _finalize(self, question):
         texts = [segment.text for segment in question.segments]
         # The source can place a mathematical accent before Q9 on the same
@@ -1214,13 +2880,42 @@ class DigitalQuestionLayout:
                 texts[index] = updated
                 break
         texts = self._structured_table_text(question, texts)
+        texts = self._separate_section_lines(question, texts)
         text = "\n".join(texts)
         question.text, question.options, first_option_offset, ambiguous = parse_options(text)
+        aligned_markers = None
+        aligned = self._aligned_line_choices(question, text, first_option_offset)
+        if aligned:
+            stem, options, first_option_offset, aligned_markers = aligned
+            if stem != question.text or options != question.options:
+                question.text, question.options = stem, options
+                question.issues.append("Option boundaries were recovered from aligned source labels; verify every choice.")
+        grid_markers = None
+        if first_option_offset is not None and [o["key"] for o in question.options] == ["A", "B"]:
+            offset = 0
+            first_index = None
+            for index, segment_text in enumerate(texts):
+                if first_option_offset < offset + len(segment_text) + 1:
+                    first_index = index
+                    break
+                offset += len(segment_text) + 1
+            if first_index is not None:
+                segment = question.segments[first_index]
+                initial = self._option_label_boxes(question, text, first_option_offset)
+                ocr = self.ocr_pages.get(segment.page_index)
+                page, textpage = ocr if ocr else (self.doc[segment.page_index], None)
+                recovered = recover_column_major_grid(page, segment, initial[first_index], question.options,
+                                                       OPTION_MARKER, _normalize_option, _option_style, textpage)
+                if recovered:
+                    question.options, grid = recovered
+                    grid_markers = {index: [] for index in range(len(question.segments))}
+                    grid_markers[first_index] = grid
+                    question.issues.append("Column-major option layout was reordered from source geometry; verify every choice.")
         # Only geometrically unambiguous ruled fractions are converted to
         # LaTeX. A human still needs to verify every complex-math question.
         reconstructed_by_segment = {}
         for segment_index, segment in enumerate(question.segments):
-            if segment.page_index in self.ocr_pages or not segment.has_complex_math or not question.options:
+            if grid_markers or segment.page_index in self.ocr_pages or not segment.has_complex_math or not question.options:
                 continue
             try:
                 reconstructed = reconstruct_option_fractions(
@@ -1233,10 +2928,6 @@ class DigitalQuestionLayout:
             for option in question.options:
                 if option["key"] in reconstructed:
                     option["text"] = reconstructed[option["key"]]
-        question.source_regions = [
-            {"page": segment.page_index + 1, "box": source_box(self.doc[segment.page_index], segment.rect)}
-            for segment in question.segments if segment.text.strip() or segment.images
-        ]
         # Glyphs with no usable Unicode mapping (unassigned or private-use code
         # points, replacement characters) render as empty boxes. Omit them and
         # say so, rather than showing boxes or pretending the text is complete.
@@ -1255,9 +2946,13 @@ class DigitalQuestionLayout:
             question.issues.append("Full-page raster with text layer detected; verify its text, formulas and diagrams against the original.")
         if any(segment.page_index in self.unreadable_pages for segment in question.segments):
             question.issues.append("A scanned page could not be read; the question may be incomplete.")
+        if any(ANSWER_OR_SOLUTION.search(segment.text) for segment in question.segments):
+            question.issues.append("A printed answer or solution may be included in this question; review before using it in a test.")
+        if any(segment.page_index in self.mixed_column_pages for segment in question.segments):
+            question.issues.append("Text spans a detected column boundary; this page may contain a mixed layout and needs source review.")
         if ambiguous:
             question.issues.append("Option boundaries may be ambiguous; compare with the source.")
-        if any(segment.has_complex_math for segment in question.segments):
+        if any(segment.has_complex_math or segment.has_positioned_scripts for segment in question.segments):
             question.issues.append("Mathematical formatting may be inaccurate; compare with the source.")
         # Two-dimensional maths (nested fractions, limits, multi-row brackets) or a
         # table the text could not linearise mean the written question cannot be
@@ -1283,17 +2978,24 @@ class DigitalQuestionLayout:
                     first_option_segment = index
                     break
                 offset += len(seg_text) + 1
-        markers = self._option_label_boxes(question, text, first_option_offset)
+        markers = grid_markers or self._option_label_boxes(question, text, first_option_offset)
+        if (not grid_markers and aligned_markers
+                and sum(map(len, markers.values())) == len(question.options)):
+            markers = aligned_markers
         # Flat reading order can interleave wrapped answers printed side by
-        # side. Repair only complete, non-mathematical runs contained in one
-        # segment, and only when every source token remains accounted for.
-        if first_option_segment is not None and question.options:
+        # side. Even a simple subscript in the stem marks the whole segment as
+        # complex maths. Permit source-token-conserving spatial repair in that
+        # case, but never overwrite reconstructed or positioned fractions.
+        if first_option_segment is not None and question.options and not grid_markers:
             segment = question.segments[first_option_segment]
-            if not segment.has_complex_math and len(markers[first_option_segment]) == len(question.options):
+            option_markers = markers[first_option_segment]
+            safe_math = (not reconstructed_by_segment.get(first_option_segment)
+                         and not self._has_positioned_fraction(segment, option_markers))
+            if safe_math and len(option_markers) == len(question.options):
                 ocr = self.ocr_pages.get(segment.page_index)
                 page, textpage = ocr if ocr else (self.doc[segment.page_index], None)
                 repaired = reorder_wrapped_options(
-                    page, segment, markers[first_option_segment], question.options, textpage,
+                    page, segment, option_markers, question.options, textpage,
                     normalize=lambda value: self._normalize_symbols(segment.page_index, value))
                 if repaired and any(option["text"] != repaired[option["key"]] for option in question.options):
                     for option in question.options:
@@ -1378,6 +3080,10 @@ class DigitalQuestionLayout:
             for rect in self._vector_candidates(segment.page_index):
                 if not segment.rect.contains(rect):
                     continue
+                if any(page_index == segment.page_index and
+                       (rect & box).get_area() >= rect.get_area() * .60
+                       for page_index, box, _ in question.table_regions):
+                    continue  # a table actually accepted for this question
                 # Do not duplicate a vector overlay already inside an embedded
                 # raster illustration.
                 if any((rect & image).get_area() >= rect.get_area() * .5 for image in segment.images):
@@ -1396,6 +3102,37 @@ class DigitalQuestionLayout:
                         for vector in vectors)]
                 except Exception:
                     self.log(f"Warning: Page {segment.page_index + 1}: scanned diagram detection failed; review the original page.")
+
+        # An intervening continuation can contain only a diagram, with no PDF
+        # text or embedded image object at all. Preserve its original pixels
+        # when visible graphics are detected instead of silently omitting that
+        # page from an image-first question. Ownership is still uncertain.
+        graphic_only = set()
+        for index, segment in enumerate(question.segments):
+            if segment.text.strip() or segment.images:
+                continue
+            visible = bool(vector_by_segment[index] or scan_by_segment[index])
+            if not visible and segment.page_index not in self.ocr_pages:
+                page = self.doc[segment.page_index]
+                for drawing in self._content_drawings(segment.page_index):
+                    box = fitz.Rect(drawing.get("rect", (0, 0, 0, 0)))
+                    if (box.width >= 3 and box.height >= 3 and not _is_long_rule(drawing, page.rect)
+                            and not _is_large_thin_outline(drawing, page.rect)
+                            and segment.rect.contains((box.tl + box.br) / 2)):
+                        visible = True
+                        break
+            if not visible and (segment.page_index in self.ocr_pages or segment.page_index in self.raster_pages):
+                visible = bool(bounded_ink_candidate(self.doc[segment.page_index], segment.rect,
+                                                     self.lines[segment.page_index]))
+            if visible:
+                graphic_only.add(index)
+        if graphic_only:
+            question.issues.append("A graphics-only continuation was retained as a source crop; verify its ownership and completeness.")
+        question.source_regions = [
+            {"page": segment.page_index + 1, "box": source_box(self.doc[segment.page_index], segment.rect)}
+            for index, segment in enumerate(question.segments)
+            if segment.text.strip() or segment.images or index in graphic_only
+        ]
         graphic_stems = []
         for index, vectors in vector_by_segment.items():
             first_y = min((rect.y0 for _, rect in markers[index]), default=None)
@@ -1531,3 +3268,4 @@ class DigitalQuestionLayout:
             question.issues.append("Multiple original diagrams detected; check their assignments against the source.")
         if FIGURE_REFERENCE.search(question.text) and not question.image and not any(f["option_key"] == "" for f in question.extra_figures):
             question.issues.append("A figure is referenced but no question diagram was detected.")
+        self._preserve_source_snapshots(question, markers, first_option_segment)

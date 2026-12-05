@@ -1,0 +1,41 @@
+{% extends 'dashboard_base.html' %}
+{% block title %}NCERT pages{% endblock %}
+{% block dashboard_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4">
+  <div>
+    <p class="small text-uppercase text-muted fw-bold mb-1">NCERT page-wise</p>
+    <h1 class="h2 fw-bold mb-1">Every page, one question.</h1>
+    <p class="text-muted mb-0">Read the page as printed, answer the question written for it, and move on.
+      The first {{ free_pages }} page{{ free_pages|pluralize }} of every chapter are free.</p>
+  </div>
+  {% if unlocked %}
+  <span class="badge text-bg-success p-2">Series access · everything unlocked</span>
+  {% else %}
+  <span class="badge text-bg-light border p-2">Locked after page {{ free_pages }}</span>
+  {% endif %}
+</div>
+
+{% if not groups %}
+<div class="surface-card p-4">
+  <p class="mb-0 text-muted">No chapter has been added yet. The founder uploads a chapter PDF and its pages appear here.</p>
+</div>
+{% endif %}
+
+{% for group in groups %}
+<h2 class="h4 fw-bold mt-4 mb-3">{{ group.label }}</h2>
+<div class="series-grid">
+  {% for row in group.chapters %}
+  <article class="series-card">
+    <div class="series-card-top">
+      <span class="series-number">{{ row.chapter.number|stringformat:'02d' }}</span>
+      <span class="series-status">{{ row.pages }} PAGE{{ row.pages|pluralize|upper }}</span>
+    </div>
+    <h3 class="h5 fw-bold mt-3">{{ row.chapter.title }}</h3>
+    <p class="small text-muted mb-2">{{ row.questions }} question{{ row.questions|pluralize }}
+      {% if row.answered %} · {{ row.answered }} answered{% endif %}</p>
+    <a href="{% url 'library:chapter' row.chapter.pk %}">Open chapter <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
+  </article>
+  {% endfor %}
+</div>
+{% endfor %}
+{% endblock %}

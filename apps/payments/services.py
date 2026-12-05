@@ -17,6 +17,11 @@ class FeatureUnavailable(Exception):
 
 
 def current_entitlement(user):
+    # The historical gateway also accepted TEST payments only. Never treat
+    # those records as live paid access when the sandbox flag is off.
+    from django.conf import settings
+    if not settings.ALLOW_TEST_PAYMENT_CREDITS:
+        return None
     now = timezone.now()
     return (PracticeEntitlement.objects.select_related("plan", "checkout")
             .filter(user=user, is_revoked=False, starts_at__lte=now, valid_until__gt=now)
@@ -62,7 +67,11 @@ def require_feature(user, feature):
 
 
 def lock_practice_user(user):
-    """Serialize starts and sensitive reads, including on SQLite development DBs."""
+    """Serialize test starts, target changes and sensitive practice reads.
+
+    Return a fresh user after acquiring the lock: request.user may have been
+    loaded before a concurrent target change committed.
+    """
     if not transaction.get_connection().in_atomic_block:
         raise RuntimeError("lock_practice_user() must be inside transaction.atomic()")
     users = get_user_model().objects.filter(pk=user.pk)
@@ -71,8 +80,13 @@ def lock_practice_user(user):
         # lock before checking active attempts; the stored value is unchanged.
         if not users.update(last_login=F("last_login")):
             raise get_user_model().DoesNotExist()
-    else:
-        users.select_for_update().get()
+        return users.get()
+    # PostgreSQL's weaker row lock still serializes account writers/deletion,
+    # but allows unrelated FK checks (for example, a student's submission
+    # audit) to commit while a concurrent resume holds this account lock.
+    # FOR UPDATE would make the resume and submission deadlock: resume waits
+    # for the attempt, while the submission's deferred FK waits for the user.
+    return users.select_for_update(no_key=connection.vendor == "postgresql").get()
 
 
 def consume(user, kind):
@@ -99,7 +113,6 @@ def consume(user, kind):
 
 
 def private_attempt_limit(user, exam):
-    plan_limit = current_plan(user).attempts_per_test
-    test_limit = exam.max_attempts or None
-    values = [x for x in (plan_limit, test_limit) if x is not None]
-    return min(values) if values else None
+    # New policy: each private test is attempted once. Creating a separate
+    # bank-based test remains available; historical attempts are untouched.
+    return 1

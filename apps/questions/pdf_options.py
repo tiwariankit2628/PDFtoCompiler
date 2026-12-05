@@ -2,7 +2,8 @@
 
 Flat PDF reading order often interleaves continuation lines from two columns.
 Only reorder complete option runs when every visible token is accounted for;
-ambiguous, mathematical, and cross-segment cases remain unchanged for review.
+ambiguous and cross-segment cases remain unchanged for review. The caller must
+also guard against altering reconstructed or geometrically positioned maths.
 """
 from collections import Counter
 import re

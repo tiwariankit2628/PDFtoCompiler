@@ -1,0 +1,11 @@
+{% extends 'founder/base.html' %}{% load humanize %}
+{% block title %}Test series{% endblock %}{% block breadcrumb %}Test series{% endblock %}
+{% block content %}
+<div class="page-intro"><div><p class="eyebrow">YOUR CONTENT · JEE &amp; NEET</p><h1>Build your test series<span class="heading-period">.</span></h1><p>Create separate series, add one PDF per test, and decide when students can see them.</p></div><a class="button button-coral" href="{% url 'founder:series_create' %}"><i class="bi bi-plus-lg" aria-hidden="true"></i> Create series</a></div>
+<div class="notice notice-info"><strong>Your workspace, your choices.</strong> New series start as drafts. Review every question and answer key before publishing. Series purchases remain test-mode only.</div>
+<div class="series-grid">{% for group in groups %}<section class="surface series-card {% if group.series.track == 'neet' %}neet{% endif %}">
+  <div class="series-head"><p class="eyebrow">{{ group.series.track|upper }}{% if group.series.subject %} · {{ group.series.subject }}{% endif %}</p><h2>{{ group.series.title }}</h2><p>{% if group.series.is_active %}<span class="badge-soft badge-good">Published</span>{% else %}<span class="badge-soft badge-warn">Draft</span>{% endif %} &nbsp; {% if group.series.price_paise %}₹{{ group.series.price_rupees }} · {{ group.series.free_test_count }} free{% else %}Free series{% endif %}</p></div>
+  <div class="series-summary"><div><span>Tests added</span><strong>{{ group.assigned }} / {{ group.series.expected_tests }}</strong></div><div><span>Attempts</span><strong>{{ group.attempts|intcomma }}</strong></div><div><span>Recorded payers</span><strong>{{ group.buyers|intcomma }}</strong></div></div>
+  <div class="series-actions"><a class="button button-dark" href="{% url 'founder:series_detail' group.series.pk %}">Manage series <i class="bi bi-arrow-up-right" aria-hidden="true"></i></a><a class="button button-light" href="{% url 'founder:series_edit' group.series.pk %}">Edit settings</a></div>
+</section>{% empty %}<div class="surface"><h2>No series yet</h2><p class="small-note">Create your first JEE or NEET series to get started.</p></div>{% endfor %}</div>
+{% endblock %}

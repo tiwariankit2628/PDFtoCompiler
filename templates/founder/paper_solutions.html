@@ -1,0 +1,68 @@
+{% extends 'founder/base.html' %}
+{% block title %}Solutions · {{ paper.title }}{% endblock %}
+{% block breadcrumb %}Solutions PDF{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">← Back</a>
+<div class="page-intro"><div><p class="eyebrow">STEP-BY-STEP SOLUTIONS</p><h1>{{ paper.title }}<span class="heading-period">.</span></h1>
+<p>Upload the separate solutions PDF. Each numbered solution is cut out of the page as a picture — exactly like the question crops — so fractions, superscripts and diagrams stay readable. Reading happens on this server only: no cloud service, no model.</p></div></div>
+
+<div class="surface p-4 mb-4">
+  <h2 class="h5 fw-bold mb-3">1. Upload the solutions PDF</h2>
+  <form method="post" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-end">
+    {% csrf_token %}
+    <div><label class="form-label small" for="solutions_pdf">Solutions PDF (max 20 MB, 80 pages)</label>
+      <input class="form-control" type="file" id="solutions_pdf" name="solutions_pdf" accept="application/pdf" required></div>
+    <button class="button button-coral" type="submit">Read solutions</button>
+  </form>
+  {% if last %}<p class="small-note mt-3 mb-0">Last upload: {{ last.created_at|date:'d M Y, H:i' }} · {{ last.parsed|length }} solution(s) found{% if last.matched %} · {{ last.matched }} matched to this paper{% endif %}{% if last.applied %} · {{ last.applied }} applied{% endif %}</p>{% endif %}
+</div>
+
+<div class="surface p-4">
+  <h2 class="h5 fw-bold mb-1">2. Check each cut, then apply</h2>
+  <p class="small-note">The picture below is what students will see under “Step-by-Step Solution &amp; Explanation” after the test is published. A caption is optional and appears under the picture.</p>
+  {% if already_published %}<div class="notice notice-warn">This test is already published. Saving here updates the staged paper only — tick “Also update the published test” below to attach these solutions to the live test (questions, keys and marks never change).</div>{% endif %}
+  {% if unmatched %}<div class="notice notice-warn">Solutions were found for question number(s) {{ unmatched|join:", " }} but this paper has no such question. They are ignored.</div>{% endif %}
+  <form method="post" action="{% url 'founder:paper_solutions_apply' paper.pk %}">
+    {% csrf_token %}
+    {% for row in rows %}
+      <div class="border rounded p-3 mb-3">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <strong>Question {{ row.number }}</strong>
+          {% if row.has_crop %}<span class="badge-soft badge-good">cut from PDF · page {{ row.pages|join:", " }}</span>
+          {% elif row.existing_crop %}<span class="badge-soft">solution already saved</span>
+          {% elif row.parsed %}<span class="badge-soft">text only — no cut found</span>
+          {% else %}<span class="badge-soft">no solution in this PDF</span>{% endif %}
+        </div>
+        {% if row.has_crop %}
+          <a href="{% url 'founder:paper_solution_crop' paper.pk row.number %}{% if last %}?v={{ last.pk }}{% endif %}" target="_blank" rel="noopener">
+            <img src="{% url 'founder:paper_solution_crop' paper.pk row.number %}{% if last %}?v={{ last.pk }}{% endif %}"
+                 alt="Solution cut for question {{ row.number }}" class="img-fluid rounded border bg-white"
+                 loading="lazy" style="max-width: 100%; max-height: 520px;">
+          </a>
+          <p class="small-note mt-1 mb-2">Wrong region or a cut that runs into the next solution? Re-upload a solutions PDF with one numbered heading per solution.</p>
+        {% endif %}
+        <label class="form-label small mb-1" for="solution_{{ row.question.pk }}">Caption under the picture (optional)</label>
+        <textarea class="form-control" id="solution_{{ row.question.pk }}" name="solution_{{ row.question.pk }}" rows="2"
+                  maxlength="8000" placeholder="Leave empty to show only the picture.">{{ row.text }}</textarea>
+        {% if row.existing %}
+          <details class="mt-2"><summary class="small-note">Caption currently saved for this question</summary>
+            <pre class="small-note mt-2 mb-0" style="white-space: pre-wrap;">{{ row.existing }}</pre>
+          </details>
+        {% endif %}
+        {% if row.parsed %}
+          <details class="mt-2"><summary class="small-note">Machine-read text (reference only — printed maths often loses layout)</summary>
+            <pre class="small-note mt-2 mb-0" style="white-space: pre-wrap;">{{ row.parsed }}</pre>
+          </details>
+        {% endif %}
+      </div>
+    {% empty %}
+      <p class="text-muted">No staged questions yet. Extract the paper first.</p>
+    {% endfor %}
+    <div class="d-flex flex-wrap gap-3 align-items-center mt-3">
+      <label class="small"><input type="checkbox" name="overwrite" value="yes"> Replace solutions that are already saved</label>
+      {% if already_published %}<label class="small"><input type="checkbox" name="update_live" value="yes"> Also update the published test (students see it immediately)</label>{% endif %}
+      <button class="button button-coral" type="submit" {% if not rows %}disabled{% endif %}>Save solutions</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends 'dashboard_base.html' %}
+{% block title %}{{ chapter.title }}{% endblock %}
+{% block dashboard_content %}
+<a href="{% url 'library:index' %}" class="small fw-bold text-decoration-none">← All chapters</a>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 my-3">
+  <div>
+    <p class="small text-uppercase text-muted fw-bold mb-1">Class {{ chapter.class_level }} · Chapter {{ chapter.number }}</p>
+    <h1 class="h2 fw-bold mb-1">{{ chapter.title }}</h1>
+    <p class="text-muted mb-0">{{ rows|length }} page{{ rows|length|pluralize }} · {{ chapter.subject }}</p>
+  </div>
+  {% if unlocked %}
+  <span class="badge text-bg-success p-2">Unlocked</span>
+  {% else %}
+  <span class="badge text-bg-light border p-2">First {{ free_pages }} page{{ free_pages|pluralize }} free</span>
+  {% endif %}
+</div>
+<div class="row g-3">
+  {% for row in rows %}
+  <div class="col-6 col-md-4 col-xl-3">
+    <article class="surface-card h-100 p-3 d-flex flex-column">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <strong>Page {{ row.page.sequence }}</strong>
+        {% if row.free %}<span class="badge text-bg-success">Free</span>
+        {% elif not row.readable %}<span class="badge text-bg-secondary"><i class="bi bi-lock-fill"></i> Locked</span>
+        {% else %}<span class="badge text-bg-light border">Open</span>{% endif %}
+      </div>
+      {% if row.readable %}
+      <a class="d-block mb-2" href="{% url 'library:page' row.page.pk %}">
+        <img class="img-fluid rounded border" loading="lazy" alt="Page {{ row.page.sequence }} of {{ chapter.title }}"
+             src="{% url 'library:page_image' row.page.pk %}" style="max-height:150px;object-fit:cover;">
+      </a>
+      <a class="mt-auto small fw-bold" href="{% url 'library:page' row.page.pk %}">Read &amp; answer</a>
+      {% else %}
+      <div class="rounded border d-flex align-items-center justify-content-center text-muted mb-2"
+           style="height:150px;background:repeating-linear-gradient(45deg,#f4f2ef,#f4f2ef 8px,#ece9e4 8px,#ece9e4 16px);">
+        <i class="bi bi-lock-fill fs-4" aria-hidden="true"></i>
+      </div>
+      <span class="mt-auto small text-muted">Buy any test series to unlock every page.</span>
+      {% endif %}
+      {% if row.answered %}
+      <p class="small mb-0 mt-2 text-muted">{{ row.correct }}/{{ row.answered }} correct so far</p>
+      {% endif %}
+    </article>
+  </div>
+  {% empty %}
+  <p class="text-muted">This chapter has no pages yet.</p>
+  {% endfor %}
+</div>
+{% endblock %}

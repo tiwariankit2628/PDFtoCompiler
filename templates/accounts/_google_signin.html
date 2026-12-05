@@ -1,0 +1,14 @@
+{% load static %}
+{% if GOOGLE_SIGN_IN_READY %}
+<form method="post" action="{% url 'accounts:google_start' %}" class="google-signin-form">
+    {% csrf_token %}
+    <input type="hidden" name="mode" value="{{ google_mode|default:'signin' }}">
+    {% if google_mode != 'link' and request.GET.next %}<input type="hidden" name="next" value="{{ request.GET.next }}">{% endif %}
+    <button type="submit" class="google-signin-button"><img src="{% static 'vendor/google-signin/google-g-light.png' %}" width="20" height="20" alt=""><span>Continue with Google</span></button>
+</form>
+{% else %}
+<button type="button" class="google-signin-button" disabled
+        title="Google sign-in is not set up on this site yet"
+        aria-describedby="google-signin-unavailable"><img src="{% static 'vendor/google-signin/google-g-light.png' %}" width="20" height="20" alt=""><span>Continue with Google</span></button>
+<p id="google-signin-unavailable" class="google-signin-hint">Google sign-in is not set up on this site yet, so this button cannot work. Sign in with your password below — the site owner can enable Google sign-in in the server settings.</p>
+{% endif %}

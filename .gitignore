@@ -6,6 +6,7 @@ __pycache__/
 .Python
 env/
 venv/
+.venv/
 ENV/
 build/
 develop-eggs/
@@ -34,6 +35,9 @@ staticfiles/
 
 # Environment variables
 .env
+# Production/staging env files created by tools/check_production_env.py --init.
+.env.*
+!.env.example
 
 # IDEs & System
 .vscode/
@@ -47,3 +51,10 @@ scratch/
 
 # Optional browser-test dependencies
 node_modules/
+.cache/
+
+# One-time founder authenticator QR (contains a setup secret)
+founder-2fa.png
+
+# Local preview images made while testing (never part of the product)
+.arena/

@@ -1,0 +1,55 @@
+{% extends "emails/base_email.html" %}
+{% block preheader %}{{ code }} is your {{ platform_name }} verification code — it expires in {{ minutes }} minutes.{% endblock %}
+
+{% block heading %}Your verification code{% endblock %}
+
+{% block content %}
+<p style="margin:0 0 20px 0; color:#4a4441;">Enter this code on the verification page to confirm your email address.</p>
+
+<!-- One tile per digit: the eye groups six numbers instantly and copies them
+     from the same place every time. Pure tables, so Outlook keeps the squares. -->
+<table role="presentation" cellpadding="0" cellspacing="7" border="0" style="margin:0 0 18px 0;">
+  <tr>
+    {% for digit in code|make_list %}
+    <td align="center" valign="middle"
+        style="width:40px; height:54px; background-color:#fbf7ef; border:1px solid #e6dfd0; border-radius:11px; font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace; font-size:26px; font-weight:700; color:#241f1d;">
+      {{ digit }}
+    </td>
+    {% endfor %}
+  </tr>
+</table>
+
+<p style="margin:0 0 6px 0; font-size:13.5px; color:#6f6a65;">
+  Expires in <strong style="color:#241f1d;">{{ minutes }} minutes</strong>.
+</p>
+<p style="margin:0; font-size:13.5px; color:#6f6a65;">
+  You can also open the link below — it works once, for 24 hours.
+</p>
+{% endblock %}
+
+{% block action %}
+<a href="{{ url }}"
+   style="display:inline-block; background-color:#e44f32; color:#fffefa; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:15px; font-weight:700; padding:15px 30px; border-radius:10px; text-decoration:none;">
+  Confirm my email
+</a>
+
+<p style="margin:20px 0 0 0; font-size:11px; line-height:1.7; color:#a8a09a;">
+  Button not working? Copy this address into your browser:<br>
+  <a href="{{ url }}" style="color:#9b938a; text-decoration:underline; word-break:break-all;">{{ url }}</a>
+</p>
+{% endblock %}
+
+{% block notice %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+  <tr>
+    <td style="padding:14px 16px; background-color:#f7f4ec; border-left:3px solid #d8d2c6; border-radius:4px; font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif; font-size:12.5px; line-height:1.65; color:#6f6a65;">
+      Didn't create this account? Ignore this email — nothing happens and the address stays unconfirmed.
+      Nobody from {{ platform_name }} will ever ask you for this code.
+    </td>
+  </tr>
+</table>
+{% endblock %}
+
+{% block footer %}
+This code was requested from {{ site_url }} and is valid for one email address only.
+{% endblock %}

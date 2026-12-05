@@ -7,10 +7,10 @@
 <div class="welcome-banner p-4 p-lg-4 mb-4">
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3">
         <div>
-            <span class="badge role-badge-student text-uppercase px-2 py-1 mb-2">Candidate</span>
-            <h2 class="fw-bold mb-1">Welcome back, {{ user.first_name|default:user.username }}!</h2>
+            <span class="workspace-kicker">YOUR PRACTICE SPACE / STUDENT</span>
+            <h2 class="fw-bold mt-2 mb-1">Good to see you, {{ user.first_name|default:user.username }}.</h2>
             <p class="mb-0" style="color:rgba(255,255,255,.82);">
-                Target: <strong class="text-white">{{ user.target_exam|default:"General Practice" }}</strong>
+                Your next step starts here. <strong class="text-white">{% if user.exam_track %}{{ user.get_exam_track_display }}{% else %}Choose your exam track{% endif %}</strong>
                 {% if user.institute_name %} · {{ user.institute_name }}{% endif %}
             </p>
         </div>
@@ -18,6 +18,7 @@
             <a href="{% url 'exams:classroom_join' %}" class="btn btn-cbt-primary btn-sm">
                 <i class="bi bi-qr-code-scan me-1"></i> Join Test with Code
             </a>
+            <a href="{% url 'exams:series' %}" class="btn btn-light btn-sm"><i class="bi bi-grid-3x3-gap me-1"></i> {{ user.exam_track|upper }} Test Series</a>
             <a href="{% url 'questions:practice_upload' %}" class="btn btn-light btn-sm">
                 <i class="bi bi-file-earmark-pdf me-1"></i> New PDF Practice
             </a>
@@ -27,6 +28,7 @@
         </div>
     </div>
 </div>
+{% if not user.exam_track %}<div class="alert alert-warning" role="status"><strong>Choose JEE or NEET to see matching tests.</strong> Your existing records and active attempts are safe. <a href="{% url 'accounts:profile' %}">Choose your exam in your profile</a>.</div>{% else %}<div class="small text-muted mb-3">Showing {{ user.get_exam_track_display }} content. <a href="{% url 'accounts:profile' %}">Change track</a> after finishing active tests. Your past results remain available.</div>{% endif %}
 
 <!-- Join a classroom test -->
 <div class="card border-0 shadow-sm rounded-4 mb-4">
@@ -41,35 +43,36 @@
         <form method="post" action="{% url 'exams:classroom_join' %}" class="d-flex gap-2" style="max-width:360px;">{% csrf_token %}
             <input type="text" name="code" class="form-control fw-bold text-center" style="letter-spacing:.2em;text-transform:uppercase;"
                    maxlength="12" placeholder="ENTER CODE" aria-label="Join code" required>
-            <button class="btn btn-primary fw-bold px-3"><i class="bi bi-box-arrow-in-right"></i></button>
+            <button class="btn btn-primary fw-bold px-3" aria-label="Join classroom test"><i class="bi bi-box-arrow-in-right" aria-hidden="true"></i></button>
         </form>
     </div>
 </div>
 
-<!-- Key metrics -->
+<!-- Real, permission-scoped metrics -->
+<div class="workspace-section-label"><h3>Your overview</h3><span>YOUR PROGRESS, AT A GLANCE</span></div>
 <div class="row g-3 mb-4">
     <div class="col-6 col-xl-3">
         <div class="tile-3d p-3 h-100">
             <div class="icon-box plum sm mb-2"><i class="bi bi-stars"></i></div>
             <div class="d-flex align-items-center justify-content-between">
-                <span class="stat-value fs-3">{% if not user.free_test_attempted %}1{% else %}0{% endif %}</span>
-                <span class="badge {% if not user.free_test_attempted %}bg-success{% else %}text-bg-light border{% endif %}">{% if not user.free_test_attempted %}Eligible{% else %}Used{% endif %}</span>
+                <span class="stat-value fs-3">{% if classroom_balance.free %}1{% else %}{{ classroom_balance.paid }}{% endif %}</span>
+                <span class="badge text-bg-light border">{% if classroom_balance.free %}Free start{% else %}Pack credits{% endif %}</span>
             </div>
-            <div class="small text-muted mt-1">Free full-length mock{% if not user.free_test_attempted %} available{% endif %}</div>
+            <div class="small text-muted mt-1">Classroom starts available{% if classroom_balance.free and classroom_balance.paid %} + {{ classroom_balance.paid }} paid{% endif %}</div>
         </div>
     </div>
     <div class="col-6 col-xl-3">
         <div class="tile-3d p-3 h-100">
             <div class="icon-box amber sm mb-2"><i class="bi bi-journal-check"></i></div>
             <span class="stat-value fs-3">{{ total_attempts }}</span>
-            <div class="small text-muted mt-1"><span class="text-teal fw-bold">{{ passed_attempts }}</span> passed · exams attempted</div>
+            <div class="small text-muted mt-1">Institutional exams attempted · <span class="text-teal fw-bold">{{ passed_attempts }}</span> passed with results available</div>
         </div>
     </div>
     <div class="col-6 col-xl-3">
         <div class="tile-3d p-3 h-100">
             <div class="icon-box teal sm mb-2"><i class="bi bi-graph-up-arrow"></i></div>
-            <span class="stat-value fs-3">{{ avg_percentage }}%</span>
-            <div class="small text-muted mt-1">Average accuracy across attempts</div>
+            <span class="stat-value fs-3">{% if avg_percentage != None %}{{ avg_percentage }}%{% else %}—{% endif %}</span>
+            <div class="small text-muted mt-1">Average of available exam results</div>
         </div>
     </div>
     <div class="col-6 col-xl-3">
@@ -87,7 +90,7 @@
         <div>
             <span class="small fw-bold text-coral text-uppercase" style="letter-spacing:.5px;">Your private workspace</span>
             <h4 class="fw-bold mt-1 mb-1">Practice, reflect, improve.</h4>
-            <p class="text-muted small mb-0">{{ practice_usage.plan.name }} plan · usage resets monthly</p>
+            <p class="text-muted small mb-0">Your first PDF extraction is free; additional PDF credits never expire.</p>
         </div>
         <div class="d-flex flex-wrap gap-2">
             <a class="btn btn-cbt-primary btn-sm" href="{% url 'questions:practice_upload' %}"><i class="bi bi-upload me-1"></i> Upload PDF</a>
@@ -95,21 +98,7 @@
             <a class="btn btn-cbt-outline btn-sm" href="{% url 'payments:plans' %}"><i class="bi bi-credit-card me-1"></i> Plans &amp; Usage</a>
         </div>
     </div>
-    <div class="row g-2 mt-2">
-        {% for counter in practice_usage.counters %}
-        <div class="col-md-4">
-            <div class="bg-ivory rounded-3 p-3 h-100 border" style="border-color:var(--line) !important;">
-                <div class="d-flex justify-content-between small">
-                    <span class="fw-medium">{{ counter.label }}</span>
-                    <strong>{{ counter.used }} / {% if counter.limit != None %}{{ counter.limit }}{% else %}∞{% endif %}</strong>
-                </div>
-                <div class="progress mt-2" style="height:6px;background:var(--ivory-2);">
-                    <div class="progress-bar" style="width:{{ counter.percent }}%"></div>
-                </div>
-            </div>
-        </div>
-        {% endfor %}
-    </div>
+    <div class="row g-2 mt-2">{% for row in credit_balances %}<div class="col-md-6"><div class="bg-ivory rounded-3 p-3 border h-100"><div class="small fw-bold">{{ row.name }}</div><div class="mt-1"><strong>{{ row.paid }}</strong> paid credits · {% if row.free %}first free use available{% else %}free use spent{% endif %}</div></div></div>{% endfor %}</div>
 </div>
 
 <div class="row g-4">
@@ -123,16 +112,20 @@
             {% if recent_practice_attempts %}
             <div class="list-group list-group-flush">
                 {% for attempt in recent_practice_attempts %}
-                <div class="list-group-item d-flex justify-content-between align-items-center bg-transparent">
-                    <div class="pe-2">
-                        <strong class="d-block text-truncate">{{ attempt.exam.title }}</strong>
-                        <span class="small text-muted">{{ attempt.started_at|date:'d M Y, H:i' }} · {{ attempt.get_status_display }}</span>
+                <div class="list-group-item bg-transparent">
+                    <div class="list-row">
+                        <div class="list-row__main">
+                            <strong class="d-block list-row__title clamp-2">{{ attempt.exam.title }}</strong>
+                            <span class="small text-muted">{{ attempt.started_at|date:'d M Y, H:i' }} · {{ attempt.get_status_display }}</span>
+                        </div>
+                        <div class="list-row__action">
+                            {% if attempt.status == 'in_progress' %}
+                            <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary">Resume</a>
+                            {% else %}
+                            <a href="{% url 'questions:practice_result' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline">Insights</a>
+                            {% endif %}
+                        </div>
                     </div>
-                    {% if attempt.status == 'in_progress' %}
-                        <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary flex-shrink-0">Resume</a>
-                    {% else %}
-                        <a href="{% url 'questions:practice_result' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline flex-shrink-0">Insights</a>
-                    {% endif %}
                 </div>
                 {% endfor %}
             </div>
@@ -152,28 +145,34 @@
         <div class="surface-card h-100">
             <div class="card-header bg-transparent py-3 d-flex justify-content-between align-items-center" style="border-bottom:1px solid var(--line);">
                 <h5 class="fw-bold mb-0"><i class="bi bi-clock-history text-coral me-2"></i> Exam attempts</h5>
-                <span class="text-muted small">{{ total_attempts }} total</span>
+                <span class="text-muted small">{{ recent_test_count }} total</span>
             </div>
             {% if recent_attempts %}
             <div class="list-group list-group-flush">
                 {% for attempt in recent_attempts %}
                 <div class="list-group-item bg-transparent">
-                    <div class="d-flex justify-content-between align-items-center">
-                        <div class="pe-2">
-                            <strong class="d-block text-truncate">{{ attempt.exam.title }}</strong>
-                            <span class="small text-muted">{{ attempt.started_at|date:"M d, Y H:i" }} · {{ attempt.exam.category.name }}</span>
+                    <div class="list-row">
+                        <div class="list-row__main">
+                            <strong class="d-block list-row__title clamp-2">{{ attempt.exam.title }}</strong>
+                            <span class="small text-muted">{{ attempt.started_at|date:"M d, Y H:i" }} · {% if attempt.classroom_session_id %}Classroom{% elif attempt.exam.series_slot %}Test series{% else %}{{ attempt.exam.category.name }}{% endif %}</span>
                         </div>
+                        <div class="list-row__action">
                         {% if attempt.status == 'in_progress' %}
-                            <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary flex-shrink-0"><i class="bi bi-play-fill"></i> Resume</a>
-                        {% elif attempt.exam.show_result_immediately %}
-                            <a href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline flex-shrink-0">Scorecard</a>
+                            <a href="{% url 'exams:exam_session' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-primary"><i class="bi bi-play-fill"></i> Resume</a>
+                        {% elif attempt.classroom_session_id and attempt.classroom_session.student_results_visible or not attempt.classroom_session_id and attempt.exam.show_result_immediately or attempt.exam.series_slot %}
+                            <a href="{% url 'exams:student_result_detail' attempt.attempt_uuid %}" class="btn btn-sm btn-cbt-outline">Scorecard</a>
                         {% else %}
-                            <span class="badge text-bg-light border flex-shrink-0">Under evaluation</span>
+                            <span class="badge text-bg-light border">Under evaluation</span>
                         {% endif %}
+                        </div>
                     </div>
-                    {% if attempt.status != 'in_progress' and attempt.exam.show_result_immediately %}
+                    {% if attempt.status != 'in_progress' and attempt.exam.series_slot %}
+                    <div class="mt-1"><span class="badge text-bg-light border">Score · {{ attempt.score_obtained }}{% if attempt.has_ungraded_keys %} · partial{% endif %}</span></div>
+                    {% elif attempt.status != 'in_progress' and attempt.exam.show_result_immediately and not attempt.classroom_session_id %}
                     <div class="mt-1">
-                        {% if attempt.is_passed %}
+                        {% if attempt.has_ungraded_keys %}
+                            <span class="badge text-bg-light border">Partial · unranked</span>
+                        {% elif attempt.is_passed %}
                             <span class="badge bg-success">Passed · {{ attempt.percentage }}%</span>
                         {% else %}
                             <span class="badge" style="background:var(--danger);color:#fff;">Not qualified · {{ attempt.percentage }}%</span>

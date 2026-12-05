@@ -332,15 +332,15 @@ class SnapshotPrivateWorkflowTests(TestCase):
         self.settings_override = override_settings(MEDIA_ROOT=root.name + "/media", PRIVATE_PRACTICE_ROOT=root.name + "/private",
                                            STATIC_ROOT=root.name + "/static")
         self.settings_override.enable(); self.addCleanup(self.settings_override.disable)
-        self.owner = User.objects.create_user(username="snap-owner", email="snap-owner@example.test", password="x", role="STUDENT")
-        self.other = User.objects.create_user(username="snap-other", email="snap-other@example.test", password="x", role="STUDENT")
+        self.owner = User.objects.create_user(username="snap-owner", email="snap-owner@example.test", password="x", role="STUDENT", exam_track="jee")
+        self.other = User.objects.create_user(username="snap-other", email="snap-other@example.test", password="x", role="STUDENT", exam_track="jee")
         self.category = Category.objects.create(name="Snapshot Physics", slug="snapshot-physics")
 
     def test_all_extraction_notes_remain_visible_beyond_short_flag_summary(self):
         doc = math_pdf(); data = doc.write(); doc.close()
         paper = QuestionPaperUpload.objects.create(title="Warnings", category=self.category,
             uploaded_by=self.owner, is_student_private=True, subject="Physics",
-            private_pdf_file=SimpleUploadedFile("warnings.pdf", data, content_type="application/pdf"))
+            private_pdf_file=SimpleUploadedFile("warnings.pdf", data, content_type="application/pdf"), target_type="jee")
         self.assertEqual(PDFQuestionExtractor(paper).extract(), 2)
         item = paper.extracted_questions.get(question_number=1)
         message = "Printed instructions may allow multiple correct choices; review or exclude."
@@ -363,7 +363,7 @@ class SnapshotPrivateWorkflowTests(TestCase):
         data = doc.write(); doc.close()
         paper = QuestionPaperUpload.objects.create(title="Visual choices", category=self.category,
             uploaded_by=self.owner, is_student_private=True, subject="Physics",
-            private_pdf_file=SimpleUploadedFile("visual-choices.pdf", data, content_type="application/pdf"))
+            private_pdf_file=SimpleUploadedFile("visual-choices.pdf", data, content_type="application/pdf"), target_type="jee")
         self.assertEqual(PDFQuestionExtractor(paper).extract(), 2)
         item = paper.extracted_questions.get(question_number=1)
         self.assertEqual(item.options, [])
@@ -377,7 +377,11 @@ class SnapshotPrivateWorkflowTests(TestCase):
         review = self.client.get(reverse("questions:practice_settings", args=[paper.pk]))
         self.assertContains(review, "manually repair")
         self.assertContains(review, "At least two non-empty options are required")
+        # The primary image is shown first; supporting material remains in a
+        # collapsed, accessible fallback and the private repair workspace.
+        self.assertContains(review, '<details data-image-fallback class="small mt-2" >')
         self.assertContains(review, url)
+        self.assertContains(self.client.get(reverse("questions:practice_figures", args=[item.pk])), url)
         blocked = self.client.post(reverse("questions:practice_settings", args=[paper.pk]), {
             "duration_minutes": 20, "acknowledge_review": "on", "acknowledge_unassigned": "on",
         })
@@ -412,9 +416,11 @@ class SnapshotPrivateWorkflowTests(TestCase):
 
     def test_parallel_sources_and_shuffled_options_keep_confirmed_key_mapping(self):
         doc = parallel_pdf(); data = doc.write(); doc.close()
+        # This case specifically exercises shuffled text options. Image-first
+        # has its own tests and intentionally keeps printed choice order fixed.
         paper = QuestionPaperUpload.objects.create(title="Parallel paper", category=self.category,
-            uploaded_by=self.owner, is_student_private=True, subject="Physics",
-            private_pdf_file=SimpleUploadedFile("parallel.pdf", data, content_type="application/pdf"))
+            uploaded_by=self.owner, is_student_private=True, subject="Physics", image_first=False,
+            private_pdf_file=SimpleUploadedFile("parallel.pdf", data, content_type="application/pdf"), target_type="jee")
         self.assertEqual(PDFQuestionExtractor(paper).extract(), 3)
         first = paper.extracted_questions.get(question_number=1)
         source = first.figures.get(source="parallel-source")
@@ -425,7 +431,7 @@ class SnapshotPrivateWorkflowTests(TestCase):
         review = self.client.get(reverse("questions:practice_settings", args=[paper.pk]))
         self.assertContains(review, "Other original-language region")
         response = self.client.post(reverse("questions:practice_settings", args=[paper.pk]), {
-            "duration_minutes": 20, "acknowledge_review": "on", "answer_key_text": "1: 2",
+            "duration_minutes": 20, "acknowledge_review": "on", "answer_key_text": "1: 2", "confirm_answer_key": "on",
         })
         self.assertEqual(response.status_code, 302, getattr(response, "context", None))
         paper.refresh_from_db(); first.refresh_from_db()
@@ -466,7 +472,7 @@ class SnapshotPrivateWorkflowTests(TestCase):
         doc = math_pdf(); data = doc.write(); doc.close()
         paper = QuestionPaperUpload.objects.create(title="Visual source", category=self.category,
             uploaded_by=self.owner, is_student_private=True, subject="Physics",
-            private_pdf_file=SimpleUploadedFile("visual.pdf", data, content_type="application/pdf"))
+            private_pdf_file=SimpleUploadedFile("visual.pdf", data, content_type="application/pdf"), target_type="jee")
         self.assertEqual(PDFQuestionExtractor(paper).extract(), 2)
         item = paper.extracted_questions.get(question_number=1)
         self.assertTrue(item.is_flagged)
@@ -476,7 +482,12 @@ class SnapshotPrivateWorkflowTests(TestCase):
         self.assertIn(self.client.get(reverse("questions:practice_figure_file", args=[source.pk])).status_code, (403, 404))
         self.client.force_login(self.owner)
         response = self.client.get(reverse("questions:practice_settings", args=[paper.pk]))
-        self.assertContains(response, "Original choices in printed order")
+        self.assertContains(response, '<details data-image-fallback class="small mt-2" >')
+        self.assertContains(response, "Original choices in printed order")  # optional fallback
+        primary = item.figures.get(source="question_crop")
+        self.assertContains(response, reverse("questions:practice_figure_file", args=[primary.pk]))
+        self.assertContains(self.client.get(reverse("questions:practice_figures", args=[item.pk])),
+                            reverse("questions:practice_figure_file", args=[source.pk]))
         self.assertEqual(self.client.post(reverse("questions:practice_settings", args=[paper.pk]),
                          {"duration_minutes": 20, "acknowledge_review": "on"}).status_code, 302)
         paper.refresh_from_db(); item.refresh_from_db()

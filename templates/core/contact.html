@@ -1,57 +1,82 @@
 {% extends 'base.html' %}
 
-{% block title %}Contact & Institutional Inquiries | {{ PLATFORM_NAME }}{% endblock %}
+{% block title %}Contact | {{ PLATFORM_NAME }}{% endblock %}
 
 {% block content %}
 <div class="container py-5">
     <div class="row justify-content-center">
-        <div class="col-lg-8">
+        <div class="col-lg-9">
             <div class="text-center mb-5">
                 <span class="badge text-bg-primary-subtle text-primary border border-primary-subtle mb-2 px-3 py-1">Get In Touch</span>
                 <h1 class="fw-bold">Contact {{ PLATFORM_NAME }}</h1>
-                <p class="text-muted">Questions about setting up exams for your institution, coaching center, or university? Let us know.</p>
+                <p class="text-muted mb-0">A real person reads every message. Writing from Gmail? One tap opens a ready-made draft.</p>
             </div>
 
-            <div class="card p-4 p-md-5 shadow-sm border rounded-4">
-                <form method="post" action="#">
-                    {% csrf_token %}
-                    <div class="row g-3">
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Your Full Name</label>
-                            <input type="text" class="form-control" placeholder="e.g. Dr. Rajesh Sharma" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Work / Personal Email</label>
-                            <input type="email" class="form-control" placeholder="name@institute.edu" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Organization / Institute Name</label>
-                            <input type="text" class="form-control" placeholder="e.g. Apex Academy" required>
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-semibold">Inquiry Type</label>
-                            <select class="form-select">
-                                <option value="institutional">Institutional Partnership</option>
-                                <option value="coaching">Coaching Institute CBT Setup</option>
-                                <option value="support">Candidate Technical Support</option>
-                                <option value="billing">Subscription & Billing</option>
-                                <option value="other">Other Inquiry</option>
-                            </select>
-                        </div>
-                        <div class="col-12">
-                            <label class="form-label fw-semibold">Message / Requirements</label>
-                            <textarea class="form-control" rows="5" placeholder="Tell us about the candidate volume, examination types, or custom needs..." required></textarea>
-                        </div>
-                        <div class="col-12 mt-4">
-                            <button type="button" class="btn btn-primary btn-lg w-100 fw-bold" onclick="alert('Thank you for contacting us! Our institutional onboarding team will review your inquiry shortly.');">
-                                <i class="bi bi-send-fill me-2"></i> Submit Inquiry
-                            </button>
-                        </div>
+            <div class="card p-4 p-md-5 shadow-sm border rounded-4 mb-4">
+                <div class="row g-4 align-items-center">
+                    <div class="col-md-7">
+                        <h2 class="h4 fw-bold mb-2"><i class="bi bi-envelope-open text-primary me-2" aria-hidden="true"></i>Write to support</h2>
+                        <p class="text-muted small mb-2">Tests, attempts, results, payments or your account — anything at all.</p>
+                        <p class="mb-0"><strong>{{ PLATFORM_SUPPORT_EMAIL }}</strong></p>
+                        <p class="text-muted small mb-0">Usually answered within one working day.</p>
                     </div>
-                </form>
+                    <div class="col-md-5 text-md-end">
+                        <a class="btn btn-cbt-primary w-100 d-inline-flex align-items-center justify-content-center gap-2"
+                           href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Help%20with%20{{ PLATFORM_NAME|urlencode }}"
+                           target="_blank" rel="noopener">
+                            <i class="bi bi-google" aria-hidden="true"></i> Open Gmail draft
+                        </a>
+                        <a class="small d-inline-block mt-2" href="{{ PLATFORM_SUPPORT_MAILTO }}?subject=Help%20with%20{{ PLATFORM_NAME|urlencode }}">
+                            or use your mail app
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-3 mb-4">
+                <div class="col-md-4">
+                    <a class="card h-100 p-3 border rounded-4 text-decoration-none contact-tile"
+                       href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Test%20or%20attempt%20issue%20on%20{{ PLATFORM_NAME|urlencode }}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-clipboard2-check fs-4 text-primary mb-2" aria-hidden="true"></i>
+                        <span class="fw-bold d-block">Test or attempt issue</span>
+                        <span class="text-muted small">Timer, submission, result or answer key.</span>
+                    </a>
+                </div>
+                <div class="col-md-4">
+                    <a class="card h-100 p-3 border rounded-4 text-decoration-none contact-tile"
+                       href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Billing%20or%20payment%20on%20{{ PLATFORM_NAME|urlencode }}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-receipt fs-4 text-primary mb-2" aria-hidden="true"></i>
+                        <span class="fw-bold d-block">Billing and payments</span>
+                        <span class="text-muted small">Packs, activation codes or a failed checkout.</span>
+                    </a>
+                </div>
+                <div class="col-md-4">
+                    <a class="card h-100 p-3 border rounded-4 text-decoration-none contact-tile"
+                       href="{{ PLATFORM_SUPPORT_GMAIL }}&amp;su=Institutional%20setup%20for%20{{ PLATFORM_NAME|urlencode }}"
+                       target="_blank" rel="noopener">
+                        <i class="bi bi-buildings fs-4 text-primary mb-2" aria-hidden="true"></i>
+                        <span class="fw-bold d-block">Institute or coaching setup</span>
+                        <span class="text-muted small">Batches, classrooms and bulk papers.</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="card p-4 shadow-sm border rounded-4">
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <h2 class="footer-heading mb-2">Business details</h2>
+                        <p class="small text-muted mb-1">Registered as <strong>{{ PLATFORM_NAME }}</strong> — a proprietorship of Ankit Tiwari.</p>
+                        <p class="small text-muted mb-0">Bihar, India</p>
+                    </div>
+                    <div class="col-md-6">
+                        <h2 class="footer-heading mb-2">Before you write</h2>
+                        <p class="small text-muted mb-0">Payments are running in verification mode, so a paid pack may not activate yet. Mention your registered email and the test name — it saves a round trip.</p>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
 </div>
 {% endblock %}
-

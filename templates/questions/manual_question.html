@@ -1,7 +1,7 @@
 {% extends 'dashboard_base.html' %}
 {% block title %}Add missing question | {{ PLATFORM_NAME }}{% endblock %}
 {% block dashboard_content %}
-<div class="d-flex justify-content-between mb-4"><div><h2 class="fw-bold">Add a missing question</h2><p class="text-muted">{{ paper.title }} · {{ paper.total_pages }} pages</p></div><a class="btn btn-outline-secondary align-self-start" href="{% url 'questions:paper_review' paper.pk %}">Back to review</a></div>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-4"><div><h2 class="fw-bold">Add a missing question</h2><p class="text-muted">{{ paper.title }} · {{ paper.total_pages }} pages</p></div><a class="btn btn-outline-secondary align-self-start" href="{% url 'questions:paper_review' paper.pk %}">Back to review</a></div>
 <div class="card p-4 shadow-sm"><p>Enter the question as printed. You can add options and crop diagrams on the next screen. The answer key will be blank.</p>
 <form method="post">{% csrf_token %}
   <div class="row g-3"><div class="col-md-3"><label class="form-label" for="number">Question number</label><input id="number" name="question_number" type="number" min="1" max="100000" class="form-control" value="{{ values.question_number }}" required></div>

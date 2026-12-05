@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+
+{% block title %}Terms &amp; Conditions{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+    <div class="row justify-content-center">
+        <div class="col-lg-9">
+            <div class="mb-4">
+                <span class="badge text-bg-primary-subtle text-primary border border-primary-subtle mb-2 px-3 py-1">Legal</span>
+                <h1 class="fw-bold mb-2">Terms &amp; Conditions</h1>
+                <p class="text-muted mb-0">{{ POLICY.entity }} · {{ POLICY.address }} · Last updated {{ POLICY.effective_date }}</p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">1. Who we are</h2>
+                <p class="text-muted mb-0">
+                    {{ POLICY.entity }} ("we", "us") runs this mock-test platform at this website. It is a
+                    proprietorship of {{ POLICY.owner }}, {{ POLICY.address }}. You can reach us at
+                    <a href="mailto:{{ POLICY.email }}">{{ POLICY.email }}</a>{% if POLICY.phone %}, or on {{ POLICY.phone }}{% endif %}.
+                    {% if POLICY.gstin %}<br>GSTIN: {{ POLICY.gstin }}.{% endif %}
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">2. Eligibility and your account</h2>
+                <ul class="text-muted mb-0">
+                    <li>You must be 13 years or older to use the platform. If you are under 18, a parent or guardian must agree to these terms on your behalf.</li>
+                    <li>Give accurate details when you register. One account is for one person.</li>
+                    <li>You are responsible for keeping your password safe and for everything done with your account.</li>
+                    <li>We may suspend or close an account that is shared, resold, or used to copy or republish content.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">3. Tests, series and access</h2>
+                <ul class="text-muted mb-0">
+                    <li>Each numbered series opens with a free first test. Later tests unlock only after a successful payment.</li>
+                    <li>Access is personal, tied to your account, and cannot be transferred or resold.</li>
+                    <li>A test window, once begun, runs against a server clock. Answers saved after the deadline are not counted.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">4. Payments</h2>
+                <ul class="text-muted mb-0">
+                    <li>Payments are processed by Razorpay. Prices are shown in Indian Rupees on the pricing page.</li>
+                    <li>We never see or store your card, UPI or net-banking credentials.</li>
+                    <li>Access is granted when the payment provider confirms the payment. If money leaves your account without access, write to us and we will fix it or refund it.</li>
+                    <li>Refunds and cancellations are governed by our
+                        <a href="{% url 'core:refund_policy' %}">Refund &amp; Cancellation Policy</a>.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">5. Content and intellectual property</h2>
+                <ul class="text-muted mb-0">
+                    <li>Questions, solutions, papers, layouts and branding belong to us or are used with permission.</li>
+                    <li>You may not copy, screenshot, record, scrape, resell or republish any part of the platform.</li>
+                    <li>Material taken from third-party sources is never presented as our own content.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">6. Acceptable use</h2>
+                <p class="text-muted mb-0">
+                    No cheating, automation, scraping, attempts to break or probe security, or uploading of
+                    unlawful material. Breaking these rules can end your access without a refund.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">7. Marks, analysis and no guarantee</h2>
+                <p class="text-muted mb-0">
+                    Marks, ranks and analysis are practice feedback. They are not an official examination
+                    result, and we do not promise any score, rank, percentile or admission outcome.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">8. Availability and changes</h2>
+                <ul class="text-muted mb-0">
+                    <li>We aim to stay online, but we do not guarantee uninterrupted or error-free service. Maintenance is announced where possible.</li>
+                    <li>We may update these terms. The version on this page, with the date shown above, is the one that applies.</li>
+                </ul>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">9. Limitation of liability</h2>
+                <p class="text-muted mb-0">
+                    To the extent permitted by law, our total liability for any claim connected with the
+                    platform is limited to the amount you paid us in the three months before the claim.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border mb-4">
+                <h2 class="h5 fw-bold">10. Governing law</h2>
+                <p class="text-muted mb-0">
+                    These terms are governed by the laws of India. Courts at {{ POLICY.jurisdiction }} have
+                    exclusive jurisdiction over any dispute.
+                </p>
+            </div>
+
+            <div class="card p-4 shadow-sm border">
+                <h2 class="h5 fw-bold">11. Contact</h2>
+                <p class="text-muted mb-0">
+                    Questions about these terms: <a href="mailto:{{ POLICY.email }}">{{ POLICY.email }}</a>.
+                    Our <a href="{% url 'core:privacy' %}">Privacy Policy</a> explains what data we hold.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

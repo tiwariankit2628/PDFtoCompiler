@@ -5,11 +5,26 @@ Pillow>=10.4.0
 PyMuPDF>=1.24.14,<2.0
 pypdf>=5.0.0
 pytesseract>=0.3.10
+# Offline English language data for local answer-key OCR; installed with the
+# project, so a separate system Tesseract install is not required for this path.
+tessdata.fast-eng==1.0.0
 celery>=5.4.0
 redis>=5.0.0
 razorpay>=1.4.1
 whitenoise>=6.7.0
 requests>=2.32.0
+# Official verifier for Google OpenID Connect ID tokens (Google Sign-In).
+google-auth>=2.60,<3
+# Password hashing: Argon2id (memory-hard) with PBKDF2 kept for old hashes.
+argon2-cffi>=23.1
+# Founder step-up authentication: encrypted, server-provisioned TOTP secrets.
+pyotp>=2.9,<3
+cryptography>=50,<51
 # Optional: pure-Python, offline QR codes for classroom join links. The app
 # degrades gracefully (Copy Code / Copy Link) when this is not installed.
 segno>=1.6.0
+
+# Production WSGI server (systemd unit in deploy/systemd).
+gunicorn>=23,<24
+# Optional error reporting; active only when SENTRY_DSN is set.
+sentry-sdk[django]>=2.19,<3

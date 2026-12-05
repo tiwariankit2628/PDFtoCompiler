@@ -1,0 +1,129 @@
+/* Full-screen crop viewer shared by the exam session and the result review. */
+.pz-open { overflow: hidden; }
+
+.pz-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1090;
+    background: #101512;
+    display: flex;
+    flex-direction: column;
+    overscroll-behavior: contain;
+    touch-action: none;
+}
+
+.pz-overlay[hidden] { display: none; }
+
+.pz-bar {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    padding: max(.4rem, env(safe-area-inset-top)) .6rem .4rem;
+    background: rgba(16, 21, 18, .96);
+    border-bottom: 1px solid rgba(255, 255, 255, .12);
+    flex: 0 0 auto;
+}
+
+.pz-btn {
+    min-width: 44px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgba(255, 255, 255, .22);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .08);
+    color: #fff;
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.pz-btn:hover { background: rgba(255, 255, 255, .16); }
+.pz-btn:focus-visible { outline: 3px solid #ffb59f; outline-offset: 2px; }
+.pz-text { font-size: .95rem; padding: 0 .85rem; }
+.pz-close { margin-left: auto; font-size: 1.4rem; }
+
+.pz-scale {
+    min-width: 3.2rem;
+    text-align: center;
+    color: #e7efe5;
+    font-size: .85rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.pz-stage {
+    position: relative;
+    flex: 1 1 auto;
+    overflow: hidden;
+    touch-action: none;
+    cursor: grab;
+    /* A faint grid helps the eye follow a pan on a big white crop. */
+    background-image: linear-gradient(rgba(255, 255, 255, .04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, .04) 1px, transparent 1px);
+    background-size: 28px 28px;
+}
+
+.pz-stage:active { cursor: grabbing; }
+
+.pz-img {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    max-width: none;
+    max-height: none;
+    background: #fff;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, .5);
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+/* Inline crops: full width of the question pane on a phone, and an obvious
+   "full screen" affordance under the picture. */
+.crop-zoom-trigger {
+    position: relative;
+    width: 100%;
+    display: block;
+    max-width: 100%;
+    margin-inline: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: zoom-in;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.crop-zoom-trigger:focus-visible { outline: 3px solid #b83d27; outline-offset: 3px; }
+
+/* A trigger that must hug its picture (an option figure, a solution thumbnail)
+   so the "Tap to zoom" pill sits on the image corner, not in empty space. */
+.crop-zoom-trigger.crop-zoom-hug { display: inline-block; width: auto; }
+.crop-zoom-hug img { width: auto; }
+
+.crop-zoom-trigger::after {
+    content: "\26F6  Tap to zoom";
+    position: absolute;
+    right: .5rem;
+    bottom: .5rem;
+    padding: .25rem .55rem;
+    border-radius: 999px;
+    background: rgba(22, 31, 25, .82);
+    color: #fff;
+    font-size: .72rem;
+    letter-spacing: .01em;
+    pointer-events: none;
+}
+
+@media (max-width: 767.98px) {
+    /* Let the crop use the full width of the screen: every extra pixel of
+       width is an extra pixel of printed text. The pane's own 1rem padding is dead width on a phone: pull the crop out
+       to both screen edges. Width stays auto so the negative margins are spent
+       on both sides instead of pushing a 100%-wide box past the edge. */
+    #question-crop-box { margin-inline: -1rem; width: auto; }
+    #question-crop-box .crop-zoom-trigger { border-radius: 0; }
+    #question-crop-box .crop-zoom-trigger img { border-radius: 0; width: 100%; }
+    .crop-zoom-trigger::after { font-size: .78rem; right: .75rem; bottom: .75rem; }
+}

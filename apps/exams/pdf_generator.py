@@ -7,6 +7,7 @@ and subject-wise performance diagnostics.
 import io
 from decimal import Decimal
 import pymupdf as fitz
+from django.conf import settings
 from django.utils import timezone
 
 
@@ -55,7 +56,7 @@ def generate_student_scorecard_pdf(attempt, analytics):
     # Watermark / Tag
     page.insert_text(
         fitz.Point(440, 44),
-        "VERIFIED RESULT",
+        "RECORDED RESULT" if attempt.has_legacy_key_snapshots else "VERIFIED RESULT",
         fontsize=10,
         fontname="helv",
         color=(1, 1, 1),
@@ -117,13 +118,18 @@ def generate_student_scorecard_pdf(attempt, analytics):
     page.insert_text(fitz.Point(45 + (card_width + card_gap) * 3, y_scores + 48), pctl_str, fontsize=14, fontname="helv", color=HEADER_BG)
     page.insert_text(fitz.Point(45 + (card_width + card_gap) * 3, y_scores + 64), "Relative Standing", fontsize=8, fontname="helv", color=TEXT_MUTED)
 
+    if attempt.has_legacy_key_snapshots:
+        page.insert_text(fitz.Point(38, 305),
+                         "Earlier key details were not recorded; the saved result was not recalculated.",
+                         fontsize=7, fontname="helv", color=TEXT_MUTED)
+
     # 4. Question Breakdown Strip
     y_strip = 310
     strip_rect = fitz.Rect(35, y_strip, 560, y_strip + 36)
     page.draw_rect(strip_rect, color=BORDER_COLOR, fill=LIGHT_GRAY, width=1)
     page.insert_text(
         fitz.Point(45, y_strip + 22),
-        f"Total Questions: {analytics['total_questions']}   |   Correct: {analytics['correct_count']}   |   Incorrect: {analytics['incorrect_count']}   |   Unattempted: {analytics['unattempted_count']}   |   Accuracy: {analytics['accuracy_percentage']}%   |   Time: {analytics['total_time_minutes']} Mins",
+        f"Questions: {analytics['total_questions']}  |  Correct: {analytics['correct_count']}  |  Partial: {analytics['partial_count']}  |  Incorrect: {analytics['incorrect_count']}  |  Unattempted: {analytics['unattempted_count']}  |  Accuracy: {analytics['accuracy_percentage']}%  |  Time: {analytics['total_time_minutes']} min",
         fontsize=8.5,
         fontname="helv",
         color=TEXT_DARK,
@@ -201,7 +207,7 @@ def generate_student_scorecard_pdf(attempt, analytics):
     now_str = timezone.now().strftime("%Y-%m-%d %H:%M:%S UTC")
     page.insert_text(
         fitz.Point(35, y_footer + 18),
-        f"This document is an authentic digitally generated scorecard issued by the TestForge CBT Examination Engine. Issued on {now_str}.",
+        f"This document is an authentic digitally generated scorecard issued by the {settings.PLATFORM_NAME} examination engine. Issued on {now_str}.",
         fontsize=7.5,
         fontname="helv",
         color=TEXT_MUTED,
