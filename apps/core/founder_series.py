@@ -70,9 +70,9 @@ class SeriesForm(forms.Form):
     def __init__(self, *args, series=None, **kwargs):
         self.series = series
         super().__init__(*args, **kwargs)
-        track = (series.track if series else self.data.get("track") or self.initial.get("track")
-                 or self.fields["track"].choices[0][0])
-        self.fields["pattern"].queryset = ExamPattern.objects.filter(is_active=True, track=track)
+        # Every active pattern is listed so switching the track never shows an
+        # empty menu; a pattern from the wrong track is refused by clean_pattern.
+        self.fields["pattern"].queryset = ExamPattern.objects.filter(is_active=True)
         if series:
             self.fields["track"].disabled = True
             self.initial["track"] = series.track
@@ -84,6 +84,13 @@ class SeriesForm(forms.Form):
                     description=series.description, expected_tests=series.expected_tests,
                     price=Decimal(series.price_paise) / 100, free_test_count=series.free_test_count,
                     release_mode=series.release_mode, pattern=series.pattern_id)
+
+    def clean_pattern(self):
+        pattern = self.cleaned_data.get("pattern")
+        track = self.cleaned_data.get("track") or (self.series.track if self.series else None)
+        if pattern is not None and track is not None and pattern.track != track:
+            raise forms.ValidationError(f"{pattern.name} belongs to a different exam track.")
+        return pattern
 
     def clean(self):
         data = super().clean()
@@ -681,6 +688,13 @@ class AdminSeriesCreateForm(forms.ModelForm):
         self.fields["pattern"].required = False
         self.fields["pattern"].help_text = ("Every uploaded paper is checked against this pattern "
                                             "before the test can be published.")
+
+    def clean_pattern(self):
+        pattern = self.cleaned_data.get("pattern")
+        track = self.cleaned_data.get("track")
+        if pattern is not None and track and pattern.track != track:
+            raise forms.ValidationError(f"{pattern.name} belongs to a different exam track.")
+        return pattern
 
     def clean_price(self):
         value = self.cleaned_data.get("price")

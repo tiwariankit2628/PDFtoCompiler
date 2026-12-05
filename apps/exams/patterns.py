@@ -323,12 +323,13 @@ def exam_pattern_problems(exam, pattern):
     if it was published before the pattern was introduced.
     """
     plan = section_plan(pattern)
+    by_number = {number: plan_entry for plan_entry in plan for number in plan_entry.numbers}
     items = list(exam.exam_questions.select_related("question").order_by("order"))
     problems = []
     if len(items) != pattern.expected_questions:
         problems.append(f"The test has {len(items)} questions; the pattern has {pattern.expected_questions}.")
     for index, item in enumerate(items, 1):
-        expected = plan_by_number(pattern).get(index)
+        expected = by_number.get(index)
         if expected is None:
             problems.append(f"Question {index} has no section in the pattern.")
             continue
