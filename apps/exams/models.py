@@ -6,6 +6,102 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 
+class ExamPattern(models.Model):
+    """A published exam pattern: how many questions, in which sections, marked how.
+
+    The numbering contract is deliberately data, not code. NTA changed the JEE
+    Main paper from 90 questions (10 numerical, attempt any five, per subject)
+    to 75 (five numerical, all compulsory) with the 2025 bulletin, and it can
+    change again. A new bulletin should be a new row here, never a deploy.
+
+    A pattern is also the section map used when a founder uploads a paper: the
+    question number decides the subject, section and type, and the extractor
+    only has to agree with it. Guessing a section from layout is the least
+    reliable part of PDF extraction; declaring it is exact.
+    """
+
+    class AnswerFormat(models.TextChoices):
+        INTEGER = "integer", "Integer only (answer rounded to nearest integer)"
+        DECIMAL = "decimal", "Decimal value allowed"
+
+    name = models.CharField("Pattern name", max_length=80, unique=True)
+    from apps.core.exam_targets import ExamTrack
+    track = models.CharField(max_length=12, choices=ExamTrack.choices, db_index=True)
+    expected_questions = models.PositiveSmallIntegerField("Questions in the paper", default=75)
+    duration_minutes = models.PositiveSmallIntegerField("Duration (minutes)", default=180)
+    positive_marks = models.DecimalField("Marks for a correct answer", max_digits=5, decimal_places=2, default=4)
+    negative_marks = models.DecimalField("Penalty for a wrong answer", max_digits=5, decimal_places=2, default=1)
+    # JEE Main accepts the nearest integer; asking for decimals is a separate
+    # decision per pattern, never an assumption inside the CBT.
+    answer_format = models.CharField(max_length=10, choices=AnswerFormat.choices, default=AnswerFormat.INTEGER)
+    decimal_places = models.PositiveSmallIntegerField("Decimal places (decimal patterns only)", default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Exam pattern"
+        verbose_name_plural = "Exam patterns"
+        ordering = ["track", "name"]
+        constraints = [
+            models.CheckConstraint(condition=models.Q(expected_questions__gte=1, expected_questions__lte=500),
+                                   name="pattern_expected_1_to_500"),
+            models.CheckConstraint(condition=models.Q(decimal_places__lte=6), name="pattern_decimals_up_to_6"),
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.expected_questions} questions)"
+
+    @property
+    def question_numbers(self):
+        return range(1, self.expected_questions + 1)
+
+    def section_for(self, number):
+        """Return the declared section for a printed question number, or None."""
+        for section in self.sections.all():
+            if section.from_number <= number <= section.to_number:
+                return section
+        return None
+
+
+class PatternSection(models.Model):
+    """One contiguous block of numbers: e.g. Q21-Q25, numerical, Physics."""
+
+    class SectionType(models.TextChoices):
+        MCQ_SINGLE = "mcq_single", "Multiple choice (single correct)"
+        MCQ_MULTIPLE = "mcq_multiple", "Multiple choice (multiple correct)"
+        NUMERICAL = "numerical", "Numerical / integer value"
+
+    pattern = models.ForeignKey(ExamPattern, on_delete=models.CASCADE, related_name="sections")
+    order = models.PositiveSmallIntegerField(default=1)
+    label = models.CharField("Section label shown to students", max_length=100)
+    subject = models.CharField("Subject", max_length=60)
+    question_type = models.CharField(max_length=20, choices=SectionType.choices, default=SectionType.MCQ_SINGLE)
+    from_number = models.PositiveSmallIntegerField("First question number")
+    to_number = models.PositiveSmallIntegerField("Last question number")
+
+    class Meta:
+        verbose_name = "Pattern section"
+        verbose_name_plural = "Pattern sections"
+        ordering = ["order", "from_number"]
+        constraints = [
+            models.UniqueConstraint(fields=["pattern", "order"], name="one_pattern_section_order"),
+            models.CheckConstraint(condition=models.Q(from_number__gte=1), name="pattern_section_from_at_least_1"),
+            models.CheckConstraint(condition=models.Q(to_number__gte=models.F("from_number")),
+                                   name="pattern_section_to_after_from"),
+        ]
+
+    def __str__(self):
+        return f"{self.label} (Q{self.from_number}-Q{self.to_number})"
+
+    @property
+    def count(self):
+        return self.to_number - self.from_number + 1
+
+    @property
+    def is_numerical(self):
+        return self.question_type == self.SectionType.NUMERICAL
+
+
 class Category(models.Model):
     """
     Dynamic examination category (e.g. Competitive Exams, Engineering & Medical,
@@ -123,6 +219,17 @@ class Exam(models.Model):
     # selection buttons below; answers are still bound by option id, so scoring is
     # unchanged. Enabling this forces options into fixed A..E order (see views).
     image_first_mode = models.BooleanField("Image-first display", default=False)
+    # Numeric entry rule, copied from the exam pattern when a test is published
+    # (never read live from the pattern, so editing a pattern cannot silently
+    # change the rules of a paper a student already paid for).
+    answer_format = models.CharField(
+        "Numerical answer format", max_length=10, default="decimal",
+        choices=[("integer", "Integer only"), ("decimal", "Decimal allowed")],
+        help_text="Integer patterns reject 2.5 in a numerical answer, exactly like JEE Main.",
+    )
+    decimal_places = models.PositiveSmallIntegerField("Decimal places accepted", default=6)
+    pattern_name = models.CharField("Published under pattern", max_length=80, blank=True,
+                                    help_text="Snapshot of the pattern used at publication.")
     # Strict Exam Mode (teacher-led tests only): disclosed three-warning page-switch
     # rule. Scoped to this exam; never changes other exams or private practice.
     strict_exam_mode = models.BooleanField(
@@ -976,6 +1083,10 @@ class TestSeries(models.Model):
     # Zero makes the whole series free. Paid access is bound to this series ID.
     price_paise = models.PositiveIntegerField(default=29900)
     release_mode = models.CharField(max_length=16, choices=ReleaseMode.choices, default=ReleaseMode.LEGACY)
+    # Optional exam pattern; when set, every uploaded paper must match it before
+    # a slot can be published.
+    pattern = models.ForeignKey(ExamPattern, on_delete=models.PROTECT, null=True, blank=True,
+                                related_name="series")
     # Only the original JEE/NEET series can inherit historical track-wide grants.
     legacy_product = models.CharField(max_length=32, null=True, blank=True, unique=True, editable=False)
     is_active = models.BooleanField(default=True)

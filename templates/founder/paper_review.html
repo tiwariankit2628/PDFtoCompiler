@@ -10,6 +10,35 @@
 <div class="notice notice-warn"><strong>Review against the original:</strong> extraction is best-effort. Check text, choices, formulas, diagrams, crops, marking and keys. A source image may itself contain printed answers even if answer-key release is delayed.</div>
 {% if unassigned_figure_count %}<div class="notice notice-warn">{{ unassigned_figure_count }} image candidate{{ unassigned_figure_count|pluralize }} unassigned. <a href="{% url 'founder:figure_pool' paper.pk %}">Review image pool</a>.</div>{% endif %}
 {% if slot.exam_id %}<div class="notice notice-info">This test already has a published snapshot. Editing the source does not change that test or regrade existing results.</div>{% else %}
+{% if pattern_report %}
+<section class="surface" id="pattern-check">
+  <p class="eyebrow">EXAM PATTERN</p>
+  <h2>Pattern check · {{ pattern_report.pattern_name }}</h2>
+  <p class="small-note">{{ pattern_report.found_total }} of {{ pattern_report.expected_total }} questions found.
+    {% if pattern_report.ok %}Every number and section agrees with the pattern.{% else %}This paper cannot be published until the points below are resolved.{% endif %}</p>
+  <div class="table-responsive"><table class="table small align-middle">
+    <thead><tr><th>Section</th><th>Type</th><th>Questions</th><th>Found</th><th>Missing</th><th>Wrong type</th></tr></thead>
+    <tbody>{% for section in pattern_report.sections %}
+      <tr>
+        <td>{{ section.label }}</td>
+        <td>{% if section.question_type == 'numerical' %}Numerical (no choices){% elif section.question_type == 'mcq_multiple' %}Multiple correct{% else %}Single correct{% endif %}</td>
+        <td>{{ section.expected }}</td>
+        <td>{% if section.complete %}{{ section.found }}{% else %}<strong>{{ section.found }}</strong>{% endif %}</td>
+        <td>{% if section.missing %}{% for number in section.missing %}Q{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}—{% endif %}</td>
+        <td>{% if section.wrong_type %}{% for number in section.wrong_type %}Q{{ number }}{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}—{% endif %}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table></div>
+  {% if pattern_report.issues %}<div class="notice notice-warn"><strong>Blocks publication:</strong><ul>{% for issue in pattern_report.issues %}<li>{{ issue }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" action="{% url 'founder:paper_apply_pattern' paper.pk %}">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.path }}">
+    <button class="button button-light" {% if slot.exam_id %}disabled{% endif %}>Set question types from the pattern</button>
+    <span class="small-note">Numerical sections become no-choice questions; a contradiction is flagged, never deleted.</span>
+  </form>
+</section>
+{% elif pattern_error %}
+<div class="notice notice-warn"><strong>The exam pattern is misconfigured:</strong> {{ pattern_error }}</div>
+{% endif %}
 <form class="surface founder-form" method="post" novalidate>{% csrf_token %}<h2>Create the reviewed test</h2><p class="small-note">All included questions need a human-confirmed answer key. The test becomes available according to this series' publishing setting.</p>
 {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
 <div class="founder-form-grid">{% for field in form %}<div class="field{% if field.name == 'answer_key_text' or field.field.widget.input_type == 'checkbox' %} field-wide{% endif %}">{% if field.field.widget.input_type == 'checkbox' %}<label class="founder-check">{{ field }} {{ field.label }}</label>{% else %}<label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} *{% endif %}</label>{{ field }}{% endif %}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}{% for error in field.errors %}<span class="form-error" role="alert">{{ error }}</span>{% endfor %}</div>{% endfor %}</div><div class="form-actions"><button class="button button-coral" {% if not total_questions %}disabled{% endif %}>Create reviewed test</button></div></form>{% endif %}

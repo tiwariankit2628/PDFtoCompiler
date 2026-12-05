@@ -26,6 +26,7 @@ urlpatterns = [
     path("series/<int:series_pk>/tests/<int:pk>/reorder/", founder_series.FounderSeriesReorderView.as_view(), name="series_reorder"),
     path("series/tests/<int:pk>/release-keys/", founder_series.FounderSeriesReleaseKeysView.as_view(), name="series_release_keys"),
     path("papers/<int:pk>/review/", founder_series.FounderPaperReviewView.as_view(), name="paper_review"),
+    path("papers/<int:pk>/apply-pattern/", founder_series.FounderApplyPatternView.as_view(), name="paper_apply_pattern"),
     path("papers/<int:pk>/solutions/", founder_series.FounderPaperSolutionsView.as_view(), name="paper_solutions"),
     path("papers/<int:pk>/solutions/crop/<int:number>/", founder_series.FounderSolutionCropView.as_view(),
          name="paper_solution_crop"),

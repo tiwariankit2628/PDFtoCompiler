@@ -191,31 +191,42 @@ def _copy_private_image(source, destination, created_files):
         raise ValueError("A reviewed image is unavailable. Check or replace it before creating the test.") from exc
 
 
-def _copy_reviewed_questions(exam, paper, included, answer_keys, created_files, creator):
+def _copy_reviewed_questions(exam, paper, included, answer_keys, created_files, creator, plan=None):
     """Copy reviewed questions and assets into exclusive private snapshots.
 
     The caller owns a database transaction and deletes ``created_files`` if it
     rolls back. Source PDFs, reviewed items and existing tests are never edited.
+
+    ``plan`` is an optional ``{printed number: SectionPlan}`` map from an exam
+    pattern. When given, the declared section, subject, question type and marks
+    win over whatever the extractor guessed and over the paper-wide subject, so a
+    75-question JEE paper becomes the six sections students actually sit. A
+    numerical section never gets option rows, even if the extractor produced
+    some: a numerical question graded against a choice is unanswerable.
     """
     for position, staged in enumerate(included, 1):
         supplied = answer_keys.get(staged.question_number)
         correct = supplied if supplied is not None else confirmed_staged_key(staged, AnswerStatus.MANUALLY_VERIFIED)
-        is_typed = staged.detected_type in (ExtractedQuestion.DetectedType.MULTIPLE, ExtractedQuestion.DetectedType.NUMERICAL)
-        labels = (set(answer_keys_set(correct)) if staged.detected_type == ExtractedQuestion.DetectedType.MULTIPLE
-                  else {correct} if staged.detected_type == ExtractedQuestion.DetectedType.SINGLE and correct else set())
+        section = (plan or {}).get(staged.question_number)
+        question_type = section.question_type if section else staged.detected_type
+        is_numerical = question_type == ExtractedQuestion.DetectedType.NUMERICAL
+        is_typed = question_type in (ExtractedQuestion.DetectedType.MULTIPLE, ExtractedQuestion.DetectedType.NUMERICAL)
+        labels = (set(answer_keys_set(correct)) if question_type == ExtractedQuestion.DetectedType.MULTIPLE
+                  else {correct} if question_type == ExtractedQuestion.DetectedType.SINGLE and correct else set())
         snapshot = Question(
             is_classroom_snapshot=True, is_image_first=staged.is_image_first,
-            question_type=staged.detected_type, typed_key_verified=bool(is_typed and correct),
-            numeric_key=Decimal(correct) if correct and staged.detected_type == ExtractedQuestion.DetectedType.NUMERICAL else None,
+            question_type=question_type, typed_key_verified=bool(is_typed and correct),
+            numeric_key=Decimal(correct) if correct and is_numerical else None,
             numeric_tolerance=staged.numeric_tolerance, multi_scoring_mode=staged.multi_scoring_mode,
             partial_credit_per_choice=staged.partial_credit_per_choice,
             answer_status=AnswerStatus.MANUALLY_VERIFIED if correct else AnswerStatus.NEEDS_REVIEW,
             category=paper.category, creator=creator, source_paper=paper, target_type=paper.target_type,
-            subject=paper.subject or "General", topic=paper.target_exam,
+            subject=(section.subject if section else (paper.subject or "General")), topic=paper.target_exam,
             question_text=staged.question_text, tables=staged.tables,
             source_regions=staged.source_regions, primary_image_region=staged.primary_image_region,
-            explanation=staged.explanation, positive_marks=staged.positive_marks,
-            negative_marks=staged.negative_marks,
+            explanation=staged.explanation,
+            positive_marks=(section.positive_marks if section else staged.positive_marks),
+            negative_marks=(section.negative_marks if section else staged.negative_marks),
         )
         _copy_private_image(staged.private_image, snapshot.private_image, created_files)
         # The reviewed solution cut travels with the question: it becomes part of
@@ -223,7 +234,7 @@ def _copy_reviewed_questions(exam, paper, included, answer_keys, created_files, 
         _copy_private_image(staged.solution_image, snapshot.solution_image, created_files)
         snapshot.save()
         options = {}
-        for index, option in enumerate(staged.options):
+        for index, option in enumerate(() if is_numerical else staged.options):
             key = option["key"].strip().upper()
             options[key] = QuestionOption.objects.create(
                 question=snapshot, option_key=key, option_text=option.get("text", ""),
@@ -239,9 +250,11 @@ def _copy_reviewed_questions(exam, paper, included, answer_keys, created_files, 
                                   bounding_box=figure.bounding_box, source=figure.source)
             _copy_private_image(figure.private_image, copy.private_image, created_files)
             copy.save()
-        ExamQuestion.objects.create(exam=exam, question=snapshot, order=position,
-                                    section=paper.subject or "General", positive_marks=staged.positive_marks,
-                                    negative_marks=staged.negative_marks)
+        ExamQuestion.objects.create(
+            exam=exam, question=snapshot, order=position,
+            section=(section.label if section else (paper.subject or "General")),
+            positive_marks=(section.positive_marks if section else staged.positive_marks),
+            negative_marks=(section.negative_marks if section else staged.negative_marks))
 
 
 class ClassroomPaperReviewView(PrivateClassroomMixin, View):

@@ -766,8 +766,12 @@
                 const multiple = q.question_type === 'mcq_multiple';
                 const numerical = q.question_type === 'numerical';
                 if (!Array.isArray(q.selected_option_ids)) q.selected_option_ids = [];
+                const integerPaper = q.answer_format === 'integer';
+                const decimalRule = Number.isInteger(q.decimal_places) ? q.decimal_places : 6;
                 answerInstruction.textContent = numerical
-                    ? 'Enter your numerical answer (up to 12 integer digits and 6 decimal places).'
+                    ? (integerPaper
+                        ? 'Enter your answer as a whole number. This paper accepts the nearest integer, for example 5 or -2.'
+                        : `Enter your numerical answer (up to 12 integer digits and ${decimalRule} decimal place(s)).`)
                     : multiple ? (q.multi_scoring_mode === 'per_correct'
                         ? `Select all correct choices. A correct subset earns ${q.partial_credit_per_choice} per choice, up to full marks; any wrong choice incurs the penalty.`
                         : 'Select all correct choices. Full marks require the exact set; other selections incur the penalty.')
@@ -781,14 +785,23 @@
                     label.htmlFor = 'numerical-answer'; label.className = 'form-label fw-semibold';
                     label.textContent = 'Your answer';
                     const input = document.createElement('input');
-                    input.id = 'numerical-answer'; input.type = 'text'; input.inputMode = 'decimal';
-                    input.maxLength = 20; input.autocomplete = 'off'; input.className = 'form-control';
+                    input.id = 'numerical-answer'; input.type = 'text';
+                    input.inputMode = integerPaper ? 'numeric' : 'decimal';
+                    input.maxLength = integerPaper ? 14 : 20; input.autocomplete = 'off'; input.className = 'form-control';
                     input.style.maxWidth = '20rem'; input.value = q.numerical_response || '';
+                    if (integerPaper) { input.title = 'Whole numbers only'; }
                     input.setAttribute('aria-describedby', 'question-answer-instruction');
                     input.addEventListener('input', () => {
                         if (isSubmitting) return;
                         q.numerical_response = input.value.trim();
-                        const valid = !q.numerical_response || /^[+-]?(?:\d{1,12}(?:\.\d{1,6})?|\.\d{1,6})$/.test(q.numerical_response);
+                        // Integer papers (JEE Main) accept whole numbers only, and the
+                        // server enforces the same rule. This check exists so a candidate
+                        // sees the problem before the save is refused.
+                        const looksNumeric = /^[+-]?(?:\d{1,12}(?:\.\d+)?|\.\d+)$/.test(q.numerical_response);
+                        const dot = q.numerical_response.indexOf('.');
+                        const decimalsUsed = dot === -1 ? 0 : q.numerical_response.length - dot - 1;
+                        const valid = !q.numerical_response || (looksNumeric
+                            && (integerPaper ? decimalsUsed === 0 : decimalsUsed <= decimalRule));
                         if (valid && q.numerical_response) q.legacy_selection = false;
                         if (valid) saveAndNavigate(null, 'navigate');
                         else {

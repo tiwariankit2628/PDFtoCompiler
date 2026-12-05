@@ -113,6 +113,10 @@ def slot_blockers(slot):
         problems.append("The test is attached to a classroom session.")
     if exam.end_time and exam.end_time <= timezone.now():
         problems.append("The test window has already ended.")
+    pattern = slot.series.pattern
+    if pattern is not None:
+        from .patterns import exam_pattern_problems
+        problems.extend(exam_pattern_problems(exam, pattern))
     problems.extend(_private_snapshot_problems(exam))
     if _missing_private_images(exam):
         problems.append("A private question image file is missing from storage.")

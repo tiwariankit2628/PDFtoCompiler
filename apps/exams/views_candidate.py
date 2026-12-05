@@ -589,6 +589,9 @@ class ExamSessionView(ActiveUserRequiredMixin, View):
                     "positive_marks": float(eq.positive_marks),
                     "negative_marks": float(eq.negative_marks),
                     "question_type": q.question_type,
+                    # Input grammar of this paper (JEE Main: whole numbers only).
+                    "answer_format": exam.answer_format,
+                    "decimal_places": exam.decimal_places,
                     "multi_scoring_mode": q.multi_scoring_mode,
                     "partial_credit_per_choice": str(q.partial_credit_per_choice),
                     # Only the candidate's own response, never a key.

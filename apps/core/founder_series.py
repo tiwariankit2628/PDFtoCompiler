@@ -17,10 +17,13 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views import View
 
 from apps.core.exam_targets import ExamTarget, ExamTrack, track_for_target
-from apps.exams.models import Category, Exam, ExamAttempt, SeriesSlot, TestSeries
+from apps.exams.models import Category, Exam, ExamAttempt, ExamPattern, SeriesSlot, TestSeries
+from apps.exams.patterns import (apply_section_types, check_paper_questions, integer_key_problems,
+                                 plan_by_number)
 from apps.exams.series import (series_content_complete, series_keys_confirmed,
                                series_on_sale, slot_content_ready, slot_is_free)
 from apps.exams.series_diagnostics import explain_series, slot_blockers
@@ -59,10 +62,17 @@ class SeriesForm(forms.Form):
         (TestSeries.ReleaseMode.INCREMENTAL, "Publish ready tests individually"),
         (TestSeries.ReleaseMode.TOGETHER, "Publish only when all tests are ready"),
     ])
+    pattern = forms.ModelChoiceField(label="Exam pattern", required=False, queryset=ExamPattern.objects.none(),
+        empty_label="No pattern check (not recommended for JEE/NEET)",
+        help_text="A pattern fixes the sections, question count, marking and integer-only answers. "
+                  "Every uploaded paper is checked against it before a test can be published.")
 
     def __init__(self, *args, series=None, **kwargs):
         self.series = series
         super().__init__(*args, **kwargs)
+        track = (series.track if series else self.data.get("track") or self.initial.get("track")
+                 or self.fields["track"].choices[0][0])
+        self.fields["pattern"].queryset = ExamPattern.objects.filter(is_active=True, track=track)
         if series:
             self.fields["track"].disabled = True
             self.initial["track"] = series.track
@@ -73,7 +83,7 @@ class SeriesForm(forms.Form):
                 self.initial.update(title=series.title, track=series.track, subject=series.subject,
                     description=series.description, expected_tests=series.expected_tests,
                     price=Decimal(series.price_paise) / 100, free_test_count=series.free_test_count,
-                    release_mode=series.release_mode)
+                    release_mode=series.release_mode, pattern=series.pattern_id)
 
     def clean(self):
         data = super().clean()
@@ -118,6 +128,10 @@ def _save_series(user, form, series=None):
     series.free_test_count = data["free_test_count"]
     series.price_paise = int(data["price"] * 100)
     series.release_mode = data["release_mode"]
+    pattern = data.get("pattern")
+    if pattern is not None and pattern.track != data["track"]:
+        raise ValidationError("The exam pattern belongs to a different exam track.")
+    series.pattern = pattern
     series.full_clean()
     series.save()
     existing = set(series.slots.values_list("position", flat=True))
@@ -450,6 +464,17 @@ class FounderPaperReviewView(FounderRequiredMixin, View):
             included = list(paper.extracted_questions.filter(include_in_practice=True).prefetch_related("figures").order_by("question_number", "id"))
             data["form"] = FounderPublishForm(questions=included, unassigned_count=paper.figures.filter(question__isnull=True).count())
         data["back_url"] = self.back_url(slot)
+        # Read-only pattern audit for this screen: which declared section each
+        # printed number falls in, what is missing, what contradicts the pattern.
+        pattern = slot.series.pattern
+        if pattern is not None:
+            included_rows = list(paper.extracted_questions.filter(include_in_practice=True).order_by("question_number", "id"))
+            try:
+                data["pattern_report"] = check_paper_questions(pattern, included_rows)
+            except ValueError as exc:  # a broken pattern is shown, never guessed at
+                data["pattern_report"] = None
+                data["pattern_error"] = str(exc)
+            data["pattern"] = pattern
         return context(slot=slot, **data)
 
     def get(self, request, **kwargs):
@@ -484,6 +509,20 @@ class FounderPaperReviewView(FounderRequiredMixin, View):
                 form = FounderPublishForm(request.POST, questions=included, unassigned_count=paper.figures.filter(question__isnull=True).count())
                 if not form.is_valid():
                     return render(request, self.template_name, self.get_context(paper, slot, form))
+                # The declared pattern is checked against the database rows the
+                # founder is about to publish, not against this request. A
+                # 90-question paper published as a 75-question product would
+                # teach the wrong exam, so it is refused with a readable reason.
+                pattern = series.pattern
+                plan = None
+                if pattern is not None:
+                    report = check_paper_questions(pattern, included)
+                    if not report.ok:
+                        raise ValidationError("Pattern check failed. " + " ".join(report.blockers()))
+                    key_problems = integer_key_problems(pattern, included, getattr(form, "answer_keys", {}) or {})
+                    if key_problems:
+                        raise ValidationError(" ".join(key_problems[:6]))
+                    plan = plan_by_number(pattern)
                 exam = Exam.objects.create(slug=f"series-{series.track}-{uuid.uuid4().hex}", title=paper.title,
                     category=paper.category, creator=user, status=Exam.ExamStatus.PUBLISHED,
                     subject=paper.subject, target_exam=paper.target_exam, target_type=paper.target_type,
@@ -492,8 +531,11 @@ class FounderPaperReviewView(FounderRequiredMixin, View):
                     shuffle_options=False, image_first_mode=paper.image_first,
                     strict_exam_mode=form.cleaned_data["strict_exam_mode"], show_result_immediately=True,
                     allow_review_answers=form.cleaned_data["show_results"],
+                    answer_format=(pattern.answer_format if pattern else "decimal"),
+                    decimal_places=(pattern.decimal_places if pattern else 6),
+                    pattern_name=(pattern.name if pattern else ""),
                     description="Curated test series. Scores use human-confirmed answer keys.")
-                classroom_views._copy_reviewed_questions(exam, paper, included, form.answer_keys, created_files, user)
+                classroom_views._copy_reviewed_questions(exam, paper, included, form.answer_keys, created_files, user, plan=plan)
                 exam.recalculate_marks()
                 slot.exam = exam
                 slot.full_clean()
@@ -532,6 +574,44 @@ class FounderPaperGuardMixin:
                 return super().dispatch(request, *args, **kwargs)
         request.user._founder_series_authoring = True
         return super().dispatch(request, *args, **kwargs)
+
+
+class FounderApplyPatternView(FounderRequiredMixin, FounderPaperGuardMixin, View):
+    """Set each staged question's type from the series' exam pattern.
+
+    Extraction cannot always tell a fill-in-the-blank from a four-option MCQ, and
+    guessing a type is what makes a published paper unanswerable. The pattern
+    already says Q21-Q25 are numerical, so this applies that decision to the
+    staged rows in one click. It never deletes text or options: a contradiction
+    (four choices under a numerical section) is flagged for a human instead.
+    """
+
+    def post(self, request, pk):
+        slot = owner_slot_for_paper(request.user, pk)
+        if slot is None:
+            raise Http404
+        pattern = slot.series.pattern
+        back = request.POST.get("next") or ""
+        if not url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+            back = reverse("founder:paper_review", args=[pk])
+        if pattern is None:
+            messages.error(request, "This series has no exam pattern. Choose one in the series settings first.")
+            return redirect(back)
+        if slot.exam_id:
+            messages.error(request, "This test is already published; its snapshot cannot be re-typed.")
+            return redirect(back)
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            user._founder_series_authoring = True
+            questions = list(slot.source_paper.extracted_questions.select_for_update().order_by("question_number", "id"))
+            applied, flagged = apply_section_types(pattern, questions)
+            founder_audit(user, "FOUNDER_PATTERN_TYPES_APPLIED",
+                          f"Paper {pk}: {len(applied)} type(s) set from pattern {pattern.pk}.")
+        message = f"{len(applied)} question type(s) set from {pattern.name}."
+        if flagged:
+            message += f" {len(flagged)} numerical question(s) still show extracted choices and were flagged for a key check."
+        messages.success(request, message)
+        return redirect(back)
 
 
 class FounderQuestionEditView(FounderRequiredMixin, FounderPaperGuardMixin, classroom_views.ClassroomQuestionEditView):
@@ -585,7 +665,7 @@ class AdminSeriesCreateForm(forms.ModelForm):
     class Meta:
         model = TestSeries
         fields = ["title", "track", "subject", "description", "expected_tests",
-                  "price", "free_test_count", "release_mode"]
+                  "price", "free_test_count", "release_mode", "pattern"]
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
             "price": forms.NumberInput(attrs={"step": "0.01", "min": "0"}),
@@ -594,6 +674,13 @@ class AdminSeriesCreateForm(forms.ModelForm):
     price = forms.DecimalField(label="Series Price (₹)", min_value=0, max_value=1000000,
                                decimal_places=2, max_digits=9, initial=299.00,
                                help_text="Price for full series access. Tests beyond free count require this.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["pattern"].queryset = ExamPattern.objects.filter(is_active=True)
+        self.fields["pattern"].required = False
+        self.fields["pattern"].help_text = ("Every uploaded paper is checked against this pattern "
+                                            "before the test can be published.")
 
     def clean_price(self):
         value = self.cleaned_data.get("price")
@@ -802,6 +889,20 @@ class AdminSlotReviewView(FounderRequiredMixin, View):
                         q.correct_option = request.POST[key_key].strip().upper()
                         q.answer_status = "manually_verified"
                         q.save(update_fields=["correct_option", "answer_status"])
+                # Same pattern gate as the review screen: the declared paper
+                # structure is checked from the stored rows before anything is
+                # published, so this older screen cannot bypass it.
+                pattern = series.pattern
+                plan = None
+                if pattern is not None:
+                    report = check_paper_questions(pattern, included)
+                    if not report.ok:
+                        raise ValidationError("Pattern check failed. " + " ".join(report.blockers()))
+                    key_problems = integer_key_problems(
+                        pattern, included, {q.question_number: q.correct_option for q in included})
+                    if key_problems:
+                        raise ValidationError(" ".join(key_problems[:6]))
+                    plan = plan_by_number(pattern)
                 # Create exam for this slot
                 exam = Exam.objects.create(
                     slug=f"series-{series.track}-{slot.pk}-{timezone.now().timestamp()}",
@@ -822,20 +923,24 @@ class AdminSlotReviewView(FounderRequiredMixin, View):
                     strict_exam_mode=False,
                     show_result_immediately=True,
                     allow_review_answers=True,
+                    answer_format=(pattern.answer_format if pattern else "decimal"),
+                    decimal_places=(pattern.decimal_places if pattern else 6),
+                    pattern_name=(pattern.name if pattern else ""),
                     description=f"Series #{series.pk} Test {slot.position} from PDF.",
                 )
                 classroom_views._copy_reviewed_questions(exam, paper, included,
                                                         {q.question_number: q.correct_option for q in included},
-                                                        created_files, user)
+                                                        created_files, user, plan=plan)
                 exam.recalculate_marks()
                 slot.exam = exam
                 slot.save(update_fields=["exam"])
                 founder_audit(user, "FOUNDER_SERIES_TEST_PUBLISHED",
                               f"Published series #{series.pk} slot {slot.position} (free={slot.position <= series.free_test_count}).")
-        except ValueError as exc:
+        except (ValueError, ValidationError) as exc:
             for name in created_files:
                 private_practice_storage.delete(name)
-            messages.error(request, str(exc))
+            detail = "; ".join(exc.messages) if isinstance(exc, ValidationError) else str(exc)
+            messages.error(request, detail)
             return redirect("founder:admin_slot_review", series_pk=series_pk, slot_pk=slot_pk, paper_id=paper_id)
         except Exception:
             for name in created_files:

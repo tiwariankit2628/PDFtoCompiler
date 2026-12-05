@@ -75,6 +75,13 @@ def slot_content_ready(slot):
     if not slot.exam_id:
         return False
     exam = slot.exam
+    pattern = slot.series.pattern
+    if pattern is not None:
+        from .patterns import exam_pattern_problems
+        # A paper that no longer matches its declared pattern teaches the wrong
+        # exam: it stays unpublished-ready=false until the structure is fixed.
+        if exam_pattern_problems(exam, pattern):
+            return False
     allowed = targets_for_track(slot.series.track)
     return bool(exam.status == Exam.ExamStatus.PUBLISHED and not exam.is_private_practice
                 and not exam.is_classroom_only and exam.target_type in allowed

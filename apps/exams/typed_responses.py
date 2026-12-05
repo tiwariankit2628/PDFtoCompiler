@@ -56,11 +56,39 @@ def apply_typed_response(response, data, *, clear=False):
                 value = parse_numeric_value(raw)
             else:
                 raise ValidationError("Enter a valid numerical answer.")
+            # The paper's own rule decides the input grammar. JEE Main accepts the
+            # nearest integer, so 2.5 is refused here rather than rounded for the
+            # candidate: a value the answer key cannot contain is not an answer.
+            # Enforced server-side, because a modified client must not be able to
+            # store a decimal in an integer paper.
+            if value is not None:
+                rule = exam_answer_format(response)
+                if rule["format"] == "integer":
+                    if value != value.to_integral_value():
+                        raise ValidationError("Enter a whole number. This paper accepts the nearest integer, for example 5 or -2.")
+                    if len(value.as_tuple().digits) > 12:
+                        raise ValidationError("That answer is too long for this paper.")
+                elif rule["places"] is not None and -value.as_tuple().exponent > rule["places"]:
+                    raise ValidationError(f"Use at most {rule['places']} decimal place(s) in this paper.")
             if value is None and response.selected_option_id is not None:
                 return
         response.numerical_response = value
         response.selected_option_ids = []
         response.selected_option = None
+
+
+def exam_answer_format(response):
+    """The answer grammar of the exam this response belongs to.
+
+    Read from the stored exam snapshot, never from the browser: the client can
+    ask for anything, and only the published paper decides what may be saved.
+    """
+    exam = getattr(response.exam_question, "exam", None)
+    places = getattr(exam, "decimal_places", None) if exam is not None else None
+    return {
+        "format": "integer" if getattr(exam, "answer_format", "decimal") == "integer" else "decimal",
+        "places": None if places in (None, "") else int(places),
+    }
 
 
 def grade_typed_response(response, question, options, key_confirmed):
