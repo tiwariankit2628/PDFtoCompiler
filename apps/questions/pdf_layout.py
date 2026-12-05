@@ -89,6 +89,22 @@ NUMERICAL_SECTION_CUE = re.compile(
     re.IGNORECASE,
 )
 SINGLE_SECTION_CUE = re.compile(r"\bsingle[-\s]+(?:correct|answer|choice)\b", re.IGNORECASE)
+# Integer-value questions print a blank instead of choices. That blank is the
+# only option-side evidence such a question can offer, so a layout pass that
+# requires choices would drop a whole numerical section.
+PRINTED_ANSWER_SLOT = re.compile(
+    r"_{2,}|\b(?:numerical|numeric|integer)\s+value\b|\bnearest\s+integer\b"
+    r"|\banswer\s+in\s+(?:integers?|degrees)\b",
+    re.IGNORECASE,
+)
+# The printed answer box itself: "Numerical Value: [ ______ ] (Nearest Integer
+# | +4 / -1)". It is a form field in the paper, not part of the question, so it
+# is removed from the stem instead of being stored as text a student would read.
+PRINTED_ANSWER_PROMPT = re.compile(
+    r"^[ \t]*(?:(?:numerical|numeric|integer)\s+value\s*:?[ \t]*)?"
+    r"\[[\s_]*\][ \t]*(?:\((?:[^()\n]*?(?:integer|nearest|mark|answer|only)[^()\n]*?)\))?[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 # Only unmistakable, standalone section labels are separated from the previous
 # question's *text*. Their original geometry and pixels are never cropped away.
 # Other lines stay in the extracted question unless they explicitly scope an
@@ -284,6 +300,7 @@ class Anchor:
     label: str
     prefixed: bool
     inferred: bool = False
+    recovered: bool = False
 
 
 @dataclass
@@ -441,6 +458,9 @@ class DigitalQuestionLayout:
         # heading. These breaks are inferred from source geometry and numbering,
         # never from an expected total or invented question labels.
         self.section_breaks = {}
+        # A heading printed across the gutter is one line but two column
+        # clips. It ends the band above it and never becomes question text.
+        self._full_width_cache = {}
         self.parallel_pages = set()
         self.parallel_primary = 0
         self._selected_anchors = []
@@ -781,6 +801,79 @@ class DigitalQuestionLayout:
             taken.add(key)
         return anchors + recovered
 
+    def _recover_gap_questions(self, anchors):
+        """Restore printed question numbers that the margin scoring dropped.
+
+        A whole section can lose the margin vote: integer-value questions print
+        a blank instead of choices, so a page whose other column carries full
+        MCQs has one group with confirmed answers and one without. Dropping
+        those labels is the worst possible outcome - the numbers then appear to
+        jump and the missing questions' text is attached to the previous item.
+
+        A label is restored only when all of it is printed evidence: it sits on
+        its column's question margin, its own stem reads like a question (with
+        choices or a printed answer blank), and its number fits between the
+        chosen neighbours or continues the sequence by exactly one. Nothing is
+        inferred from gaps alone.
+        """
+        if not anchors:
+            return anchors
+        present = {anchor.number for anchor in anchors}
+        ordered = sorted(anchors, key=self._anchor_order)
+        margins = {}
+        for anchor in anchors:
+            key = (anchor.page_index, self._column_of(anchor))
+            margins[key] = min(margins.get(key, anchor.rect.x0), anchor.rect.x0)
+        recovered = []
+
+        def following_in_column(candidate, chosen):
+            column = self._column_of(candidate)
+            later = [anchor for anchor in chosen
+                     if anchor.page_index == candidate.page_index
+                     and self._column_of(anchor) == column
+                     and self._anchor_order(anchor) > self._anchor_order(candidate)]
+            return min(later, key=self._anchor_order) if later else None
+
+        for candidate in sorted(self.numbered, key=self._anchor_order):
+            if candidate.number in present or not self._is_primary_anchor(candidate):
+                continue
+            column = self._column_of(candidate)
+            margin = margins.get((candidate.page_index, column))
+            if margin is None:
+                same = [other.rect.x0 for other in self.numbered
+                        if other.page_index == candidate.page_index
+                        and self._column_of(other) == column]
+                margin = min(same) if same else None
+            if margin is None or abs(candidate.rect.x0 - margin) > 1.5:
+                continue
+            line = self._anchor_line(candidate)
+            body = line[len(candidate.label):].strip() if line.startswith(candidate.label) else line.strip()
+            if len(body) < 12:
+                continue
+            chosen = ordered + recovered
+            text = self._question_text_after(candidate, following_in_column(candidate, chosen))
+            if len(parse_options(text)[1]) < 2 and not PRINTED_ANSWER_SLOT.search(text):
+                continue
+            order = self._anchor_order(candidate)
+            before = [anchor for anchor in chosen if self._anchor_order(anchor) < order]
+            after = [anchor for anchor in chosen if self._anchor_order(anchor) > order]
+            previous = max(before, key=self._anchor_order) if before else None
+            following = min(after, key=self._anchor_order) if after else None
+            if previous is not None and candidate.number <= previous.number:
+                continue
+            if following is not None and candidate.number >= following.number:
+                continue
+            if following is not None and previous is None and candidate.number + 1 != following.number:
+                continue
+            if following is None:
+                tail = previous or (recovered[-1] if recovered else ordered[-1])
+                if candidate.number != tail.number + 1:
+                    continue
+            candidate.recovered = True
+            recovered.append(candidate)
+            present.add(candidate.number)
+        return anchors + recovered
+
     def _is_primary_anchor(self, anchor):
         if anchor.page_index not in self.parallel_pages:
             return True
@@ -1026,12 +1119,51 @@ class DigitalQuestionLayout:
         width = self.doc[page_index].rect.width
         return width * column / count, width * (column + 1) / count
 
+    def _full_width_lines(self, page_index):
+        """Text lines printed right across the column gutter.
+
+        A section heading or a full-width instruction is one printed line, but a
+        column clip keeps only the words on its own side. Both halves then read
+        as if they continued the question above and the choices below - on this
+        paper "SECTION B — Numerical Value" became part of option C and
+        "Questions (All 5 Compulsory …" part of option D. Such a line is a
+        horizontal boundary: the content above and below it is read separately.
+        """
+        cached = self._full_width_cache.get(page_index)
+        if cached is not None:
+            return cached
+        rows = []
+        count = self._columns_on(page_index)
+        if count > 1:
+            width = self.doc[page_index].rect.width
+            for text, box, _ in self.lines[page_index]:
+                # Only an unmistakable whole-line heading is a boundary. A wide
+                # instruction paragraph is left to the existing furniture and
+                # continuation checks, which already trim it.
+                if not SECTION_BOUNDARY_HEADING.fullmatch(text.strip()):
+                    continue
+                for column in range(1, count):
+                    edge = width * column / count
+                    if box.x0 < edge - 20 and box.x1 > edge + 20:
+                        rows.append((box.y0, box.y1))
+                        break
+        self._full_width_cache[page_index] = rows
+        return rows
+
     def _page_bands(self, page_index):
         """Return top/bottom and the preceding section heading for each band."""
+        cuts = [(item.top, item.bottom, item) for item in self.section_breaks.get(page_index, [])]
+        cuts.extend((top, bottom, None) for top, bottom in self._full_width_lines(page_index))
+        cuts.sort(key=lambda cut: cut[0])
         result, top, heading = [], 0.0, None
-        for boundary in self.section_breaks.get(page_index, []):
-            result.append((top, boundary.top, heading))
-            top, heading = boundary.bottom, boundary
+        for cut_top, cut_bottom, item in cuts:
+            if cut_top < top:
+                # Boundaries overlap: keep the wider one instead of inventing
+                # a negative-height band.
+                top = max(top, cut_bottom)
+                continue
+            result.append((top, cut_top, heading))
+            top, heading = cut_bottom, item
         result.append((top, self.doc[page_index].rect.height, heading))
         return result
 
@@ -1155,7 +1287,13 @@ class DigitalQuestionLayout:
         """Yield source rectangles in band, then column, reading order."""
         page = self.doc[page_index]
         top, bottom = self._content_bounds(page_index, anchors) if content_bounds else (0.0, page.rect.height)
-        for band, (band_top, band_bottom, heading) in enumerate(self._page_bands(page_index)):
+        bands = self._page_bands(page_index)
+        breaks = self.section_breaks.get(page_index, [])
+        for band_top, band_bottom, heading in bands:
+            # Report the printed section band, not the enumerate position:
+            # callers compare it with _anchor_order, which counts headings only,
+            # and a full-width line also ends a band.
+            band = sum(1 for boundary in breaks if boundary.top <= band_top + .5)
             y0, y1 = max(top, band_top), min(bottom, band_bottom)
             if y1 <= y0:
                 continue
@@ -2000,6 +2138,7 @@ class DigitalQuestionLayout:
         # A cover page's numbered instructions can win the margin grouping and
         # hide the paper's own first questions; re-check both sides.
         anchors = self._recover_numbered_questions(self._prefer_question_margin(anchors))
+        anchors = self._recover_gap_questions(anchors)
         anchors.sort(key=self._anchor_order)
         self._selected_anchors = anchors
         if self.parallel_pages:
@@ -2078,6 +2217,10 @@ class DigitalQuestionLayout:
                     current.single_correct_section = section_type == "single"
                     if anchor.inferred:
                         current.issues.append("Question numbering was inferred from nearby labels; verify the source and choices.")
+                    if anchor.recovered:
+                        current.issues.append(
+                            "This printed question number was missed by the first layout pass and recovered; "
+                            "check its text, choices and boundaries against the source.")
                     if page_index in self.section_breaks:
                         current.issues.append("Section and column order was inferred from the source; verify this question and its choices.")
                     questions.append(current)
@@ -2882,6 +3025,7 @@ class DigitalQuestionLayout:
         texts = self._structured_table_text(question, texts)
         texts = self._separate_section_lines(question, texts)
         text = "\n".join(texts)
+        text = re.sub(r"\n{3,}", "\n\n", PRINTED_ANSWER_PROMPT.sub("", text))
         question.text, question.options, first_option_offset, ambiguous = parse_options(text)
         aligned_markers = None
         aligned = self._aligned_line_choices(question, text, first_option_offset)

@@ -95,3 +95,28 @@ only: a student gets 403) · a five-question paper cannot be published as a
    navigation. The pattern report already gives the signal; the click is missing.
 3. **Legacy 90-question pattern** — needs a per-section attempt cap and a palette
    lock after five numerical answers. Not needed unless pre-2025 papers are sold.
+
+## 9. Getting the printed paper into the review screen intact
+
+A real JEE mock (`JEE_Main_2027_Mock_Test_1_Test.pdf`, 6 pages, two columns, 75
+questions) exposed four layout defects. All are fixed in
+`apps/questions/pdf_layout.py` and covered by
+`apps/questions/test_numerical_sections.py`:
+
+| Defect | What happened | Fix |
+| --- | --- | --- |
+| Integer sections lost the margin vote | Section B prints a blank, not choices, so the page's MCQ group won and Q21–24 / Q46–49 / Q71–75 disappeared. Numbers then looked like they "jump 20 → 25", and the missing text was glued to the last MCQ. | `_recover_gap_questions()` restores a printed label only when it sits on its column's question margin, has its own stem (choices *or* a printed answer blank), and its number fits between the chosen neighbours or continues the sequence by one. Recovered items carry a review note. |
+| Full-width heading became an option | `SECTION B — Numerical Value Questions …` spans both columns; each column clip kept half, so option C got "SECTION B — Numerical Value" and option D got "Questions (All 5 Compulsory …". | A line that crosses the gutter and is a whole-line section heading now ends the band above it (`_full_width_lines`), so neither column can absorb it. |
+| Printed answer box stored as question text | `Numerical Value: [ ____ ] (Nearest Integer \| +4 / −1)` was part of the stem. | `PRINTED_ANSWER_PROMPT` strips that line before options are parsed. |
+| False "numbers jump" warning | A consequence of the dropped labels. | Gone with the recovery; the warning still fires for a genuine gap. |
+
+Verification on the real paper (opt-in, the PDF is not committed):
+
+```bash
+REG_VERSION_PDF=/path/to/paper.pdf \
+  python manage.py test apps.questions.test_numerical_sections
+```
+
+Result: 75 of 75 numbers, 20 MCQ + 5 integer per subject, `check_paper_questions`
+passes, `apply_section_types` finds nothing to repair and no conflicts. A
+mangled question still reaches review as *flagged*, never as silently valid.
