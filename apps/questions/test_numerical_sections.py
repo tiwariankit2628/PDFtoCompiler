@@ -64,6 +64,41 @@ def two_column_numerical_pdf():
     return data
 
 
+
+def short_first_line_pdf():
+    """A last page whose right column holds only integer questions.
+
+    Every label here opens with a fragment shorter than a clue ("5. If I = ∫−2")
+    and wraps the rest of the stem onto the next line, exactly as the real JEE
+    mocks do on their final page.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    for column, first in ((36, 1), (320, 3)):
+        for index in range(2):
+            number = first + index
+            y = 70 + index * 130
+            page.insert_text((column, y), f"{number}. Which option answers item {number}?", fontsize=9)
+            for option in range(1, 5):
+                page.insert_text((column + 10, y + 14 + (option - 1) * 13),
+                                 f"({option}) Choice {number}-{option}", fontsize=9)
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((36, 60), HEADING, fontsize=8)
+    page.insert_text((36, 100), "5. If I = ∫−2", fontsize=9)
+    page.insert_text((90, 100), "3 |x² − 1| dx, then the integer value of 3I is", fontsize=9)
+    page.insert_text((36, 114), "______.", fontsize=9)
+    page.insert_text((40, 132), PROMPT, fontsize=8)
+    page.insert_text((320, 100), "6. If a = 2", fontsize=9)
+    page.insert_text((376, 100), "7 and b = 3, the integer a + b is ______.", fontsize=9)
+    page.insert_text((324, 132), PROMPT, fontsize=8)
+    page.insert_text((320, 180), "7. The number of ways to seat 5 people", fontsize=9)
+    page.insert_text((320, 194), "in a row is ______.", fontsize=9)
+    page.insert_text((324, 212), PROMPT, fontsize=8)
+    page.insert_text((320, 260), "8. The sum of 2 and 3 is ______.", fontsize=9)
+    page.insert_text((324, 278), PROMPT, fontsize=8)
+    return doc.tobytes()
+
+
 class NumericalSectionLayoutTests(SimpleTestCase):
     def extract(self, data):
         doc = fitz.open(stream=data, filetype="pdf")
@@ -196,3 +231,23 @@ class CropOwnershipTests(SimpleTestCase):
         joined = " ".join(first.issues)
         self.assertIn(f"stopped at question {label.number}", joined)
         self.assertNotIn(f"item {label.number}", first.segments[0].text)
+
+class ShortLabelRecoveryTests(SimpleTestCase):
+    """A wrapped stem must not make its question look like a stray label."""
+
+    def test_questions_with_a_short_first_line_are_still_recovered(self):
+        doc = fitz.open(stream=short_first_line_pdf(), filetype="pdf")
+        self.addCleanup(doc.close)
+        layout = DigitalQuestionLayout(doc, lambda *args: None)
+        questions = layout.extract() or []
+        self.assertEqual([question.number for question in questions], list(range(1, 9)))
+        fifth = next(question for question in questions if question.number == 5)
+        self.assertIn("integer value of 3I", fifth.text)
+        self.assertNotIn("If a = 2", fifth.text)
+        # The last page's right column must not be folded into the wider left
+        # crop: each question keeps its own column.
+        for question in questions[4:]:
+            for segment in question.segments:
+                self.assertGreater(segment.rect.y1 - segment.rect.y0, 2)
+        seventh = next(question for question in questions if question.number == 7)
+        self.assertLess(seventh.segments[0].rect.y1, 250)

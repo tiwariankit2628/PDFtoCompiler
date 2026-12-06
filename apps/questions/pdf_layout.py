@@ -868,13 +868,14 @@ class DigitalQuestionLayout:
                 margin = min(same) if same else None
             if margin is None or abs(candidate.rect.x0 - margin) > 1.5:
                 continue
-            line = self._anchor_line(candidate)
-            body = line[len(candidate.label):].strip() if line.startswith(candidate.label) else line.strip()
-            if len(body) < 12:
-                continue
             chosen = ordered + recovered
             text = self._question_text_after(candidate, following_in_column(candidate, chosen))
-            if len(parse_options(text)[1]) < 2 and not PRINTED_ANSWER_SLOT.search(text):
+            has_choices = len(parse_options(text)[1]) >= 2
+            has_slot = bool(PRINTED_ANSWER_SLOT.search(text))
+            # A stem can open with a short fragment ("72. If I = ∫−2") and wrap
+            # the rest onto following lines, so the first line's length is not
+            # evidence against the label. Printed choices or an answer slot are.
+            if not has_choices and not has_slot:
                 continue
             order = self._anchor_order(candidate)
             before = [anchor for anchor in chosen if self._anchor_order(anchor) < order]
@@ -3035,6 +3036,26 @@ class DigitalQuestionLayout:
         self._printed_labels_cache = labels
         return labels
 
+    def _numbering_ceiling(self):
+        """The highest question number this paper can actually print.
+
+        A test paper's solution block or an answer key repeats numbers far past
+        the paper's own range; those lines are not a missing question, so the
+        crop is not cut on them.
+        """
+        cached = getattr(self, "_numbering_ceiling_cache", None)
+        if cached is not None:
+            return cached or None
+        declared = self._declared_question_counts()
+        ceiling = 0
+        if len(declared) == 1:
+            ceiling = next(iter(declared))
+        else:
+            anchors = getattr(self, "_selected_anchors", None) or []
+            ceiling = max((anchor.number for anchor in anchors), default=0)
+        self._numbering_ceiling_cache = ceiling
+        return ceiling or None
+
     def _trim_following_questions(self, question):
         """Never let one question keep another printed question's text or crop.
 
@@ -3047,6 +3068,7 @@ class DigitalQuestionLayout:
         """
         labels = self._printed_labels()
         cut_numbers = []
+        kept = []
         for segment in question.segments:
             limit = segment.rect.y1
             for text, box, _ in self.lines[segment.page_index]:
@@ -3063,16 +3085,25 @@ class DigitalQuestionLayout:
                 later = sorted(number for number in numbers if number > question.number)
                 if not later:
                     continue
+                ceiling = self._numbering_ceiling()
+                if ceiling and later[0] > ceiling:
+                    continue
                 # Some papers print choices as "2) ..." at the question margin.
                 # Those are labels to the option parser, never a new question.
                 if OPTION_AT_START.match(text.strip()) and later[0] <= 5:
                     continue
-                limit = box.y0 - 2
+                limit = min(limit, box.y0 - 2)
                 cut_numbers.append(later[0])
             if limit < segment.rect.y1 - 1:
                 segment.rect = fitz.Rect(segment.rect.x0, segment.rect.y0,
                                          segment.rect.x1, max(segment.rect.y0, limit))
                 segment.text = self._text_in_rect(segment.page_index, segment.rect)
+            # A cut can leave a sliver of a column rule or a page-edge gap; an
+            # empty crop shows the reviewer nothing and only adds noise.
+            if segment.rect.y1 - segment.rect.y0 >= 2:
+                kept.append(segment)
+        if len(kept) != len(question.segments):
+            question.segments = kept
         if cut_numbers:
             first = min(cut_numbers)
             question.issues.append(
