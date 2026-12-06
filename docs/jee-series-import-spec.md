@@ -109,14 +109,18 @@ questions) exposed four layout defects. All are fixed in
 | Full-width heading became an option | `SECTION B — Numerical Value Questions …` spans both columns; each column clip kept half, so option C got "SECTION B — Numerical Value" and option D got "Questions (All 5 Compulsory …". | A line that crosses the gutter and is a whole-line section heading now ends the band above it (`_full_width_lines`), so neither column can absorb it. |
 | Printed answer box stored as question text | `Numerical Value: [ ____ ] (Nearest Integer \| +4 / −1)` was part of the stem. | `PRINTED_ANSWER_PROMPT` strips that line before options are parsed. |
 | False "numbers jump" warning | A consequence of the dropped labels. | Gone with the recovery; the warning still fires for a genuine gap. |
+| A wrapped value became a question | Mock Test 2 prints "... the maximum possible value of a²b³c is" and continues "108." on the next line at the question margin. That line became question 108 between 63 and 64, splitting Statement II away from Statement I and warning "jump 63 → 108" then "backwards 108 → 64". | `_drop_wrapped_sentence_tails` now also rejects a bare number line that sits under an unfinished sentence **and** is far above the paper's own last printed number. A paper that prints "79." on a line above its stem is kept, because 79 is inside the printed range. |
 
 Verification on the real paper (opt-in, the PDF is not committed):
 
 ```bash
-REG_VERSION_PDF=/path/to/paper.pdf \
+REG_VERSION_PDF=/path/to/paper1.pdf REG_VERSION_PDF_2=/path/to/paper2.pdf \
   python manage.py test apps.questions.test_numerical_sections
 ```
 
-Result: 75 of 75 numbers, 20 MCQ + 5 integer per subject, `check_paper_questions`
-passes, `apply_section_types` finds nothing to repair and no conflicts. A
-mangled question still reaches review as *flagged*, never as silently valid.
+Result on both mocks: 75 of 75 numbers, 20 MCQ + 5 integer per subject,
+`check_paper_questions` passes, `apply_section_types` finds nothing to repair
+and no conflicts. Every other real paper in the workspace (NEET demos, series,
+chemistry chapter, practice test) extracts exactly as before, so the fix is
+narrow. A mangled question still reaches review as *flagged*, never as
+silently valid.

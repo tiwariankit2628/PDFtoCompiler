@@ -4,6 +4,7 @@ The fixtures are generated in memory: no user PDF or third-party content is
 stored in the repository.
 """
 import io
+import re
 import tempfile
 from unittest.mock import patch
 
@@ -128,6 +129,30 @@ def make_wrapped_statement_pdf():
     return content
 
 
+def make_wrapped_value_pdf():
+    """A stem's numeric result wraps onto its own line at the question margin.
+
+    Real JEE papers print "... the maximum possible value of a²b³c is" and
+    continue "108." on the next line. Read as a label, 108 becomes a question
+    between 63 and 64, splitting the real statement in two and reporting both a
+    jump forward and a move backwards.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((30, 160), "63. Statement I: If a + b + c = 6, the maximum value of a2b3c is")
+    page.insert_text((30, 176), "108.")
+    page.insert_text((30, 192), "Statement II: For every real x, 3x + 3^(1-x) >= 2 sqrt 3.")
+    page.insert_text((30, 208), "Choose the correct option:")
+    for index, text in enumerate(["Both are correct", "I only", "II only", "Neither"]):
+        page.insert_text((45, 228 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((30, 340), "64. Which value of x satisfies x squared equals four?")
+    for index, text in enumerate(["Two", "Four", "Nine", "Sixteen"]):
+        page.insert_text((45, 358 + index * 15), f"({index + 1}) {text}")
+    content = doc.write()
+    doc.close()
+    return content
+
+
 def make_subscript_over_cut_pdf():
     """The previous choice's subscript dips into the next question's crop.
 
@@ -228,6 +253,19 @@ class DigitalLayoutTests(SimpleTestCase):
         self.assertEqual([option["text"] for option in second.options],
                          ["Statement I only", "Statement II only", "Both statements", "Neither statement"])
         self.assertFalse(any("backwards" in message or "Repeated question" in message for message in logs))
+
+    def test_a_wrapped_numeric_result_does_not_become_a_question_number(self):
+        logs = []
+        with fitz.open(stream=make_wrapped_value_pdf(), filetype="pdf") as doc:
+            questions = DigitalQuestionLayout(doc, logs.append).extract()
+        self.assertEqual([question.number for question in questions], [63, 64])
+        first = questions[0]
+        self.assertIn("maximum value of a2b3c is 108", re.sub(r"\s+", " ", first.text))
+        self.assertIn("Statement II", first.text)
+        self.assertEqual([option["text"] for option in first.options],
+                         ["Both are correct", "I only", "II only", "Neither"])
+        self.assertFalse([message for message in logs
+                          if "jump" in message or "backwards" in message], logs)
 
     def test_lowercase_stem_under_a_running_head_is_kept(self):
         with fitz.open(stream=make_running_head_pdf(), filetype="pdf") as doc:

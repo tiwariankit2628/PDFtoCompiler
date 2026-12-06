@@ -487,29 +487,51 @@ class DigitalQuestionLayout:
         """
         terminators = (".", "?", "!", ":", ";", "\u0964")
         connectors = (",", "-", "\u2013", "\u2014", "(", "/", "=")
+
+        def left_open(anchor):
+            """True when the line above ends mid-sentence, not at its end."""
+            previous = self._line_above(anchor)
+            if previous is None:
+                return False
+            tail = previous.rstrip()
+            if not tail or tail.endswith(terminators):
+                return False
+            # A sentence can only continue after a word, comma, dash or an open
+            # bracket. Anything else (a running head, a caption, a figure label)
+            # ends the region and the label below it is real.
+            return tail[-1].islower() or tail.endswith(connectors)
+
+        def label_body(anchor):
+            source = next((text for text, box, _ in self.lines[anchor.page_index]
+                           if box == anchor.rect), "")
+            return source[len(anchor.label):].strip() if source.startswith(anchor.label) else ""
+
+        # A question number never sits far above the paper's own last printed
+        # number. That ceiling tells a wrapped value ("... maximum value is" /
+        # "108.") apart from a real label that is simply printed on a line of
+        # its own ("79." over its stem), which some papers do throughout.
+        ceiling = max((anchor.number for anchor in self.numbered if label_body(anchor)), default=0)
+        outlier = ceiling * 1.25
+
         for collection in (self.numbered, self.prefixed):
             kept = []
             for anchor in collection:
-                source = next((text for text, box, _ in self.lines[anchor.page_index]
-                               if box == anchor.rect), "")
-                body = source[len(anchor.label):].strip() if source.startswith(anchor.label) else ""
-                if not body or not body[0].isalpha() or not body[0].islower():
+                body = label_body(anchor)
+                if not body:
+                    # A line that holds only the number is usually a wrapped
+                    # value ("... the maximum possible value of a²b³c is" /
+                    # "108."). Reading it as a label splits the real question in
+                    # two and reports a jump 63 -> 108 -> 64. Keep it when the
+                    # number is in the paper's own range: then it is a label
+                    # printed above its stem.
+                    if not left_open(anchor) or anchor.number <= outlier:
+                        kept.append(anchor)
+                    continue
+                if not body[0].isalpha() or not body[0].islower():
                     kept.append(anchor)
                     continue
-                previous = self._line_above(anchor)
-                if previous is None:
+                if not left_open(anchor):
                     kept.append(anchor)
-                    continue
-                tail = previous.rstrip()
-                if tail.endswith(terminators):
-                    kept.append(anchor)
-                    continue
-                # A sentence can only continue after a word, comma, dash or an
-                # open bracket. Anything else (a running head, a caption, a
-                # figure label) ends the region and the label below is real.
-                if not (tail[-1].islower() or tail.endswith(connectors)):
-                    kept.append(anchor)
-                    continue
             collection[:] = kept
 
     def _line_above(self, anchor):

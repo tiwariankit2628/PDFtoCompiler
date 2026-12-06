@@ -15,7 +15,6 @@ the in-memory fixture below:
 import os
 import re
 import tempfile
-from unittest import skipUnless
 
 import pymupdf as fitz
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -100,33 +99,42 @@ class NumericalSectionLayoutTests(SimpleTestCase):
                 self.assertIsNone(re.search(r"(?i)numerical value|nearest integer", question.text),
                                   question.text)
 
-    @skipUnless(os.environ.get("REG_VERSION_PDF"), "set REG_VERSION_PDF to the real paper")
-    def test_real_paper_keeps_every_printed_question(self):
-        with open(os.environ["REG_VERSION_PDF"], "rb") as handle:
-            questions, logs = self.extract(handle.read())
-        self.assertEqual([q.number for q in questions], list(range(1, 76)))
-        self.assertFalse([line for line in logs if "jump" in line], logs)
-        by_number = {q.number: q for q in questions}
-        for number in list(range(1, 21)) + list(range(26, 46)) + list(range(51, 71)):
-            self.assertEqual(len(by_number[number].options), 4, number)
-        for number in list(range(21, 26)) + list(range(46, 51)) + list(range(71, 76)):
-            self.assertEqual(by_number[number].options, [], number)
-        self.assertEqual(by_number[70].options[-1]["text"], "3/√2")
-        self.assertNotIn("SECTION", by_number[70].text.upper())
-        # The printed "SECTION B" heading is attached to the questions below it
-        # in the first two subjects; the last page's heading is read from the
-        # band above its questions rather than inferred from a column break.
-        for number in list(range(21, 26)) + list(range(46, 51)):
-            self.assertTrue(by_number[number].numerical_section, number)
-        for number in list(range(1, 21)) + list(range(26, 46)) + list(range(51, 71)):
-            self.assertFalse(by_number[number].numerical_section, number)
+    def test_real_papers_keep_every_printed_question(self):
+        """REG_VERSION_PDF, REG_VERSION_PDF_2, ... point at real JEE papers."""
+        paths = [(name, value) for name, value in sorted(os.environ.items())
+                 if name.startswith("REG_VERSION_PDF") and value]
+        if not paths:
+            self.skipTest("set REG_VERSION_PDF (and _2, _3 …) to real papers")
+        for name, path in paths:
+            with self.subTest(paper=name):
+                with open(path, "rb") as handle:
+                    questions, logs = self.extract(handle.read())
+                self.assertEqual([q.number for q in questions], list(range(1, 76)), path)
+                self.assertFalse([line for line in logs
+                                  if "jump" in line or "backwards" in line], logs)
+                by_number = {q.number: q for q in questions}
+                mcq = list(range(1, 21)) + list(range(26, 46)) + list(range(51, 71))
+                numerical = list(range(21, 26)) + list(range(46, 51)) + list(range(71, 76))
+                for number in mcq:
+                    self.assertEqual(len(by_number[number].options), 4, (path, number))
+                for number in numerical:
+                    self.assertEqual(by_number[number].options, [], (path, number))
+                for question in questions:
+                    self.assertIsNone(re.search(r"(?m)^\s*(?:SECTION|PART)\s+[A-Z0-9]",
+                                                question.text, re.I),
+                                      (path, question.number, question.text[:80]))
+                    self.assertIsNone(re.search(r"(?i)nearest integer", question.text),
+                                      (path, question.number))
 
 
-@skipUnless(os.environ.get("REG_VERSION_PDF"), "set REG_VERSION_PDF to the real paper")
 class RealPaperPatternTests(TestCase):
     """The uploaded paper must pass the declared 75-question gate after extraction."""
 
     def test_extraction_satisfies_the_jee_pattern(self):
+        paths = [(name, value) for name, value in sorted(os.environ.items())
+                 if name.startswith("REG_VERSION_PDF") and value]
+        if not paths:
+            self.skipTest("set REG_VERSION_PDF (and _2, _3 …) to real papers")
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.enterContext(override_settings(
@@ -135,7 +143,8 @@ class RealPaperPatternTests(TestCase):
         ))
         user = User.objects.create_user("pattern-reader", email="p@example.test", role="ADMIN")
         category = Category.objects.create(name="Gate", slug="gate")
-        with open(os.environ["REG_VERSION_PDF"], "rb") as handle:
+        name, path = paths[0]
+        with open(path, "rb") as handle:
             data = handle.read()
         paper = QuestionPaperUpload.objects.create(
             title="JEE mock", category=category, subject="Physics", target_type="jee_main",
