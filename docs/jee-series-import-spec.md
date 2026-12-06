@@ -124,3 +124,28 @@ and no conflicts. Every other real paper in the workspace (NEET demos, series,
 chemistry chapter, practice test) extracts exactly as before, so the fix is
 narrow. A mangled question still reaches review as *flagged*, never as
 silently valid.
+
+## 10. Old extractions do not fix themselves
+
+Deploying a layout fix does not rewrite rows that were saved by the older
+engine: the staged questions keep their old boundaries and the crops that were
+rendered from them. A crop spanning a whole section is therefore a *stale row*,
+not a new bug.
+
+`QuestionPaperUpload.extractor_version` now records the engine that produced the
+rows (`EXTRACTION_ENGINE` in `apps/questions/extractor.py`). The review screen
+shows a **Re-extract this PDF** button when the paper's version is older than
+the current engine and nobody has reviewed it yet.
+
+`founder:papers/<pk>/re-extract/` (POST):
+
+1. refuses when the test is already published — its snapshot is immutable;
+2. refuses when any staged question carries review work (a saved key, a review
+   decision, an edit, a note): those rows are deleted or overwritten by nobody;
+3. otherwise deletes the staged questions and their crops, resets the paper to
+   `pending`, audits the action and queues `extract_founder_series_paper`, with an
+   inline run when no broker is available.
+
+Tests: `apps/core/test_paper_reextract.py` (5) — unreviewed rows are cleared and
+re-queued, a saved key is preserved, a published test is refused, a student gets
+403/404, and the button only appears before review.

@@ -4,6 +4,7 @@ The founder may manage their own uploaded source papers, never students' private
 practice papers. Existing attempts, grants and published question snapshots are
 not overwritten by these operations.
 """
+import logging
 import uuid
 from decimal import Decimal, InvalidOperation
 
@@ -38,6 +39,8 @@ from apps.questions import solutions as solution_service
 from apps.questions.solutions import solution_rows
 from apps.questions.private_storage import private_practice_storage
 from .founder_metrics import CAPTURED
+
+logger = logging.getLogger(__name__)
 from .founder_security import FounderRequiredMixin, founder_audit, lock_founder_for_write
 
 
@@ -467,6 +470,16 @@ class FounderPaperReviewView(FounderRequiredMixin, View):
 
     def get_context(self, paper, slot, form=None):
         data = classroom_views._review_context(paper, form=form)
+        # Rows saved by an older engine keep their old boundaries and crops;
+        # deploying a fix does not rewrite them. Offer the founder a re-run, but
+        # only when nobody has reviewed the paper yet.
+        from apps.questions.extractor import EXTRACTION_ENGINE
+        data["current_engine"] = EXTRACTION_ENGINE
+        data["paper_engine"] = paper.extractor_version
+        data["paper_from_older_engine"] = bool(paper.extractor_version
+                                               and paper.extractor_version != EXTRACTION_ENGINE)
+        data["reextract_available"] = (not slot.exam_id and paper_review_work(paper) == 0
+                                       and paper.status != QuestionPaperUpload.ProcessingStatus.PROCESSING)
         if form is None:
             included = list(paper.extracted_questions.filter(include_in_practice=True).prefetch_related("figures").order_by("question_number", "id"))
             data["form"] = FounderPublishForm(questions=included, unassigned_count=paper.figures.filter(question__isnull=True).count())
@@ -618,6 +631,102 @@ class FounderApplyPatternView(FounderRequiredMixin, FounderPaperGuardMixin, View
         if flagged:
             message += f" {len(flagged)} numerical question(s) still show extracted choices and were flagged for a key check."
         messages.success(request, message)
+        return redirect(back)
+
+
+def paper_review_work(paper):
+    """Count staged questions a human has already touched.
+
+    A saved key, a review decision, a note or an approved copy is work nobody can
+    recreate from the PDF, so anything that deletes and re-extracts those rows has
+    to ask first. Everything else on the paper is the engine's own output.
+    """
+    return (paper.extracted_questions
+            .exclude(status=ExtractedQuestion.Status.EXTRACTED,
+                     answer_status=AnswerStatus.NEEDS_REVIEW,
+                     approved_question__isnull=True,
+                     correct_option="", explanation="", typed_key_verified=False)
+            .count())
+
+
+class FounderReextractPaperView(FounderRequiredMixin, FounderPaperGuardMixin, View):
+    """Re-run extraction on a paper whose rows came from an older engine.
+
+    Crops that span a whole section, a missing numerical block or an impossible
+    question number are all decided once, at extraction time. Deploying a fix
+    does not rewrite rows that were already saved, so the founder needs a way to
+    run the current engine over the original PDF again without re-uploading it.
+
+    Staged questions are deleted only when nobody has reviewed them. A key, a
+    decision, an edit or a note is refused with a count, never overwritten.
+    """
+
+    def post(self, request, pk):
+        slot = owner_slot_for_paper(request.user, pk)
+        if slot is None:
+            raise Http404
+        back = request.POST.get("next") or ""
+        if not url_has_allowed_host_and_scheme(back, allowed_hosts={request.get_host()},
+                                               require_https=request.is_secure()):
+            back = reverse("founder:paper_review", args=[pk])
+        paper = slot.source_paper
+        if slot.exam_id:
+            messages.error(request, "This test is already published; its snapshot is immutable. "
+                                    "Upload the paper to an unpublished slot to re-extract it.")
+            return redirect(back)
+        if paper.status == QuestionPaperUpload.ProcessingStatus.PROCESSING:
+            messages.warning(request, "Extraction is already running for this paper.")
+            return redirect(back)
+        touched = paper_review_work(paper)
+        if touched:
+            messages.error(
+                request,
+                f"{touched} question{'' if touched == 1 else 's'} on this paper already carry review work "
+                "(a saved key, a decision, an edit or a note). Re-extraction would delete that, so it was "
+                "not run. Upload a copy to start a clean extraction.")
+            return redirect(back)
+        files = [name for figure in paper.figures.all()
+                 for name in ((figure.private_image.name if figure.private_image else ""),
+                              (figure.image.name if figure.image else "")) if name]
+        with transaction.atomic():
+            user = lock_founder_for_write(request)
+            user._founder_series_authoring = True
+            paper = classroom_views._locked_paper(user, pk)
+            classroom_views._editable(paper)
+            paper.figures.all().delete()
+            paper.extracted_questions.all().delete()
+            paper.status = QuestionPaperUpload.ProcessingStatus.PENDING
+            paper.questions_found = 0
+            paper.questions_approved = 0
+            paper.extractor_version = ""
+            paper.ocr_used = False
+            paper.extraction_log = "Re-extraction requested with the current layout engine."
+            paper.save(update_fields=["status", "questions_found", "questions_approved",
+                                      "extractor_version", "ocr_used", "extraction_log",
+                                      "updated_at"])
+            founder_audit(user, "FOUNDER_PAPER_REEXTRACTED",
+                          f"Cleared staged questions for paper {pk} to re-run extraction.")
+        for name in files:
+            try:
+                private_practice_storage.delete(name)
+            except OSError:
+                continue
+        from apps.questions.tasks import extract_founder_series_paper
+
+        try:
+            extract_founder_series_paper.delay(paper.pk)
+            messages.success(request, "Re-extraction is running in the background. Refresh this page "
+                                      "in a minute to check the new question boundaries.")
+        except Exception:
+            # No broker: run it now so the founder is not left with an empty paper.
+            logger.exception("Paper %s: could not queue re-extraction, running inline", pk)
+            count = PDFQuestionExtractor(paper).extract()
+            if count:
+                messages.success(request, f"Re-extracted {count} question(s) with the current engine. "
+                                          "Check every boundary and key again.")
+            else:
+                messages.error(request, "Re-extraction found no questions. The source PDF is unchanged; "
+                                        "add questions manually or upload it again.")
         return redirect(back)
 
 

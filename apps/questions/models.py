@@ -85,6 +85,10 @@ class QuestionPaperUpload(models.Model):
     questions_approved = models.PositiveIntegerField("Questions Approved", default=0)
     ocr_used = models.BooleanField("OCR Applied", default=False)
     extraction_log = models.TextField("Extraction Log & Diagnostic Output", blank=True)
+    extractor_version = models.CharField(
+        "Extraction Engine", max_length=32, blank=True,
+        help_text="Layout engine that produced the staged questions. An older value means "
+                  "the rows may predate a boundary or crop fix and can be re-extracted.")
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

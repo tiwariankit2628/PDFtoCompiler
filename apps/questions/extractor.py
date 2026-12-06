@@ -30,6 +30,12 @@ class PrivateExtractionCancelled(Exception):
     """A claimed private job was cancelled before it could save any work."""
 
 
+# Bumped whenever a layout change alters which questions or crops are produced.
+# A paper stores the value that made its rows, so the review screen can offer a
+# re-extraction instead of silently showing boundaries from an older engine.
+EXTRACTION_ENGINE = "layout-2026-12-4"
+
+
 class PDFQuestionExtractor:
     """Extract questions for teacher review, without guessing answer keys.
 
@@ -270,6 +276,7 @@ class PDFQuestionExtractor:
                             self._save_item(item, doc)
                             saved_count += 1
                     self.paper.questions_found = saved_count
+                    self.paper.extractor_version = EXTRACTION_ENGINE
                     self.paper.status = QuestionPaperUpload.ProcessingStatus.EXTRACTED
                     self._log(f"Extraction completed: {saved_count} questions saved for review.")
                     self._log("Check question text, formulas, options and diagrams against the original PDF before approval.")
@@ -301,6 +308,7 @@ class PDFQuestionExtractor:
                 status=QuestionPaperUpload.ProcessingStatus.PROCESSING,
             ).update(status=self.paper.status, extraction_log=self.paper.extraction_log,
                      total_pages=self.paper.total_pages, questions_found=self.paper.questions_found,
+                     extractor_version=self.paper.extractor_version,
                      ocr_used=self.paper.ocr_used, updated_at=timezone.now())
         else:
             self.paper.save()
