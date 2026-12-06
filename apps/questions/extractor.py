@@ -33,7 +33,7 @@ class PrivateExtractionCancelled(Exception):
 # Bumped whenever a layout change alters which questions or crops are produced.
 # A paper stores the value that made its rows, so the review screen can offer a
 # re-extraction instead of silently showing boundaries from an older engine.
-EXTRACTION_ENGINE = "layout-2026-12-6"
+EXTRACTION_ENGINE = "layout-2026-12-7"
 
 
 class PDFQuestionExtractor:

@@ -484,9 +484,23 @@ class DigitalQuestionLayout:
         open mid-word. A stem that merely begins with a lowercase term ("13.
         pH-dependent ...", "5. mRNA ...") is kept unless a real continuation
         sits immediately above it.
+
+        A formula broken across lines behaves the same way: "ratio (e5t \u2212" /
+        "1) / sin(2t):" and "(A) Domain of sin\u22121(2x \u2212" / "3)" are the
+        tail of the expression above, not question numbers.
         """
         terminators = (".", "?", "!", ":", ";", "\u0964")
-        connectors = (",", "-", "\u2013", "\u2014", "(", "/", "=")
+        # An expression left hanging on the line above continues below it: a
+        # formula broken before a minus sign ("(e5t −" / "1) / sin(2t)") or a
+        # bracket ("(A) Domain of sin−1(2x −" / "3)") reads exactly like a
+        # question number when the next line starts at the question margin.
+        connectors = (",", "-", "\u2013", "\u2014", "(", "/", "=", "\u2212",
+                      "\u00d7", "\u00f7", "\u00b1", "\u00b7", "^", "\u221a",
+                      "\u2264", "\u2265", "\u2192")
+        # A line that opens with one of these is finishing the expression above
+        # it; no question stem begins with a closing bracket or an operator.
+        continuation_starts = (")", "]", "}", "/", "\u2212", "-", "+", "=",
+                               "\u00d7", "\u00f7", "\u00b7", "^", "\u221a", "%")
 
         def left_open(anchor):
             """True when the line above ends mid-sentence, not at its end."""
@@ -525,13 +539,25 @@ class DigitalQuestionLayout:
                     # number is in the paper's own range: then it is a label
                     # printed above its stem.
                     if not left_open(anchor) or anchor.number <= outlier:
+                        # A bare "3)" at the end of an open expression is the
+                        # tail of that expression, not a number printed above
+                        # its stem; those use a full stop.
+                        if left_open(anchor) and anchor.label.rstrip().endswith(")"):
+                            continue
                         kept.append(anchor)
-                    continue
-                if not body[0].isalpha() or not body[0].islower():
-                    kept.append(anchor)
                     continue
                 if not left_open(anchor):
                     kept.append(anchor)
+                    continue
+                if body[0].isupper() or body[0].isdigit():
+                    # A real stem after the label: "13. pH-dependent ..." or
+                    # "12. 2 moles of ...".
+                    kept.append(anchor)
+                    continue
+                if body[0].islower() or body[0] in continuation_starts:
+                    # The tail of the sentence or formula printed above.
+                    continue
+                kept.append(anchor)
             collection[:] = kept
 
     def _line_above(self, anchor):
@@ -553,9 +579,13 @@ class DigitalQuestionLayout:
                 continue
             if abs(rect.x0 - anchor.rect.x0) > width * 0.30:
                 continue
-            if best is None or rect.y0 > best[1].y0:
-                best = (text, rect)
-        return best[0] if best else None
+            # Two columns print lines at the same height; the line continuing
+            # this label is the one printed at the same horizontal position,
+            # and only then the one closest above it.
+            key = (abs(rect.x0 - anchor.rect.x0) > 12, -rect.y0)
+            if best is None or key < best[0]:
+                best = (key, text, rect)
+        return best[1] if best else None
 
     def _index_document(self):
         for page_index, page in enumerate(self.doc):

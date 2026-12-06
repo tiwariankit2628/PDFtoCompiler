@@ -129,6 +129,55 @@ def make_wrapped_statement_pdf():
     return content
 
 
+
+def make_wrapped_ratio_pdf():
+    """A ratio breaks after a minus sign; the next line opens with "1)".
+
+    Real JEE mocks print "Compute ... of the ratio (e5t −" and continue
+    "1) / sin(2t):". The second line sits on the question margin and reads as
+    question 1, which hides the real question 2 and reports both a repeat and a
+    jump in the numbering.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((30, 80), "1. Which statement is correct?")
+    for index, text in enumerate(["First", "Second", "Third", "Fourth"]):
+        page.insert_text((45, 100 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((30, 200), "2. Compute the limiting value as t \u2192 0 of the ratio (e5t \u2212")
+    page.insert_text((30, 216), "1) / sin(2t):")
+    for index, text in enumerate(["Zero", "Two fifths", "Five halves", "One"]):
+        page.insert_text((45, 236 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((30, 350), "3. Third question on the page?")
+    for index, text in enumerate(["Alpha", "Beta", "Gamma", "Delta"]):
+        page.insert_text((45, 368 + index * 15), f"({index + 1}) {text}")
+    content = doc.write()
+    doc.close()
+    return content
+
+
+def make_wrapped_bracket_pdf():
+    """A match-the-column cell wraps onto a line that holds only "3)".
+
+    "Domain of sin\u22121(2x \u2212" continues below as "3)", which the numbered
+    label pattern reads as question 3 on the column margin.
+    """
+    doc = fitz.open()
+    page = doc.new_page(width=600, height=800)
+    page.insert_text((30, 80), "1. Which statement is correct?")
+    for index, text in enumerate(["First", "Second", "Third", "Fourth"]):
+        page.insert_text((45, 100 + index * 15), f"({index + 1}) {text}")
+    page.insert_text((30, 200), "2. Match each entry in List I with its value:")
+    page.insert_text((30, 216), "List I")
+    page.insert_text((30, 232), "(A) Domain of sin\u22121(2x \u2212")
+    page.insert_text((30, 248), "3)")
+    page.insert_text((150, 232), "(I) 20")
+    for index, text in enumerate(["A-I", "A-II", "None", "Both"]):
+        page.insert_text((45, 270 + index * 15), f"({index + 1}) {text}")
+    content = doc.write()
+    doc.close()
+    return content
+
+
 def make_wrapped_value_pdf():
     """A stem's numeric result wraps onto its own line at the question margin.
 
@@ -266,6 +315,24 @@ class DigitalLayoutTests(SimpleTestCase):
                          ["Both are correct", "I only", "II only", "Neither"])
         self.assertFalse([message for message in logs
                           if "jump" in message or "backwards" in message], logs)
+
+    def test_a_ratio_split_after_a_minus_sign_is_not_a_question(self):
+        logs = []
+        with fitz.open(stream=make_wrapped_ratio_pdf(), filetype="pdf") as doc:
+            questions = DigitalQuestionLayout(doc, logs.append).extract()
+        self.assertEqual([question.number for question in questions], [1, 2, 3])
+        second = questions[1]
+        self.assertIn("sin(2t)", second.text)
+        self.assertEqual([option["text"] for option in second.options],
+                         ["Zero", "Two fifths", "Five halves", "One"])
+        self.assertFalse([message for message in logs
+                          if "Repeated question" in message or "jump" in message], logs)
+
+    def test_a_bracket_tail_in_a_match_list_is_not_a_question(self):
+        with fitz.open(stream=make_wrapped_bracket_pdf(), filetype="pdf") as doc:
+            questions = DigitalQuestionLayout(doc, lambda _: None).extract()
+        self.assertEqual([question.number for question in questions], [1, 2])
+        self.assertIn("Domain of sin", questions[1].text)
 
     def test_lowercase_stem_under_a_running_head_is_kept(self):
         with fitz.open(stream=make_running_head_pdf(), filetype="pdf") as doc:
