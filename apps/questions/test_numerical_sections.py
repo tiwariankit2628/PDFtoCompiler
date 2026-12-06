@@ -162,3 +162,37 @@ class RealPaperPatternTests(TestCase):
         # pattern has nothing to repair: no type rewrites and no conflicts.
         applied, flagged = apply_section_types(pattern, questions)
         self.assertEqual((applied, flagged), ([], []))
+
+
+class CropOwnershipTests(SimpleTestCase):
+    """A question's crop may never show another printed question."""
+
+    def test_a_segment_that_runs_into_the_next_question_is_cut(self):
+        """Simulate the miss a reviewer sees as one carton holding five questions.
+
+        The layout pass runs once; then one question's segment is stretched over
+        a later printed label in the same column, exactly as it is when anchor
+        selection misses a number, and the trim pass has to stop it.
+        """
+        doc = fitz.open(stream=two_column_numerical_pdf(), filetype="pdf")
+        self.addCleanup(doc.close)
+        layout = DigitalQuestionLayout(doc, lambda *args: None)
+        questions = layout.extract() or []
+        first = questions[0]
+        # A label in the same column and above the choice-style numbers, so the
+        # "2) ..." guard cannot apply.
+        label = next(anchor for anchor in layout.numbered
+                     if anchor.page_index == 0 and anchor.number > 5
+                     and anchor.rect.x0 < 300)
+        stretched = fitz.Rect(first.segments[0].rect.x0, first.segments[0].rect.y0,
+                              300, label.rect.y1)
+        first.segments[0].rect = stretched
+        first.segments[0].text = layout._text_in_rect(0, stretched)
+        first.issues.clear()
+
+        layout._trim_following_questions(first)
+
+        self.assertLess(first.segments[0].rect.y1, label.rect.y0)
+        joined = " ".join(first.issues)
+        self.assertIn(f"stopped at question {label.number}", joined)
+        self.assertNotIn(f"item {label.number}", first.segments[0].text)

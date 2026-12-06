@@ -3016,7 +3016,73 @@ class DigitalQuestionLayout:
         snapshots.sort(key=lambda figure: (ranks[figure["source"]], figure["page"]))
         question.extra_figures = regular + snapshots
 
+    def _printed_labels(self):
+        """Printed question labels, indexed by page and line position.
+
+        Built from the same candidates the anchors come from, so a wrapped
+        value, an inset instruction number or a swallowed option label is not
+        mistaken for a question here either.
+        """
+        cached = getattr(self, "_printed_labels_cache", None)
+        if cached is not None:
+            return cached
+        labels = {}
+        for anchor in list(self.numbered) + list(self.prefixed):
+            # Two columns print two different questions at exactly the same
+            # height, so the position of the label, not just its line, is the key.
+            labels.setdefault((anchor.page_index, round(anchor.rect.x0, 1),
+                               round(anchor.rect.y0, 1)), set()).add(anchor.number)
+        self._printed_labels_cache = labels
+        return labels
+
+    def _trim_following_questions(self, question):
+        """Never let one question keep another printed question's text or crop.
+
+        Anchor selection is what splits questions, but when it misses a label
+        the previous question's segment runs to the bottom of the band: its crop
+        then shows several questions at once and its text mixes them, so the
+        reviewer cannot tell which item they are approving. A printed number is
+        stronger evidence than a segment edge, so the segment is cut there and
+        the reviewer is told what was cut and which number to look for.
+        """
+        labels = self._printed_labels()
+        cut_numbers = []
+        for segment in question.segments:
+            limit = segment.rect.y1
+            for text, box, _ in self.lines[segment.page_index]:
+                if box.y1 <= segment.rect.y0 + 1 or box.y0 >= limit - 1:
+                    continue
+                # Only a label printed in this same column belongs to this
+                # segment; the other column prints unrelated numbers at the
+                # same height.
+                if not segment.rect.x0 - 1 <= box.x0 < segment.rect.x1:
+                    continue
+                numbers = labels.get((segment.page_index, round(box.x0, 1), round(box.y0, 1)))
+                if not numbers:
+                    continue
+                later = sorted(number for number in numbers if number > question.number)
+                if not later:
+                    continue
+                # Some papers print choices as "2) ..." at the question margin.
+                # Those are labels to the option parser, never a new question.
+                if OPTION_AT_START.match(text.strip()) and later[0] <= 5:
+                    continue
+                limit = box.y0 - 2
+                cut_numbers.append(later[0])
+            if limit < segment.rect.y1 - 1:
+                segment.rect = fitz.Rect(segment.rect.x0, segment.rect.y0,
+                                         segment.rect.x1, max(segment.rect.y0, limit))
+                segment.text = self._text_in_rect(segment.page_index, segment.rect)
+        if cut_numbers:
+            first = min(cut_numbers)
+            question.issues.append(
+                f"The printed crop and text were stopped at question {first}: the layout pass did not "
+                "start a new item there. Check that the following question exists and is numbered.")
+            self.log(f"Warning: Q{question.number}: crop stopped at Q{first}, which was not separated "
+                     "into its own question; check the paper's numbering.")
+
     def _finalize(self, question):
+        self._trim_following_questions(question)
         texts = [segment.text for segment in question.segments]
         # The source can place a mathematical accent before Q9 on the same
         # visual line. Remove the label within its segment so offsets still
