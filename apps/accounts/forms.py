@@ -163,6 +163,10 @@ class UserLoginForm(BootstrapFormMixin, AuthenticationForm):
         widget=forms.PasswordInput(attrs={"placeholder": "Enter your password", "autocomplete": "current-password"}),
     )
 
+    # Filled in by ``_failure_message`` so the view can log why a sign-in was
+    # refused without ever recording the password that was typed.
+    refusal_reason = "unknown-account"
+
     # A wrong password and an account that cannot use a password at all used to
     # read the same, so a Google sign-up saw "invalid password" for a password
     # it never had. The account is only inspected after authentication failed,
@@ -202,17 +206,23 @@ class UserLoginForm(BootstrapFormMixin, AuthenticationForm):
 
         The extra line never says whether the password was right: it only covers
         the states a password cannot fix (deactivated, or no password at all
-        because the account signs in with Google).
+        because the account signs in with Google). The reason is also kept on the
+        form so the view can log it; the log never contains the password.
         """
         base = "Invalid username/email or password. Please verify your credentials."
+        self.refusal_reason = "wrong-password"
         if "@" not in identity:
+            self.refusal_reason = "unknown-account"
             return base
         account = User.objects.filter(email__iexact=identity).order_by("pk").first()
         if account is None:
+            self.refusal_reason = "unknown-account"
             return base
         if not account.is_active:
+            self.refusal_reason = "inactive"
             return f"{base} This account is deactivated; contact support to restore access."
         if not account.has_usable_password():
+            self.refusal_reason = "no-password"
             return (f"{base} This account was created with Google and has no password yet: "
                     "use \u201cContinue with Google\u201d, or set one with \u201cForgot password?\u201d first.")
         return base

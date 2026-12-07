@@ -49,6 +49,13 @@ class Command(BaseCommand):
                     else "never")
             self.stdout.write(f"  joined: {account.date_joined:%Y-%m-%d %H:%M}, "
                               f"last sign-in: {last}")
+            # Every save bumps updated_at, and a password reset saves the row.
+            # A timestamp still equal to date_joined means no reset has been
+            # saved on this account since it was created.
+            self.stdout.write(f"  record last changed: {account.updated_at:%Y-%m-%d %H:%M}")
+            if abs((account.updated_at - account.date_joined).total_seconds()) < 120:
+                self.stdout.write(
+                    "  (unchanged since sign-up: no password reset has been saved here yet)")
             self.stdout.write(f"  {self._verdict(account)}")
 
     def _verdict(self, account):

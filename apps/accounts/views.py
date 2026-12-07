@@ -1,3 +1,5 @@
+import logging
+
 from django.contrib import messages
 from django.contrib.auth import login, logout
 from django.contrib.auth.decorators import login_required
@@ -23,6 +25,9 @@ from .forms import (
     UserProfileForm,
 )
 from .models import User
+
+
+logger = logging.getLogger(__name__)
 
 
 class UserRegisterView(View):
@@ -134,6 +139,12 @@ class UserLoginView(View):
             return redirect("core:dashboard_router")
         throttle.record_failure("login", request, identity, **per_user)
         throttle.record_failure("login-ip", request, "", **per_ip)
+        # A refused sign-in leaves no trace otherwise, so "it still says wrong
+        # password" cannot be checked from the server. The reason is a code and
+        # the attempted identity; the password is never written anywhere.
+        logger.info("Sign-in refused for %r from %s (%s)", identity,
+                    request.META.get("REMOTE_ADDR", "-"),
+                    getattr(form, "refusal_reason", "unknown"))
         return render(request, self.template_name, {"form": form})
 
 

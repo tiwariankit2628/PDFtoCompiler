@@ -133,3 +133,33 @@ never prints a password, a hash or a token.
 address can exist twice with different capitalisation. Sign-in now tries every
 account on that address instead of raising a server error, and the oldest
 account wins; `check_login` reports the duplicates.
+
+### When someone still cannot sign in
+
+`check_login <email>` prints `record last changed` next to `joined`. A password
+reset saves the row, so a timestamp still equal to sign-up means **no reset has
+been saved on that account** — the link was never used (check the spam folder,
+the daily mail budget and `PUBLIC_BASE_URL`, which decides the link's domain).
+If it is newer than sign-up, a reset did land, and a failed sign-in is a wrong
+password or a different address.
+
+To unblock one person from the server without waiting for mail:
+
+```
+python manage.py set_user_password kaamfaltu52@gmail.com
+```
+
+It prompts twice with a hidden password, runs Django's password validators,
+re-saves and verifies with `check_password`, warns when the account is
+deactivated, and never prints the password. The person can change it again from
+their profile.
+
+Every refused sign-in now writes one line to the server log — the attempted
+identity, the client address and a reason code (`unknown-account`, `inactive`,
+`no-password`, `wrong-password`) — never the password. On the live server:
+
+```
+journalctl -u parikshara -n 200 | grep "Sign-in refused"
+```
+
+(or the gunicorn/uvicorn log file named in `docs/server-setup.md`).

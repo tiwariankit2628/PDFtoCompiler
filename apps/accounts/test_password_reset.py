@@ -235,3 +235,79 @@ class CheckLoginCommandTests(TestCase):
 
     def test_it_says_when_nothing_matches(self):
         self.assertIn("No account matches", self.run_command("nobody@example.test"))
+
+
+class SetUserPasswordCommandTests(TestCase):
+    """The server-side unblock when a person cannot get through the reset flow."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="aditya456", email="kaamfaltu52@gmail.com",
+                                             password="Forgotten123!")
+
+    def run_command(self, *args):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command("set_user_password", *args, stdout=out, stderr=out)
+        return out.getvalue()
+
+    def test_it_sets_a_password_that_then_signs_in(self):
+        self.run_command("kaamfaltu52@gmail.com", "--password", "FreshPassword123!")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("FreshPassword123!"))
+        response = self.client.post(reverse("accounts:login"),
+                                    {"username": "kaamfaltu52@gmail.com",
+                                     "password": "FreshPassword123!"},
+                                    HTTP_HOST="testserver")
+        self.assertRedirects(response, reverse("core:dashboard_router"),
+                             fetch_redirect_response=False)
+
+    def test_it_never_prints_the_password(self):
+        output = self.run_command("aditya456", "--password", "FreshPassword123!")
+        self.assertNotIn("FreshPassword123!", output)
+
+    def test_it_refuses_a_weak_password_and_changes_nothing(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            self.run_command("aditya456", "--password", "123")
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("Forgotten123!"))
+
+    def test_it_refuses_an_unknown_account(self):
+        from django.core.management.base import CommandError
+        with self.assertRaises(CommandError):
+            self.run_command("nobody@example.test", "--password", "FreshPassword123!")
+
+    def test_it_warns_when_the_account_is_deactivated(self):
+        self.user.is_active = False
+        self.user.save()
+        output = self.run_command("aditya456", "--password", "FreshPassword123!")
+        self.assertIn("deactivated", output)
+
+
+class SignInRefusalLogTests(TestCase):
+    """A refused sign-in must leave a reason in the server log."""
+
+    def test_the_reason_is_logged_without_the_password(self):
+        User.objects.create_user(username="plain", email="plain@example.test",
+                                 password="RightPassword123!")
+        with self.assertLogs("apps.accounts.views", level="INFO") as captured:
+            self.client.post(reverse("accounts:login"),
+                             {"username": "plain@example.test", "password": "WrongPassword123!"},
+                             HTTP_HOST="testserver")
+        joined = "\n".join(captured.output)
+        self.assertIn("Sign-in refused", joined)
+        self.assertIn("wrong-password", joined)
+        self.assertNotIn("WrongPassword123!", joined)
+
+    def test_a_google_only_account_logs_its_own_reason(self):
+        from .models import GoogleIdentity
+        user = User.objects.create_user(username="gonly", email="gonly@example.test")
+        user.set_unusable_password()
+        user.save()
+        GoogleIdentity.objects.create(user=user, subject="google-subject-log")
+        with self.assertLogs("apps.accounts.views", level="INFO") as captured:
+            self.client.post(reverse("accounts:login"),
+                             {"username": "gonly@example.test", "password": "Anything123!"},
+                             HTTP_HOST="testserver")
+        self.assertIn("no-password", "\n".join(captured.output))
