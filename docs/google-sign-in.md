@@ -102,3 +102,34 @@ Google's subject id is per client, so linked users must connect Google again (or
 sign in with their password).
 
 If Google reports `redirect_uri_mismatch`, compare the registered callback with the actual configured scheme, hostname, port, path and trailing slash. If the site reports an origin or session error, open the configured address directly, allow cookies, check the HTTPS proxy configuration and restart the flow. If Google refuses a user, check the current audience/testing/consent rules. Do not debug by sharing secrets, callback URLs, tokens, cookies or personal account data.
+
+## 6. Google accounts and password reset
+
+A "Continue with Google" sign-up stores no password (`has_usable_password()` is
+false). Django's stock reset form skips exactly those accounts, so the person was
+told a link was on its way and never received one; the only password they could
+type at sign-in was one that had never been set. `PasswordResetRequestForm.get_users`
+now mails them too, and the confirm page sets their first password. They can keep
+using Google as well; the link stays in place.
+
+Two other states look identical on the sign-in page and are now named:
+
+- **deactivated** — `is_active` is false; sign-in is refused even with the right
+  password. Re-activate the account from Students/Teachers.
+- **Google-only** — there is no password to compare. Use the Google button, or
+  ask for a reset link and set one.
+
+To answer "why can this person not sign in?" on the server without touching data:
+
+```
+python manage.py check_login kaamfaltu52@gmail.com
+```
+
+It prints the matched accounts, whether a password exists, whether a Google
+identity is linked, whether the account is active, and the one thing to fix. It
+never prints a password, a hash or a token.
+
+`User.email` is unique in the database but not case-sensitively, so the same
+address can exist twice with different capitalisation. Sign-in now tries every
+account on that address instead of raising a server error, and the oldest
+account wins; `check_login` reports the duplicates.

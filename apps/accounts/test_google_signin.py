@@ -364,8 +364,13 @@ class GoogleSignInWorkflowTests(TestCase):
         self.complete()
         user = User.objects.get()
         self.client.logout()
+        # A Google sign-up has no password, so the reset link is the only way in
+        # without Google; it is mailed now instead of being skipped silently.
         self.client.post(reverse("accounts:password_reset"), {"email": user.email}, **HOST)
-        self.assertEqual(len(mail.outbox), 0)  # Django does not reset unusable passwords.
+        self.assertEqual(len(mail.outbox), 1)
+        from django.core.cache import cache
+        cache.clear()  # the request throttle is a minute long; this test is not about it
+        mail.outbox.clear()
         state, _, _ = self.start()
         self.callback(state)
         self.client.post(reverse("accounts:google_add_password"),

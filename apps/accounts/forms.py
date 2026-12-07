@@ -93,6 +93,22 @@ class PasswordResetRequestForm(BootstrapFormMixin, PasswordResetForm):
                     "Too many reset requests for this address today. Please contact support.")
         return data
 
+    def get_users(self, email):
+        """Send a reset link to Google-created accounts as well.
+
+        Django skips every user whose password is unusable, which is exactly the
+        state a "Continue with Google" sign-up leaves behind. Those people asked
+        for a reset, were told a link was on its way, and never received one, so
+        the only password they could try was one that did not exist yet. The
+        confirm page sets a first password just as happily, so they can now move
+        from Google-only to a password they choose.
+        """
+        email_field_name = User._meta.get_field("email").name
+        return User.objects.filter(**{
+            f"{email_field_name}__iexact": email,
+            "is_active": True,
+        })
+
     def save(self, *args, **kwargs):
         email = self.cleaned_data["email"]
         cache.set(self._throttle_key(email, "cooldown"), 1, self.RESET_COOLDOWN_SECONDS)
@@ -147,29 +163,59 @@ class UserLoginForm(BootstrapFormMixin, AuthenticationForm):
         widget=forms.PasswordInput(attrs={"placeholder": "Enter your password", "autocomplete": "current-password"}),
     )
 
+    # A wrong password and an account that cannot use a password at all used to
+    # read the same, so a Google sign-up saw "invalid password" for a password
+    # it never had. The account is only inspected after authentication failed,
+    # and the hint never says whether the password was right.
     def clean(self):
-        username_or_email = self.cleaned_data.get("username")
+        identity = (self.cleaned_data.get("username") or "").strip()
         password = self.cleaned_data.get("password")
 
-        if username_or_email and password:
-            if "@" in username_or_email:
-                try:
-                    user_obj = User.objects.get(email__iexact=username_or_email)
-                    username_or_email = user_obj.username
-                except User.DoesNotExist:
-                    pass
-
-            self.user_cache = authenticate(
-                self.request, username=username_or_email, password=password
-            )
+        if identity and password:
+            self.user_cache = self._authenticate(identity, password)
             if self.user_cache is None:
-                raise forms.ValidationError(
-                    "Invalid username/email or password. Please verify your credentials."
-                )
-            else:
-                self.confirm_login_allowed(self.user_cache)
+                raise forms.ValidationError(self._failure_message(identity))
+            self.confirm_login_allowed(self.user_cache)
 
         return self.cleaned_data
+
+    def _authenticate(self, identity, password):
+        """Sign in with the username or with any account on that email.
+
+        ``User.email`` is unique in the database but not case-sensitively, so the
+        same address can appear twice with different capitalisation. An exact
+        ``get()`` raised there and turned a sign-in into a server error.
+        """
+        user = authenticate(self.request, username=identity, password=password)
+        if user is not None:
+            return user
+        if "@" not in identity:
+            return None
+        for account in User.objects.filter(email__iexact=identity).order_by("pk")[:5]:
+            user = authenticate(self.request, username=account.username, password=password)
+            if user is not None:
+                return user
+        return None
+
+    def _failure_message(self, identity):
+        """The generic error, plus a reason when the account cannot take a password.
+
+        The extra line never says whether the password was right: it only covers
+        the states a password cannot fix (deactivated, or no password at all
+        because the account signs in with Google).
+        """
+        base = "Invalid username/email or password. Please verify your credentials."
+        if "@" not in identity:
+            return base
+        account = User.objects.filter(email__iexact=identity).order_by("pk").first()
+        if account is None:
+            return base
+        if not account.is_active:
+            return f"{base} This account is deactivated; contact support to restore access."
+        if not account.has_usable_password():
+            return (f"{base} This account was created with Google and has no password yet: "
+                    "use \u201cContinue with Google\u201d, or set one with \u201cForgot password?\u201d first.")
+        return base
 
 
 class StudentRegistrationForm(BootstrapFormMixin, forms.ModelForm):

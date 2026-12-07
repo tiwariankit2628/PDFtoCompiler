@@ -102,3 +102,136 @@ class PasswordResetTests(TestCase):
         record_sent_message()
         self.request_reset()
         self.assertEqual(len(mail.outbox), 0)
+
+
+@override_settings(
+    PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"],
+    EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+    PUBLIC_BASE_URL="https://learn.example.test",
+    DEFAULT_FROM_EMAIL="PARIKSHARA <pariksharasupport@gmail.com>",
+    PASSWORD_RESET_TIMEOUT=24 * 60 * 60,
+    ALLOWED_HOSTS=["testserver"],
+)
+class SignInAfterResetTests(TestCase):
+    """The reported loop: reset the password, then sign in with that password."""
+
+    def setUp(self):
+        cache.clear()
+        mail.outbox.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def reset_link(self, email):
+        response = self.client.post(reverse("accounts:password_reset"), {"email": email},
+                                    HTTP_HOST="testserver")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(len(mail.outbox), 1, "a reset link should have been mailed")
+        link = re.search(r"https://learn\.example\.test\S+", mail.outbox[0].body).group(0)
+        path = urlsplit(link).path
+        opened = self.client.get(path, HTTP_HOST="testserver")
+        path = opened.url if opened.status_code == 302 else path
+        self.client.get(path, HTTP_HOST="testserver")
+        return path
+
+    def set_password(self, path, password):
+        response = self.client.post(path, {"new_password1": password, "new_password2": password},
+                                    HTTP_HOST="testserver")
+        self.assertRedirects(response, reverse("accounts:password_reset_complete"))
+
+    def sign_in(self, identity, password):
+        return self.client.post(reverse("accounts:login"),
+                                {"username": identity, "password": password},
+                                HTTP_HOST="testserver")
+
+    def test_a_google_created_account_can_set_a_password_and_then_sign_in(self):
+        from .models import GoogleIdentity
+        user = User.objects.create_user(username="googlestudent", email="google@example.test")
+        user.set_unusable_password()
+        user.save()
+        GoogleIdentity.objects.create(user=user, subject="google-subject-1")
+
+        self.set_password(self.reset_link("google@example.test"), "ChosenPassword123!")
+        user.refresh_from_db()
+        self.assertTrue(user.check_password("ChosenPassword123!"))
+
+        response = self.sign_in("google@example.test", "ChosenPassword123!")
+        self.assertRedirects(response, reverse("core:dashboard_router"), fetch_redirect_response=False)
+
+    def test_signing_in_with_the_email_reaches_an_account_named_differently(self):
+        User.objects.create_user(username="studious", email="studious@example.test",
+                                 password="SomePassword123!")
+        response = self.sign_in("STUDIOUS@example.test", "SomePassword123!")
+        self.assertRedirects(response, reverse("core:dashboard_router"), fetch_redirect_response=False)
+
+    def test_two_accounts_on_the_same_address_do_not_break_sign_in(self):
+        older = User.objects.create_user(username="older", email="same@example.test",
+                                         password="OlderPassword123!")
+        User.objects.create_user(username="newer", email="Same@Example.Test",
+                                 password="NewerPassword123!")
+        response = self.sign_in("same@example.test", "OlderPassword123!")
+        self.assertRedirects(response, reverse("core:dashboard_router"), fetch_redirect_response=False)
+        self.assertEqual(response.wsgi_request.user.pk, older.pk)
+
+    def test_a_google_account_is_told_why_its_password_cannot_work(self):
+        from .models import GoogleIdentity
+        user = User.objects.create_user(username="googleonly", email="only@example.test")
+        user.set_unusable_password()
+        user.save()
+        GoogleIdentity.objects.create(user=user, subject="google-subject-2")
+        page = self.sign_in("only@example.test", "Anything123!")
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "created with Google")
+        self.assertContains(page, "Invalid username/email or password")
+
+    def test_a_deactivated_account_is_told_so(self):
+        user = User.objects.create_user(username="gone", email="gone@example.test",
+                                        password="SomePassword123!")
+        user.is_active = False
+        user.save()
+        page = self.sign_in("gone@example.test", "SomePassword123!")
+        self.assertContains(page, "deactivated")
+
+    def test_an_unknown_address_keeps_the_plain_message(self):
+        page = self.sign_in("nobody@example.test", "Anything123!")
+        self.assertContains(page, "Invalid username/email or password")
+        self.assertNotContains(page, "deactivated")
+        self.assertNotContains(page, "created with Google")
+
+    def test_wrong_password_for_a_normal_account_keeps_the_plain_message(self):
+        User.objects.create_user(username="normal", email="normal@example.test",
+                                 password="RightPassword123!")
+        page = self.sign_in("normal@example.test", "WrongPassword123!")
+        self.assertContains(page, "Invalid username/email or password")
+        self.assertNotContains(page, "created with Google")
+
+
+class CheckLoginCommandTests(TestCase):
+    """The read-only command the founder runs on the server while a student waits."""
+
+    def run_command(self, identity):
+        from io import StringIO
+        from django.core.management import call_command
+        out = StringIO()
+        call_command("check_login", identity, stdout=out)
+        return out.getvalue()
+
+    def test_it_names_a_google_only_account(self):
+        from .models import GoogleIdentity
+        user = User.objects.create_user(username="gs", email="gs@example.test")
+        user.set_unusable_password()
+        user.save()
+        GoogleIdentity.objects.create(user=user, subject="google-subject-3")
+        output = self.run_command("gs@example.test")
+        self.assertIn("has a usable password: False", output)
+        self.assertIn("Google-only", output)
+
+    def test_it_names_a_deactivated_account(self):
+        user = User.objects.create_user(username="off", email="off@example.test",
+                                        password="SomePassword123!")
+        user.is_active = False
+        user.save()
+        self.assertIn("Deactivated", self.run_command("off@example.test"))
+
+    def test_it_says_when_nothing_matches(self):
+        self.assertIn("No account matches", self.run_command("nobody@example.test"))
