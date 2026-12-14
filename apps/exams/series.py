@@ -12,6 +12,7 @@ from apps.core.permissions import AdminRequiredMixin, StudentRequiredMixin
 from apps.core.utils import log_audit
 from apps.payments.packs import has_complimentary_access, has_series_access
 from .models import Exam, ExamAttempt, ExamQuestion, SeriesSlot, TestSeries
+from .syllabus import syllabus_response
 
 
 def series_content_is_private(exam):
@@ -218,3 +219,16 @@ class SeriesDetailView(StudentRequiredMixin, View):
                       "complimentary": has_complimentary_access(request.user, series),
                       "library_pages": library_pages,
                       "on_sale": series_on_sale(series), "gateway_ready": gateway_ready()})
+
+
+class SeriesSyllabusView(StudentRequiredMixin, View):
+    """The series' one syllabus PDF, for students of that exam track.
+
+    Open to any active student of the track, whether or not the series is paid:
+    the point of the syllabus is to be read before the first payment.
+    """
+
+    def get(self, request, pk):
+        series = get_object_or_404(
+            TestSeries, pk=pk, track=request.user.exam_track, is_active=True)
+        return syllabus_response(series, download=request.GET.get("download") == "1")

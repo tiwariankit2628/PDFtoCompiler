@@ -34,6 +34,7 @@ from apps.core.exam_targets import ExamTarget, ExamTrack, track_for_target
 from apps.exams.models import Exam, ExamAttempt, ExamQuestion, ExamResponse, SeriesSlot, TestSeries
 from apps.exams.series import (series_content_complete, series_keys_confirmed, series_on_sale,
                                slot_content_ready, slot_is_free)
+from apps.exams.syllabus import (attach_syllabus, clear_syllabus, syllabus_response)
 from apps.payments.models import PackCheckout, PackPayment
 from apps.questions import classroom_views
 from apps.questions.classroom_forms import ClassroomPaperUploadForm
@@ -168,6 +169,13 @@ class SeriesStudioForm(forms.Form):
                                help_text="Price for full series access. Enter 0 to make the whole series free.")
     release_mode = forms.ChoiceField(label="Publishing policy", choices=RELEASE_CHOICES,
                                      initial=TestSeries.ReleaseMode.INCREMENTAL)
+    # One syllabus per series, chosen when the series is created. A student opens
+    # it from the series page before the first test; nothing about the topics is
+    # hidden until after payment.
+    syllabus_pdf = forms.FileField(
+        label="Syllabus PDF (one per series)", required=False,
+        help_text="Students see this on the series page and can download it before the first test. "
+                  "PDF only, up to 20 MB.")
 
     def __init__(self, *args, series=None, **kwargs):
         self.series = series
@@ -263,7 +271,7 @@ class AdminSeriesCreateView(FounderRequiredMixin, View):
                       context(form=SeriesStudioForm(), creating=True))
 
     def post(self, request):
-        form = SeriesStudioForm(request.POST)
+        form = SeriesStudioForm(request.POST, request.FILES)
         if not form.is_valid():
             return render(request, "founder/admin_series_create.html",
                           context(form=form, creating=True))
@@ -283,6 +291,8 @@ class AdminSeriesCreateView(FounderRequiredMixin, View):
                     SeriesSlot(series=series, position=position)
                     for position in range(1, data["expected_tests"] + 1)
                 ])
+                if data.get("syllabus_pdf"):
+                    attach_syllabus(series, data["syllabus_pdf"])
                 founder_audit(user, "FOUNDER_SERIES_CREATED",
                               f"Created admin series #{series.pk} with {data['expected_tests']} slots.")
         except ValidationError as exc:
@@ -308,7 +318,7 @@ class AdminSeriesEditView(FounderRequiredMixin, View):
 
     def post(self, request, pk):
         series = _series_or_404(pk)
-        form = SeriesStudioForm(request.POST, series=series)
+        form = SeriesStudioForm(request.POST, request.FILES, series=series)
         if not form.is_valid():
             return render(request, "founder/admin_series_create.html",
                           context(form=form, series=series, creating=False))
@@ -335,6 +345,8 @@ class AdminSeriesEditView(FounderRequiredMixin, View):
                 locked.full_clean()
                 locked.save()
                 _sync_slot_pricing(locked)
+                if data.get("syllabus_pdf"):
+                    attach_syllabus(locked, data["syllabus_pdf"])
                 founder_audit(user, "FOUNDER_SERIES_UPDATED",
                               f"Updated admin series #{locked.pk} settings and slot count.")
         except ValidationError as exc:
@@ -481,6 +493,50 @@ class AdminSeriesDetailView(FounderRequiredMixin, View):
             revenue_paise=purchases.aggregate(total=Sum("amount_paise"))["total"] or 0,
             revenue_rupees=f"{(purchases.aggregate(total=Sum('amount_paise'))['total'] or 0) / 100:.2f}",
         ))
+
+
+class AdminSeriesSyllabusView(FounderRequiredMixin, View):
+    """Read, replace or remove the one syllabus PDF of a series.
+
+    The student-facing link points at `exams:series_syllabus`, which requires a
+    student login; this route lets the founder check the same file from the
+    studio (including before the series is published) and manage it later.
+    """
+
+    def get(self, request, pk):
+        return syllabus_response(_series_or_404(pk), download=request.GET.get("download") == "1")
+
+    def post(self, request, pk):
+        action = request.POST.get("action", "upload")
+        try:
+            with transaction.atomic():
+                user = lock_founder_for_write(request)
+                series = get_object_or_404(TestSeries.objects.select_for_update(), pk=pk)
+                if action == "remove":
+                    if clear_syllabus(series):
+                        founder_audit(user, "FOUNDER_SERIES_SYLLABUS_REMOVED",
+                                      f"Removed the syllabus PDF of series #{series.pk}.")
+                        messages.success(request, "Syllabus PDF removed. Students no longer see it.")
+                    else:
+                        messages.info(request, "This series has no syllabus PDF attached.")
+                else:
+                    upload = request.FILES.get("syllabus_pdf")
+                    if not upload:
+                        messages.error(request, "Choose a PDF file first, then save.")
+                    else:
+                        attach_syllabus(series, upload)
+                        founder_audit(
+                            user, "FOUNDER_SERIES_SYLLABUS_ATTACHED",
+                            f"Attached a {series.syllabus_pages}-page syllabus to series #{series.pk}.")
+                        messages.success(
+                            request,
+                            f"Syllabus attached ({series.syllabus_pages} page"
+                            f"{'' if series.syllabus_pages == 1 else 's'}, "
+                            f"{series.syllabus_size_label}). Students can open and download it "
+                            f"from the series page.")
+        except ValidationError as exc:
+            messages.error(request, "Syllabus was not saved: " + "; ".join(exc.messages))
+        return redirect("founder:admin_series_detail", pk=pk)
 
 
 # ---------------------------------------------------------------------------

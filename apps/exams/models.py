@@ -1,9 +1,12 @@
+import os
 import uuid
 from decimal import Decimal
 from django.conf import settings
 from django.db import models, transaction
 from django.utils import timezone
 from django.utils.text import slugify
+
+from .syllabus_storage import series_syllabus_storage
 
 
 class ExamPattern(models.Model):
@@ -1089,6 +1092,14 @@ class TestSeries(models.Model):
                                 related_name="series")
     # Only the original JEE/NEET series can inherit historical track-wide grants.
     legacy_product = models.CharField(max_length=32, null=True, blank=True, unique=True, editable=False)
+    # One syllabus PDF per series, attached by the founder when the series is
+    # created. A student opens (or downloads) it from the series page before the
+    # first paper, so the topics are never a surprise after paying.
+    syllabus_pdf = models.FileField("Syllabus PDF", upload_to="syllabus/%Y/%m/",
+                                    storage=series_syllabus_storage, blank=True)
+    syllabus_uploaded_at = models.DateTimeField(null=True, blank=True)
+    syllabus_pages = models.PositiveSmallIntegerField(default=0)
+    syllabus_bytes = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -1101,6 +1112,24 @@ class TestSeries(models.Model):
     @property
     def price_rupees(self):
         return f"{self.price_paise // 100}.{self.price_paise % 100:02d}"
+
+    @property
+    def has_syllabus(self):
+        return bool(self.syllabus_pdf)
+
+    @property
+    def syllabus_file_name(self):
+        return os.path.basename(self.syllabus_pdf.name) if self.syllabus_pdf else ""
+
+    @property
+    def syllabus_size_label(self):
+        """The size a student should expect to download, in plain units."""
+        size = self.syllabus_bytes
+        if not size:
+            return ""
+        if size >= 1024 * 1024:
+            return f"{size / 1048576:.1f} MB"
+        return f"{max(1, round(size / 1024))} KB"
 
     @property
     def price_per_test_rupees(self):

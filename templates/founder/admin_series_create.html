@@ -21,7 +21,7 @@
 </div>
 {% endif %}
 
-<form class="surface founder-form" method="post" novalidate>
+<form class="surface founder-form" method="post" enctype="multipart/form-data" novalidate>
   {% csrf_token %}
   {% if form.non_field_errors %}<div class="notice notice-warn" role="alert">{{ form.non_field_errors|striptags }}</div>{% endif %}
   <div class="founder-form-grid">

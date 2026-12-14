@@ -26,6 +26,7 @@ urlpatterns = [
     # A student sees only the series for their selected track.
     path("series/", series.SeriesView.as_view(), name="series"),
     path("series/<int:pk>/", series.SeriesDetailView.as_view(), name="series_detail"),
+    path("series/<int:pk>/syllabus/", series.SeriesSyllabusView.as_view(), name="series_syllabus"),
     path("series/administration/", series.SeriesOperatorView.as_view(), name="series_operator"),
     path("series/administration/<int:pk>/release-keys/", series.SeriesReleaseKeysView.as_view(), name="series_release_keys"),
     path("series/attempts/<uuid:attempt_uuid>/figures/<int:pk>/", series_assets.SeriesAttemptFigureView.as_view(), name="series_attempt_figure"),

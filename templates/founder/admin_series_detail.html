@@ -56,6 +56,40 @@
   </div>
 </div>
 
+<div class="surface-card p-3" style="margin-bottom:18px">
+  <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+    <div>
+      <p class="eyebrow mb-1">SERIES SYLLABUS · ONE PDF</p>
+      {% if series.has_syllabus %}
+      <strong>{{ series.syllabus_file_name }}</strong>
+      <p class="small text-muted mb-1">
+        {{ series.syllabus_pages }} page{{ series.syllabus_pages|pluralize }} · {{ series.syllabus_size_label }}
+        · uploaded {{ series.syllabus_uploaded_at|date:"d M Y, H:i" }}
+      </p>
+      <p class="small text-muted mb-0">Students on the {{ series.track|upper }} track can open and download this from the series page before the first test.</p>
+      {% else %}
+      <strong>No syllabus attached yet.</strong>
+      <p class="small text-muted mb-0">Attach one PDF: students see it on the series page and can download it before they start any test.</p>
+      {% endif %}
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+      {% if series.has_syllabus %}
+      <a class="button button-light" href="{% url 'founder:admin_series_syllabus' series.pk %}" target="_blank" rel="noopener">Open</a>
+      <a class="button button-light" href="{% url 'founder:admin_series_syllabus' series.pk %}?download=1">Download</a>
+      {% endif %}
+    </div>
+  </div>
+  <form method="post" action="{% url 'founder:admin_series_syllabus' series.pk %}" enctype="multipart/form-data" class="d-flex flex-wrap gap-2 align-items-center mt-3">
+    {% csrf_token %}
+    <input class="form-control form-control-sm" style="max-width:340px" type="file" name="syllabus_pdf" accept="application/pdf,.pdf">
+    <button class="button button-coral" type="submit" name="action" value="upload">{% if series.has_syllabus %}Replace syllabus{% else %}Attach syllabus{% endif %}</button>
+    {% if series.has_syllabus %}
+    <button class="button button-light" type="submit" name="action" value="remove" formnovalidate
+            onclick="return confirm('Remove the syllabus PDF from this series? Students will no longer see it.')">Remove</button>
+    {% endif %}
+  </form>
+</div>
+
 <div class="notice {% if series.is_active %}notice-info{% else %}notice-warn{% endif %}">
   {% if series.is_active %}
     <strong>Live.</strong> Students on the {{ series.track|upper }} track can see this series.

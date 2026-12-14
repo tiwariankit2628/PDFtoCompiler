@@ -73,6 +73,8 @@ urlpatterns = [
     path("admin/student-view/", founder_studio.AdminStudentPreviewView.as_view(),
          name="admin_student_catalog"),
     path("admin/series/<int:pk>/edit/", founder_studio.AdminSeriesEditView.as_view(), name="admin_series_edit"),
+    path("admin/series/<int:pk>/syllabus/", founder_studio.AdminSeriesSyllabusView.as_view(),
+         name="admin_series_syllabus"),
     path("admin/series/<int:pk>/student-view/", founder_studio.AdminStudentPreviewView.as_view(),
          name="admin_series_student_view"),
     path("admin/series/<int:pk>/lifecycle/", founder_studio.AdminSeriesPublishView.as_view(), name="admin_series_publish"),
