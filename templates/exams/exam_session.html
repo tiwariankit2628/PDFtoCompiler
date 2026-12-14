@@ -167,6 +167,19 @@
             height: 40px;
             font-size: 1.1rem;
         }
+        /* The choices are printed in the crop above, so the card carries only
+           its letter: repeating the extracted text read as a second, slightly
+           different set of options and showed extraction slips. */
+        .image-first-options .option-card--letter {
+            min-height: 76px;
+            justify-content: center;
+            gap: 0;
+        }
+        .image-first-options .option-card--letter .option-badge {
+            width: 46px;
+            height: 46px;
+            font-size: 1.25rem;
+        }
         /* Timer Pill */
         .timer-box {
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -827,9 +840,18 @@
                     const content = document.createElement('div');
                     content.className = 'option-text flex-grow-1';
                     content.style.whiteSpace = 'pre-line';
-                    // Image-first choices live in the crop; show the letter clearly
-                    // and any extracted option text as a helpful (optional) label.
                     content.textContent = opt.text || '';
+                    // Image-first choices are already printed on the crop above.
+                    // Repeating the extracted text put every option on screen
+                    // twice and, when extraction slipped, showed a different
+                    // wording for the same choice. Keep the card to its letter;
+                    // the text stays for screen readers, and is still shown
+                    // whenever the crop is missing or incomplete.
+                    if (imageFirst && !incomplete) {
+                        content.classList.add('visually-hidden');
+                        card.classList.add('option-card--letter');
+                        if (opt.text) card.setAttribute('aria-label', `${opt.key}: ${opt.text}`);
+                    }
                     card.append(badge, content);
 
                     // Card click handler
