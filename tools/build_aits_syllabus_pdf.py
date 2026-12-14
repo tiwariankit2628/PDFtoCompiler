@@ -88,7 +88,7 @@ class Doc:
         self.canvas.setSubject("AITS All India Test Series schedule, syllabus and the 30% cumulative rule")
 
     # ---------------------------------------------------------------- furniture
-    def brand_band(self, height=58, subtitle_right=("NEET (UG) 2027", "14 tests · Oct 2026 – Apr 2027")):
+    def brand_band(self, height=58, subtitle_right=("NEET (UG) 2027", "14 tests · 4 subjects")):
         c = self.canvas
         c.setFillColor(NAVY)
         c.rect(0, HEIGHT - height, WIDTH, height, stroke=0, fill=1)
@@ -171,13 +171,12 @@ class Doc:
     # ------------------------------------------------------------------- table
     def build_table(self, rows, font_size=7.35, leading=9.0):
         subjects = ["PHYSICS", "CHEMISTRY", "BOTANY", "ZOOLOGY"]
-        header = ["TEST", "DATE"] + subjects
-        colors = [NAVY, NAVY, PHYSICS, CHEMISTRY, BOTANY, ZOOLOGY]
+        header = ["TEST"] + subjects
+        colors = [NAVY, PHYSICS, CHEMISTRY, BOTANY, ZOOLOGY]
 
         head_style = style("head", "Grotesk-700", 8.1, 9.4, WHITE, TA_CENTER)
         test_style = style("test", "Grotesk-700", 8.3, 9.6, NAVY)
         stage_style = style("stage", "Manrope-800", 5.6, 6.8, MUTED)
-        date_style = style("date", "Manrope-600", 7.6, 9.2, INK, TA_CENTER)
         cell_style = style("cell", "Manrope-400", font_size, leading, INK)
         merged_style = style("merged", "Grotesk-700", 8.6, 10.2, ORANGE_DARK, TA_CENTER)
 
@@ -186,15 +185,12 @@ class Doc:
         for index, row in enumerate(rows, start=1):
             test = [Paragraph(row["name"], test_style), Paragraph(row["stage"], stage_style)]
             if row.get("merged"):
-                data.append([test, Paragraph(row["date"], date_style),
-                             Paragraph(row["merged"], merged_style), "", "", ""])
-                spans.append(("SPAN", (2, index), (5, index)))
+                data.append([test, Paragraph(row["merged"], merged_style), "", "", ""])
+                spans.append(("SPAN", (1, index), (4, index)))
             else:
-                data.append([test, Paragraph(row["date"], date_style)]
-                            + [Paragraph(cell, cell_style) for cell in row["cells"]])
+                data.append([test] + [Paragraph(cell, cell_style) for cell in row["cells"]])
 
-        widths = [74, 78, 216, 196, 108, 110]
-        from reportlab.platypus import Table as _Table
+        widths = [88, 240, 220, 120, 114]
         table = Table(data, colWidths=widths, repeatRows=1)
         commands = [
             ("BACKGROUND", (0, 0), (-1, 0), NAVY),
@@ -209,7 +205,7 @@ class Doc:
             ("LINEBELOW", (0, 0), (-1, -2), 0.5, CREAM_LINE),
             ("LINEBELOW", (0, -1), (-1, -1), 0.9, CREAM_LINE),
             ("BOX", (0, 0), (-1, -1), 0.9, CREAM_LINE),
-        ] + spans + [("VALIGN", (2, index), (5, index), "MIDDLE")
+        ] + spans + [("VALIGN", (1, index), (4, index), "MIDDLE")
                     for index, row in enumerate(rows, start=1) if row.get("merged")]
         for column, colour in enumerate(colors):
             commands.append(("BACKGROUND", (column, 0), (column, 0), colour))
@@ -318,6 +314,8 @@ class Doc:
 
 
 # --------------------------------------------------------------------- content
+# The date of each paper is kept below for reference (it drives nothing in the
+# layout any more — the schedule is announced on Telegram instead).
 TESTS = [
     {
         "name": "AITS-1", "stage": "PART TEST", "date": "Sun, 4 Oct 2026",
@@ -441,13 +439,13 @@ INFO_CARDS = [
         ],
     },
     {
-        "title": "Dates & joining",
+        "title": "Joining the series",
         "colour": PHYSICS,
         "lines": [
-            "Papers go live on parikshara.in on the",
-            "dates above; every paper is on a Sunday",
-            "except AITS-12 (21 Apr) and AITS-14",
-            f"(28 Apr). Updates: {TELEGRAM}",
+            f"Papers go live on {SITE} and are attempted",
+            "online. The schedule and every update are",
+            "announced on Telegram first — join there",
+            f"so you never miss a paper: {TELEGRAM}",
         ],
     },
     {
@@ -472,7 +470,7 @@ def build(path):
     doc.brand_band()
     y = doc.title_block(HEIGHT - 58 - 46)
     y = doc.rule_card(y)
-    bottom, table_height = doc.draw_table(TESTS[:8], y, font_size=7.5)
+    bottom, table_height = doc.draw_table(TESTS[:8], y, font_size=7.8)
 
     if bottom < 46:
         raise SystemExit(f"page 1 overflows by {46 - bottom:.0f}pt (table {table_height:.0f}pt)")
@@ -495,10 +493,10 @@ def build(path):
                  "AITS-9 closes the part-test syllabus; AITS-10 to AITS-14 run the complete NTA "
                  "syllabus, so the 30% revision of earlier papers is already inside them.")
     y = HEIGHT - 100
-    bottom, _ = doc.draw_table(TESTS[8:], y, font_size=7.7)
+    bottom, _ = doc.draw_table(TESTS[8:], y, font_size=7.8)
 
     bottom = doc.stats_strip(bottom - 16, [
-        ("14", ("papers", "Oct 2026 to Apr 2027")),
+        ("14", ("papers", "AITS-1 to AITS-9 part, 10 to 14 full")),
         ("4", ("subjects", "Physics · Chemistry · Botany · Zoology")),
         ("30%", ("revision", "questions from every earlier test")),
     ])
