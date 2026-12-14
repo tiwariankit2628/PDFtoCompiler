@@ -110,11 +110,34 @@
     bottom: .5rem;
     padding: .25rem .55rem;
     border-radius: 999px;
-    background: rgba(22, 31, 25, .82);
+    /* Translucent, so the printed choice underneath still reads: a hint must
+       never cover the words it points at. */
+    background: rgba(22, 31, 25, .55);
     color: #fff;
     font-size: .72rem;
     letter-spacing: .01em;
     pointer-events: none;
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
+    /* A first-time affordance, not a permanent label: after a few seconds it
+       steps back so the corner of the crop stays readable, and returns on
+       hover or keyboard focus. */
+    animation: crop-zoom-hint-dim 8s ease-in 5s forwards;
+}
+
+@keyframes crop-zoom-hint-dim {
+    to { opacity: .2; }
+}
+
+.crop-zoom-trigger:hover::after,
+.crop-zoom-trigger:focus-visible::after {
+    animation: none;
+    opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .crop-zoom-trigger::after { animation: none; }
 }
 
 @media (max-width: 767.98px) {
