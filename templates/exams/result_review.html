@@ -13,8 +13,7 @@
 <script defer src="{% static 'vendor/katex/contrib/auto-render.min.js' %}" onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false},{left:'\\(',right:'\\)',display:false},{left:'\\[',right:'\\]',display:true}],throwOnError:false});"></script>
 <style>
     .review-question-crop { max-height: 420px; }
-    /* An anchor shrink-wraps its picture, so the "Tap to zoom" pill sits on the
-       corner of the image rather than in the empty space beside it. */
+    /* An anchor shrink-wraps its picture instead of stretching to the column. */
     a.crop-zoom-trigger { display: inline-block; width: auto; max-width: 100%; vertical-align: top; }
     @media (max-width: 767.98px) {
         /* A phone cannot spare 420 px of height on a wide printed crop: show
@@ -156,6 +155,7 @@
 
             {% if q_data.original_image_missing %}<p class="small text-danger">The original question image is unavailable. Available text and supporting images are shown below.</p>{% endif %}
             {% if q_data.primary_crops %}
+              <p class="small text-muted mb-2">Tap the picture to read it full screen — pinch or double-tap to zoom.</p>
               {% for figure in q_data.primary_crops %}<div class="mb-3 text-center"><a class="crop-zoom-trigger" data-zoom-src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" href="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" target="_blank" rel="noopener"><img data-primary-question-image loading="lazy" decoding="async" src="{% if attempt.exam.is_classroom_only %}{% url 'exams:classroom_attempt_figure' attempt.attempt_uuid figure.pk %}{% elif is_series %}{% url 'exams:series_attempt_figure' attempt.attempt_uuid figure.pk %}{% else %}{{ figure.image.url }}{% endif %}" alt="Original question image{% if q_data.primary_crops|length > 1 %}, part {{ forloop.counter }}{% endif %}" class="img-fluid rounded border review-question-crop"></a></div>{% endfor %}
               <p class="small text-danger" role="status" data-image-error hidden>An original image could not be loaded. Available text and supporting images are shown below.</p>
               {% if q_data.missing_crop_pages %}<p class="small text-danger">A question image may be incomplete. Available text and supporting images are shown below.</p>{% endif %}

@@ -99,46 +99,14 @@
 .crop-zoom-trigger:focus-visible { outline: 3px solid #b83d27; outline-offset: 3px; }
 
 /* A trigger that must hug its picture (an option figure, a solution thumbnail)
-   so the "Tap to zoom" pill sits on the image corner, not in empty space. */
+   instead of stretching to the full column width. */
 .crop-zoom-trigger.crop-zoom-hug { display: inline-block; width: auto; }
 .crop-zoom-hug img { width: auto; }
 
-.crop-zoom-trigger::after {
-    content: "\26F6  Tap to zoom";
-    position: absolute;
-    right: .5rem;
-    bottom: .5rem;
-    padding: .25rem .55rem;
-    border-radius: 999px;
-    /* Translucent, so the printed choice underneath still reads: a hint must
-       never cover the words it points at. */
-    background: rgba(22, 31, 25, .55);
-    color: #fff;
-    font-size: .72rem;
-    letter-spacing: .01em;
-    pointer-events: none;
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-    text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
-    /* A first-time affordance, not a permanent label: after a few seconds it
-       steps back so the corner of the crop stays readable, and returns on
-       hover or keyboard focus. */
-    animation: crop-zoom-hint-dim 8s ease-in 5s forwards;
-}
-
-@keyframes crop-zoom-hint-dim {
-    to { opacity: .2; }
-}
-
-.crop-zoom-trigger:hover::after,
-.crop-zoom-trigger:focus-visible::after {
-    animation: none;
-    opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    .crop-zoom-trigger::after { animation: none; }
-}
+/* No "Tap to zoom" pill: floating it over the picture put it on top of a
+   printed choice and hid the words the student was reading. The affordance is
+   carried by a line of text under the image instead (see exam_session.html and
+   result_review.html), which can never cover the paper. */
 
 @media (max-width: 767.98px) {
     /* Let the crop use the full width of the screen: every extra pixel of
@@ -148,5 +116,4 @@
     #question-crop-box { margin-inline: -1rem; width: auto; }
     #question-crop-box .crop-zoom-trigger { border-radius: 0; }
     #question-crop-box .crop-zoom-trigger img { border-radius: 0; width: 100%; }
-    .crop-zoom-trigger::after { font-size: .78rem; right: .75rem; bottom: .75rem; }
 }
