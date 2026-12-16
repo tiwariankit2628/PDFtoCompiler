@@ -28,6 +28,7 @@ from apps.core.exam_targets import ExamTarget, exam_matches_student, student_exa
 from apps.core.utils import log_audit
 from apps.questions.presentation import missing_crop_pages, primary_question_crops, use_original_image
 from .models import Category, Exam, ExamAttempt, ExamQuestion, ExamResponse, ExamSecurityLog
+from .sections import SUBJECT_COLOURS, palette_sections
 
 
 class ExamCatalogView(ActiveUserRequiredMixin, ListView):
@@ -495,6 +496,7 @@ class ExamSessionView(ActiveUserRequiredMixin, View):
         # Prepare sanitized questions payload (SECURITY: never expose is_correct or explanation)
         questions_payload = []
         sections_map = {}
+        section_entries = []
 
         def figure_url(fig):
             if exam.is_private_practice:
@@ -570,6 +572,7 @@ class ExamSessionView(ActiveUserRequiredMixin, View):
 
             section_name = eq.section or "General"
             sections_map[section_name] = sections_map.get(section_name, 0) + 1
+            section_entries.append((resp.order, section_name))
 
             questions_payload.append(
                 {
@@ -615,12 +618,20 @@ class ExamSessionView(ActiveUserRequiredMixin, View):
                     initial_index = idx
                     break
 
+        # Subject blocks for the palette (Physics 1-45, Chemistry 46-90,
+        # Biology 91-180). Empty for a single-subject paper, which keeps the
+        # plain grid it has always had.
+        palette_blocks = palette_sections(exam, section_entries)
+
         context = {
             "attempt": attempt,
             "exam": exam,
             "questions_json": json.dumps(questions_payload),
             "questions_data": questions_payload,
             "sections": list(sections_map.keys()),
+            "palette_sections": palette_blocks,
+            "palette_sections_json": json.dumps(palette_blocks),
+            "subject_colours_json": json.dumps(SUBJECT_COLOURS),
             "initial_index": initial_index,
             "remaining_seconds": attempt.remaining_seconds,
             "total_questions": len(questions_payload),
