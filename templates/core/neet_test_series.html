@@ -1,0 +1,173 @@
+{% extends 'base.html' %}
+{% block title %}NEET test series 2027 — full-length papers, reviewed keys{% endblock %}
+{% block og_title %}NEET test series 2027 — full-length papers, reviewed keys{% endblock %}
+{% block extra_head %}
+{% if item_list_json %}<script type="application/ld+json">{{ item_list_json|safe }}</script>{% endif %}
+{% if faq_json %}<script type="application/ld+json">{{ faq_json|safe }}</script>{% endif %}
+{% if breadcrumb_json %}<script type="application/ld+json">{{ breadcrumb_json|safe }}</script>{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+
+  <nav aria-label="Breadcrumb" class="small mb-3">
+    <a class="text-decoration-none fw-bold" href="{% url 'core:home' %}">Home</a>
+    <span class="text-muted mx-1">/</span>
+    <span class="text-muted">NEET test series</span>
+  </nav>
+
+  <header class="mb-4">
+    <p class="small text-uppercase fw-bold text-muted mb-2">NEET (UG) · Test series</p>
+    <h1 class="display-5 fw-bold mb-3">NEET test series: full-length papers, checked keys, revision built in.</h1>
+    <p class="lead text-muted mb-0">
+      A test series is not a stack of PDFs. It is a timetable for the syllabus, a
+      scoreboard you can trust and a reason to go back to the chapters you thought you
+      had finished. Here is what a NEET series should contain — and what ours does.
+    </p>
+  </header>
+
+  <div class="d-flex flex-wrap gap-2 mb-5">
+    <span class="badge text-bg-light border p-2">180 QUESTIONS · 180 MINUTES</span>
+    <span class="badge text-bg-light border p-2">+4 / −1 MARKING</span>
+    <span class="badge text-bg-light border p-2">REVIEWED ANSWER KEYS</span>
+    <span class="badge text-bg-success p-2">FIRST PAPER FREE</span>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+
+      <h2 class="h4 fw-bold mb-3">What a NEET test series should contain</h2>
+      <p class="text-muted">
+        Five things separate a series worth paying for from a folder of question papers.
+        Check any series you are considering — including this one — against all five.
+      </p>
+      <ol class="text-muted">
+        <li class="mb-3">
+          <strong>Papers on the paper you will actually sit.</strong> 180 questions,
+          180 minutes, 45 Physics, 45 Chemistry and 90 Biology, +4 for right and −1 for
+          wrong. A series built on an older pattern trains the wrong rhythm.
+        </li>
+        <li class="mb-3">
+          <strong>A syllabus map, not a pile.</strong> You should be able to point at any
+          chapter and say which paper tests it. If the series cannot answer that, the
+          syllabus was decorative.
+        </li>
+        <li class="mb-3">
+          <strong>Reviewed keys with explanations.</strong> An unverified key teaches the
+          wrong answer faster than any video can fix it. A question with two defensible
+          options should be corrected or dropped, and the series should say so.
+        </li>
+        <li class="mb-3">
+          <strong>Revision built into the timetable.</strong> A paper in December that
+          only asks December's chapters is a wasted opportunity. Earlier chapters must
+          come back — in our series, about 30% of every paper after the first is drawn
+          from the papers before it.
+        </li>
+        <li>
+          <strong>A free paper before you pay.</strong> A series that will not show you a
+          single paper first is asking you to buy the answer key blind.
+        </li>
+      </ol>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">What Parikshara's NEET series has</h2>
+      <div class="row g-3 mb-3">
+        <div class="col-sm-6">
+          <div class="surface-card p-3 h-100">
+            <strong class="d-block mb-1">14 papers</strong>
+            <span class="small text-muted">Nine part tests build the syllabus chapter by chapter; five full tests then run all of it.</span>
+          </div>
+        </div>
+        <div class="col-sm-6">
+          <div class="surface-card p-3 h-100">
+            <strong class="d-block mb-1">30% revision, every paper</strong>
+            <span class="small text-muted">From paper two onwards, earlier chapters keep coming back, so nothing is learned once and dropped.</span>
+          </div>
+        </div>
+        <div class="col-sm-6">
+          <div class="surface-card p-3 h-100">
+            <strong class="d-block mb-1">Reviewed keys and solutions</strong>
+            <span class="small text-muted">Every question is checked before the paper goes live, and a correction is published, not hidden.</span>
+          </div>
+        </div>
+        <div class="col-sm-6">
+          <div class="surface-card p-3 h-100">
+            <strong class="d-block mb-1">A real timer, one attempt</strong>
+            <span class="small text-muted">180 minutes on the server, one attempt per paper — the score you see is the score you earned.</span>
+          </div>
+        </div>
+      </div>
+      <p class="text-muted">
+        Each series also carries its own syllabus PDF, readable before you pay, and the
+        page-wise NCERT library on the NEET track is unlocked with the series.
+      </p>
+
+      {% if series_cards %}
+      <h2 class="h4 fw-bold mt-5 mb-3">Live NEET series</h2>
+      <div class="row g-3">
+        {% for card in series_cards %}
+        <div class="col-md-6">
+          <a class="surface-card p-3 d-block h-100 text-decoration-none" href="{% url 'public_series_detail' card.series.pk %}">
+            <strong class="d-block text-dark">{{ card.series.title }}</strong>
+            <span class="small text-muted">{{ card.tests }} paper{{ card.tests|pluralize }} ready · first paper free</span>
+            {% if card.series.description %}<span class="small text-muted d-block mt-1">{{ card.series.description|truncatechars:110 }}</span>{% endif %}
+          </a>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="surface-card p-3 mt-5">
+        <strong>The next NEET series is being prepared.</strong>
+        <p class="small text-muted mb-0">
+          <a href="{% url 'public_series' %}">See every live series</a> or
+          <a href="{% url 'accounts:register' %}?role=STUDENT">create a free account</a> — the free paper is
+          the first thing you will see when it opens.
+        </p>
+      </div>
+      {% endif %}
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Red flags in a free “NEET test series”</h2>
+      <p class="text-muted">
+        A series shared on Telegram usually fails at least two of the five checks. Watch
+        for an old question count (200 or 90 instead of 180), an answer key with no
+        explanations, no timer at all — and a “solution PDF” that turns out to be a
+        screenshot of a coaching handout. Free is fine; unverified is not.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Questions students ask</h2>
+      <div class="accordion accordion-flush surface-card" id="faq">
+        {% for question, answer in faq %}
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#faq-{{ forloop.counter }}" aria-expanded="false" aria-controls="faq-{{ forloop.counter }}">
+              {{ question }}
+            </button>
+          </h3>
+          <div id="faq-{{ forloop.counter }}" class="accordion-collapse collapse" data-bs-parent="#faq">
+            <div class="accordion-body text-muted">{{ answer }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+    </div>
+
+    <aside class="col-lg-4">
+      <div class="surface-card p-4 position-sticky" style="top:90px;">
+        <p class="small text-uppercase fw-bold text-muted mb-1">Start here</p>
+        <h2 class="h5 fw-bold">Attempt the free paper</h2>
+        <p class="small text-muted">
+          The first test of every series is free — same timer, same marking, same review
+          as the paid ones.
+        </p>
+        <a class="btn btn-cbt-primary w-100" href="{% url 'public_series' %}">See the live series</a>
+        <a class="btn btn-outline-dark w-100 mt-2" href="{% url 'core:neet_mock_test' %}">Free NEET mock test</a>
+        <hr>
+        <p class="small text-muted mb-0">
+          <a href="{% url 'core:neet_syllabus' %}">Which paper covers which chapter</a>
+          · <a href="{% url 'core:jee_mock_test' %}">JEE Main mock test</a>
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

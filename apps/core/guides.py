@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from django.views.generic import TemplateView
 
-from apps.core.seo import breadcrumb_schema, faq_schema
+from apps.core.seo import breadcrumb_schema, faq_schema, item_list_schema
 from apps.exams.series_public import live_series_cards
 
 NEET_FAQ = [
@@ -59,6 +59,34 @@ JEE_FAQ = [
      "reviewed key and solutions, and a comparison against other candidates who "
      "attempted the same paper."),
 ]
+
+NEET_SERIES_FAQ = [
+    ("What is included in a NEET test series?",
+     "Every series is a set of full-length NEET papers on the NTA pattern with the "
+     "timer, the reviewed answer key and worked solutions, plus the page-wise NCERT "
+     "library on the NEET track. One payment covers the whole series — there is no "
+     "per-test charge after that."),
+    ("How much does a NEET test series cost?",
+     "One payment per series, and the first paper is always free. The current price "
+     "is printed on the series page itself, so it cannot go stale here."),
+    ("Can I see a paper before paying?",
+     "Yes. The first test of every series is free and complete: same timer, same "
+     "marking, same review. Attempt it, read the explanations, then decide."),
+    ("Is one test series enough for NEET?",
+     "A series is practice, not a replacement for studying. What it does is force "
+     "the revision: every paper after the first carries about 30% of its questions "
+     "from earlier papers, so a chapter cannot be learned in July and forgotten by "
+     "December."),
+    ("Do I need to be online for the full three hours?",
+     "Yes — the timer runs on the server, so the paper has to stay open in the "
+     "browser. There is no download-and-attempt-later mode, which is deliberate: a "
+     "pausable mock test is not a mock test."),
+    ("Can I attempt a paper on my phone?",
+     "Yes. The paper, the option palette and the review all work on a phone. A laptop "
+     "is easier for long calculations, but the phone is the one you will have on the "
+     "day you decide to practise."),
+]
+
 
 NEET_SYLLABUS_FAQ = [
     ("Which syllabus does the test series follow?",
@@ -112,4 +140,21 @@ class NeetSyllabusView(TemplateView):
         context["breadcrumb_json"] = breadcrumb_schema(
             [("Home", "/"), ("NEET syllabus", "/neet-syllabus/")])
         context["faq_json"] = faq_schema(NEET_SYLLABUS_FAQ)
+        return context
+
+
+class NeetTestSeriesView(TemplateView):
+    """The commercial-intent page: "neet test series", not "what is NEET"."""
+
+    template_name = "core/neet_test_series.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        cards = live_series_cards("neet")
+        context["faq"] = NEET_SERIES_FAQ
+        context["series_cards"] = cards
+        context["item_list_json"] = item_list_schema(cards) if cards else ""
+        context["breadcrumb_json"] = breadcrumb_schema(
+            [("Home", "/"), ("NEET test series", "/neet-test-series/")])
+        context["faq_json"] = faq_schema(NEET_SERIES_FAQ)
         return context

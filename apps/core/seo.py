@@ -30,6 +30,7 @@ PUBLIC_PAGES = (
     ("core:privacy", "yearly", "0.3"),
     ("core:refund_policy", "yearly", "0.3"),
     # Answer-first pages for the searches that come before a brand is known.
+    ("core:neet_test_series", "weekly", "0.9"),
     ("core:neet_mock_test", "weekly", "0.8"),
     ("core:jee_mock_test", "weekly", "0.8"),
     ("core:neet_syllabus", "monthly", "0.7"),

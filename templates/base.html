@@ -130,6 +130,7 @@
                     <h2 class="footer-heading">Product</h2>
                     <ul class="list-unstyled">
                         <li><a href="{% url 'public_series' %}">Test series</a></li>
+                        <li><a href="{% url 'core:neet_test_series' %}">NEET test series</a></li>
                         <li><a href="{% url 'core:neet_mock_test' %}">NEET mock test</a></li>
                         <li><a href="{% url 'core:jee_mock_test' %}">JEE Main mock test</a></li>
                         <li><a href="{% url 'core:neet_syllabus' %}">NEET syllabus</a></li>
@@ -172,13 +173,28 @@
     <script defer src="{% static 'js/upload-progress.js' %}"></script>
     {% block extra_js %}{% endblock %}
     {% if GA4_MEASUREMENT_ID and SEO_INDEXABLE %}
-    <script async src="https://www.googletagmanager.com/gtag/js?id={{ GA4_MEASUREMENT_ID }}"></script>
-    <script>
-        window.dataLayer = window.dataLayer || [];
-        function gtag() { dataLayer.push(arguments); }
-        gtag('js', new Date());
-        gtag('config', '{{ GA4_MEASUREMENT_ID }}', { anonymize_ip: true });
-    </script>
+        {% if GA4_CONSENT_REQUIRED %}
+        <div class="consent-banner" id="analytics-consent" role="region" aria-label="Analytics consent" hidden>
+            <p class="consent-banner__text">
+                We would like to count page views so we know which papers students open.
+                It sets one analytics cookie and never shows ads. You can change your mind on the
+                <a href="{% url 'core:privacy' %}">privacy page</a>.
+            </p>
+            <div class="consent-banner__actions">
+                <button type="button" class="btn btn-sm btn-cbt-primary" data-consent-allow>Allow analytics</button>
+                <button type="button" class="btn btn-sm btn-outline-dark" data-consent-deny>No thanks</button>
+            </div>
+        </div>
+        <script src="{% static 'js/analytics-consent.js' %}" data-ga4="{{ GA4_MEASUREMENT_ID }}" defer></script>
+        {% else %}
+        <script async src="https://www.googletagmanager.com/gtag/js?id={{ GA4_MEASUREMENT_ID }}"></script>
+        <script>
+            window.dataLayer = window.dataLayer || [];
+            function gtag() { dataLayer.push(arguments); }
+            gtag('js', new Date());
+            gtag('config', '{{ GA4_MEASUREMENT_ID }}', { anonymize_ip: true });
+        </script>
+        {% endif %}
     {% endif %}
 </body>
 </html>

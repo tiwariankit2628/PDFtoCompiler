@@ -193,3 +193,17 @@ ho (`live_series_cards()`), warna "being prepared" wala box aata hai.
 `/jee-main-syllabus/`, `/previous-year-papers/` (asli PYQ bibliography na ho to mat
 likho), aur `/chapter-wise-practice/`. Har page pe wahi pattern: sawaal ka seedha
 jawab pehle paragraph me, phir detail, phir FAQ.
+
+---
+
+## 5. Ek baar ka setup (GSC / Bing / GA4) + ranking plan
+
+Poora step-by-step `docs/seo-setup.md` me hai: Search Console (DNS ya HTML tag),
+Bing Webmaster (ChatGPT/DuckDuckGo isi index se chalte hain), GA4 + consent banner
+(DPDP ke liye), aur "neet test series" pe rank karne ka 3–6 mahine ka plan.
+
+Deploy ke baad ek command sab check kar deta hai:
+
+```bash
+sudo -u parikshara .venv/bin/python manage.py seo_check
+```

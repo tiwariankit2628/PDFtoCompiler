@@ -20,6 +20,7 @@ from apps.exams.test_series_public import make_exam
 User = get_user_model()
 
 PAGES = {
+    "/neet-test-series/": "NEET test series",
     "/neet-mock-test/": "NEET",
     "/jee-main-mock-test/": "JEE Main",
     "/neet-syllabus/": "NEET syllabus",
@@ -118,7 +119,40 @@ class SeriesCardTests(TestCase):
         self.assertNotIn("NEET 2028 Draft", html)
         self.assertIn("being prepared", html)
 
+    def test_the_series_page_lists_the_neet_series_as_a_course_list(self):
+        neet = self.series("NEET 2027 AITS")
+        # A second exam is needed because one exam can only sit in one slot.
+        jee_exam = make_exam(Category.objects.create(name="Card JEE", slug="card-jee"),
+                             self.owner, title="JEE Full Mock 01", target="jee")
+        jee = TestSeries.objects.create(
+            title="JEE 2027 AITS", track="jee", description="Papers", expected_tests=1,
+            free_test_count=1, price_paise=24900, is_active=True)
+        SeriesSlot.objects.create(series=jee, position=1, exam=jee_exam)
+        html = self.client.get("/neet-test-series/").content.decode()
+        lists = [b for b in ld_json_blocks(html) if b.get("@type") == "ItemList"]
+        self.assertEqual(len(lists), 1)
+        self.assertEqual(len(lists[0]["itemListElement"]), 1, "only the NEET series belongs here")
+        self.assertTrue(lists[0]["itemListElement"][0]["url"].endswith(f"/test-series/{neet.pk}/"))
+
     def test_the_neet_page_does_not_borrow_jee_series(self):
         jee = self.series("JEE 2027 AITS", track="jee")
         html = self.client.get("/neet-mock-test/").content.decode()
         self.assertNotIn(f'href="/test-series/{jee.pk}/"', html)
+
+
+@override_settings(PUBLIC_BASE_URL="https://learn.example.test",
+                   CANONICAL_HOST="learn.example.test",
+                   GA4_MEASUREMENT_ID="", GA4_CONSENT_REQUIRED=True)
+class SeoCheckCommandTests(TestCase):
+    """The post-deploy check must pass on a healthy site, and say so."""
+
+    def test_it_passes_on_a_healthy_site(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        out = StringIO()
+        call_command("seo_check", stdout=out)
+        text = out.getvalue()
+        self.assertIn("Public SEO surface looks complete", text)
+        self.assertIn("/neet-test-series/", text)

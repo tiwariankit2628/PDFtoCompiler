@@ -20,6 +20,7 @@ urlpatterns = [
          name="refund_policy"),
 
     # Answer-first pages: the searches a student types before they know a brand.
+    path("neet-test-series/", guides.NeetTestSeriesView.as_view(), name="neet_test_series"),
     path("neet-mock-test/", guides.NeetMockTestView.as_view(), name="neet_mock_test"),
     path("jee-main-mock-test/", guides.JeeMockTestView.as_view(), name="jee_mock_test"),
     path("neet-syllabus/", guides.NeetSyllabusView.as_view(), name="neet_syllabus"),

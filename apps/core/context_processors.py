@@ -98,6 +98,10 @@ SEO_DESCRIPTIONS = {
         "What Parikshara stores about a student, why it is stored, how long it is "
         "kept, and how to ask for a copy or deletion."
     ),
+    "core:neet_test_series": (
+        "NEET test series with full-length papers on the NTA pattern, reviewed answer "
+        "keys, 30% revision in every paper, and the first paper free."
+    ),
     "core:neet_mock_test": (
         "Free full-length NEET mock test: 180 questions, 180 minutes, +4/−1 marking, "
         "reviewed answer keys and a free first paper."
@@ -146,4 +150,5 @@ def seo_context(request):
         "GOOGLE_SITE_VERIFICATION": getattr(settings, "GOOGLE_SITE_VERIFICATION", ""),
         "BING_SITE_VERIFICATION": getattr(settings, "BING_SITE_VERIFICATION", ""),
         "GA4_MEASUREMENT_ID": getattr(settings, "GA4_MEASUREMENT_ID", ""),
+        "GA4_CONSENT_REQUIRED": getattr(settings, "GA4_CONSENT_REQUIRED", True),
     }

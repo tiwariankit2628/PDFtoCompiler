@@ -67,6 +67,9 @@ CANONICAL_HOST = os.environ.get("CANONICAL_HOST", "parikshara.in").strip().lower
 GOOGLE_SITE_VERIFICATION = os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
 BING_SITE_VERIFICATION = os.environ.get("BING_SITE_VERIFICATION", "").strip()
 GA4_MEASUREMENT_ID = os.environ.get("GA4_MEASUREMENT_ID", "").strip()
+# Analytics waits for a yes under India's DPDP Act; set this to False only if
+# you have another consent mechanism in front of it.
+GA4_CONSENT_REQUIRED = os.environ.get("GA4_CONSENT_REQUIRED", "True").lower() in ("true", "1", "yes")
 if "testforge" in PLATFORM_NAME.lower():
     # The pre-rebrand value can survive in a local .env copy. The product is
     # PARIKSHARA now, so the old label is ignored instead of shipping again.
