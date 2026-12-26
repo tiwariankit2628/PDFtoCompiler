@@ -1,7 +1,7 @@
 from django.urls import path
 from django.views.generic import TemplateView
 
-from . import views, views_management
+from . import guides, views, views_management
 
 app_name = "core"
 
@@ -18,6 +18,11 @@ urlpatterns = [
          name="privacy"),
     path("refund-policy/", TemplateView.as_view(template_name="core/refund_policy.html"),
          name="refund_policy"),
+
+    # Answer-first pages: the searches a student types before they know a brand.
+    path("neet-mock-test/", guides.NeetMockTestView.as_view(), name="neet_mock_test"),
+    path("jee-main-mock-test/", guides.JeeMockTestView.as_view(), name="jee_mock_test"),
+    path("neet-syllabus/", guides.NeetSyllabusView.as_view(), name="neet_syllabus"),
 
     # Role-based Dashboards
     path("dashboard/", views.DashboardRouterView.as_view(), name="dashboard_router"),

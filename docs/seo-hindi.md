@@ -158,3 +158,38 @@ GA4_MEASUREMENT_ID=G-XXXXXXXXXX
 3. Search Console → **URL Inspection** → home page → *Request indexing*.
 4. Telegram pe link paste karke dekho — thumbnail aana chahiye (cache 1-2 min).
 5. Rich Results Test: `https://search.google.com/test/rich-results?url=https://parikshara.in/test-series/`
+
+---
+
+## 4. Content pages (answer-first)
+
+Catalogue page "neet mock test" pe rank nahi karega, kyunki usme sawaal ka jawab
+likha hi nahi hota. Isliye teen landing pages bane — ek-ek search ke liye:
+
+| URL | Kaunsi search | Kya hai |
+|---|---|---|
+| `/neet-mock-test/` | neet mock test / free neet mock test | 180 questions, 180 min, +4/−1, paper kaise banta hai, key review, attempt karne ka tarika |
+| `/jee-main-mock-test/` | jee main mock test | 75-question pattern (90 wala purana), 5 numerical per subject, integer answer ki handling |
+| `/neet-syllabus/` | neet syllabus | 14 papers ka plan — 9 part tests + 5 full tests, 30% revision rule, syllabus PDF download (`static/guides/`) |
+
+Sabhi pages pe: ek `<h1>`, FAQ block (accordion) + wahi list `FAQPage` schema me
+(ek hi Python list se aati hai, isliye dono kabhi alag nahi ho sakte),
+`BreadcrumbList`, canonical, aur footer se site-wide link.
+
+Copy ke rules — inhe todna mat:
+
+- Sirf wahi claim jo product karta hai: full-length paper, server-side timer,
+  reviewed key, ek attempt per paper, pehla test free, score + section split +
+  question-wise review + comparison.
+- **Koi banaya hua number nahi** — "50,000 students", "AIR prediction",
+  "100% guaranteed" jaise shabd nahi.
+- Price content page pe nahi likhi; wo series page se aati hai (ek hi jagah sach).
+
+Live series cards sirf tab dikhte hain jab us series me kam se kam ek paper ready
+ho (`live_series_cards()`), warna "being prepared" wala box aata hai.
+
+### Agla content (jab likhna ho)
+
+`/jee-main-syllabus/`, `/previous-year-papers/` (asli PYQ bibliography na ho to mat
+likho), aur `/chapter-wise-practice/`. Har page pe wahi pattern: sawaal ka seedha
+jawab pehle paragraph me, phir detail, phir FAQ.

@@ -1,0 +1,133 @@
+{% extends 'base.html' %}
+{% block title %}Free NEET (UG) mock test — 180 questions, reviewed keys{% endblock %}
+{% block og_title %}Free NEET (UG) mock test — 180 questions, reviewed keys{% endblock %}
+{% block extra_head %}
+{% if faq_json %}<script type="application/ld+json">{{ faq_json|safe }}</script>{% endif %}
+{% if breadcrumb_json %}<script type="application/ld+json">{{ breadcrumb_json|safe }}</script>{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+
+  <nav aria-label="Breadcrumb" class="small mb-3">
+    <a class="text-decoration-none fw-bold" href="{% url 'core:home' %}">Home</a>
+    <span class="text-muted mx-1">/</span>
+    <span class="text-muted">NEET mock test</span>
+  </nav>
+
+  <header class="mb-4">
+    <p class="small text-uppercase fw-bold text-muted mb-2">NEET (UG) · Full length</p>
+    <h1 class="display-5 fw-bold mb-3">A free NEET mock test that is marked the way NTA marks it.</h1>
+    <p class="lead text-muted mb-0">
+      180 questions, 180 minutes, +4 for a correct answer and −1 for a wrong one. The
+      first paper of every NEET series is free, with the same timer, the same key and
+      the same review as the paid ones.
+    </p>
+  </header>
+
+  <div class="d-flex flex-wrap gap-2 mb-5">
+    <span class="badge text-bg-light border p-2">180 QUESTIONS</span>
+    <span class="badge text-bg-light border p-2">180 MINUTES</span>
+    <span class="badge text-bg-light border p-2">+4 / −1 MARKING</span>
+    <span class="badge text-bg-success p-2">FIRST TEST FREE</span>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+
+      <h2 class="h4 fw-bold mb-3">The paper, exactly like the real one</h2>
+      <p class="text-muted">
+        A full-length paper has 45 Physics questions, 45 Chemistry questions and 90
+        Biology questions — Botany and Zoology together, as the NTA paper prints them.
+        The numbering runs 1 to 180 in one sitting, so you practise the paper you will
+        actually face, not three subject tests stapled together.
+      </p>
+      <p class="text-muted">
+        The timer is kept on the server, not in the browser tab: closing the laptop does
+        not stop the clock. Submit, and the paper closes — including the attempt that
+        ran out of time while you were deciding on question 178.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">What you get after submitting</h2>
+      <ul class="text-muted">
+        <li>Your score with the Physics, Chemistry and Biology split.</li>
+        <li>Question-wise review with the reviewed answer key and worked solutions.</li>
+        <li>A comparison against the other candidates who attempted the same paper.</li>
+        <li>The right to keep the paper open and read every explanation — the review does not expire.</li>
+      </ul>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Why the answer key is reviewed by hand</h2>
+      <p class="text-muted">
+        A mock test is only worth the answer key behind it. Every question is checked
+        before the paper goes live: a question with two defensible options is corrected
+        or dropped, not quietly left in with a guessed key. If a correction happens
+        after publication, the paper says so on the card.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">How to use a mock test properly</h2>
+      <ol class="text-muted">
+        <li class="mb-2"><strong>Attempt it in one sitting.</strong> Same time of day as the real exam, phone away, no notes. A mock torn into three sittings measures nothing.</li>
+        <li class="mb-2"><strong>Read the review before the score.</strong> The score is one number; the review tells you whether the loss was a concept, a careless read or the clock.</li>
+        <li><strong>Revise only what you missed.</strong> Two chapters you got wrong are worth more than ten you already know — and in a series, those chapters come back in the next paper anyway.</li>
+      </ol>
+
+      {% if series_cards %}
+      <h2 class="h4 fw-bold mt-5 mb-3">Live NEET series</h2>
+      <div class="row g-3">
+        {% for card in series_cards %}
+        <div class="col-md-6">
+          <a class="surface-card p-3 d-block h-100 text-decoration-none" href="{% url 'public_series_detail' card.series.pk %}">
+            <strong class="d-block text-dark">{{ card.series.title }}</strong>
+            <span class="small text-muted">{{ card.tests }} full-length paper{{ card.tests|pluralize }} · first test free</span>
+          </a>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="surface-card p-3 mt-5">
+        <strong>The next NEET series is being prepared.</strong>
+        <p class="small text-muted mb-0">
+          <a href="{% url 'public_series' %}">See every live series</a> or
+          <a href="{% url 'accounts:register' %}?role=STUDENT">create a free account</a> — you will see the free paper the day it opens.
+        </p>
+      </div>
+      {% endif %}
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Questions students ask</h2>
+      <div class="accordion accordion-flush surface-card" id="faq">
+        {% for question, answer in faq %}
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#faq-{{ forloop.counter }}" aria-expanded="false" aria-controls="faq-{{ forloop.counter }}">
+              {{ question }}
+            </button>
+          </h3>
+          <div id="faq-{{ forloop.counter }}" class="accordion-collapse collapse" data-bs-parent="#faq">
+            <div class="accordion-body text-muted">{{ answer }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+    </div>
+
+    <aside class="col-lg-4">
+      <div class="surface-card p-4 position-sticky" style="top:90px;">
+        <p class="small text-uppercase fw-bold text-muted mb-1">Start here</p>
+        <h2 class="h5 fw-bold">Take the free paper first</h2>
+        <p class="small text-muted">
+          No payment for the first test. Attempt it, read the review, and decide about
+          the rest of the series afterwards.
+        </p>
+        <a class="btn btn-cbt-primary w-100" href="{% url 'public_series' %}">See the NEET series</a>
+        <a class="btn btn-outline-dark w-100 mt-2" href="{% url 'accounts:register' %}?role=STUDENT">Create a free account</a>
+        <hr>
+        <p class="small text-muted mb-0">
+          New to the syllabus? <a href="{% url 'core:neet_syllabus' %}">Read the NEET syllabus</a>,
+          or <a href="{% url 'core:jee_mock_test' %}">see the JEE Main mock test</a>.
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

@@ -29,6 +29,10 @@ PUBLIC_PAGES = (
     ("core:terms", "yearly", "0.3"),
     ("core:privacy", "yearly", "0.3"),
     ("core:refund_policy", "yearly", "0.3"),
+    # Answer-first pages for the searches that come before a brand is known.
+    ("core:neet_mock_test", "weekly", "0.8"),
+    ("core:jee_mock_test", "weekly", "0.8"),
+    ("core:neet_syllabus", "monthly", "0.7"),
 )
 PUBLIC_PAGE_NAMES = tuple(name for name, _freq, _priority in PUBLIC_PAGES)
 
@@ -271,5 +275,18 @@ def item_list_schema(series_rows):
              "url": f"{base}{reverse('public_series_detail', args=[row['series'].pk])}",
              "name": row["series"].title}
             for index, row in enumerate(series_rows, start=1)
+        ],
+    }, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def faq_schema(faq):
+    """FAQPage for an answer-first page, built from the same list it renders."""
+    return json.dumps({
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+            {"@type": "Question", "name": question,
+             "acceptedAnswer": {"@type": "Answer", "text": answer}}
+            for question, answer in faq
         ],
     }, ensure_ascii=False).replace("<", "\\u003c")

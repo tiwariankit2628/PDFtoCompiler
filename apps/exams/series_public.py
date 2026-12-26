@@ -36,6 +36,21 @@ def _published_rows(series):
     } for slot in ready]
 
 
+def live_series_cards(track):
+    """Series a visitor can open today, with the count of papers that are ready.
+
+    The landing pages for "neet mock test" and "jee main mock test" need this too,
+    and they must never advertise a paper that is still being built.
+    """
+    cards = []
+    for series in (TestSeries.objects.filter(is_active=True, track=track)
+                   .order_by("title")):
+        rows = _published_rows(series)
+        if rows:
+            cards.append({"series": series, "tests": len(rows)})
+    return cards
+
+
 def _library_stats(track):
     """The page-wise library is part of the offer; say so only if it exists."""
     chapters = LibraryChapter.objects.filter(track=track, is_active=True)

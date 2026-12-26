@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}NEET syllabus 2027 — how the test series covers it, paper by paper{% endblock %}
+{% block og_title %}NEET syllabus 2027 — how the test series covers it, paper by paper{% endblock %}
+{% block extra_head %}
+{% if faq_json %}<script type="application/ld+json">{{ faq_json|safe }}</script>{% endif %}
+{% if breadcrumb_json %}<script type="application/ld+json">{{ breadcrumb_json|safe }}</script>{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+
+  <nav aria-label="Breadcrumb" class="small mb-3">
+    <a class="text-decoration-none fw-bold" href="{% url 'core:home' %}">Home</a>
+    <span class="text-muted mx-1">/</span>
+    <span class="text-muted">NEET syllabus</span>
+  </nav>
+
+  <header class="mb-4">
+    <p class="small text-uppercase fw-bold text-muted mb-2">NEET (UG) · Syllabus coverage</p>
+    <h1 class="display-5 fw-bold mb-3">The NEET syllabus, and exactly which paper covers which chapter.</h1>
+    <p class="lead text-muted mb-0">
+      A syllabus list is easy to find. What is hard is knowing whether the chapter you
+      studied in July is still being tested in March. This page shows how a 14-paper
+      NEET series walks the NTA syllabus — and how the last five papers bring all of it
+      back.
+    </p>
+  </header>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+
+      <h2 class="h4 fw-bold mb-3">Nine part tests build the syllabus</h2>
+      <p class="text-muted">
+        AITS-1 to AITS-9 are part tests: each carries the chapters listed for it, in the
+        order a class 11–12 student actually studies them. AITS-1 opens with the
+        mathematical tools and one-dimensional motion; by AITS-9 you are on
+        semiconductors, coordination compounds and biotechnology. Every chapter is
+        accounted for once, in order, with nothing left for “revision later”.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Five full tests run the whole syllabus</h2>
+      <p class="text-muted">
+        AITS-10 to AITS-14 are full-length papers on the complete NTA syllabus — 45
+        Physics, 45 Chemistry and 90 Biology questions each, alternating the full mix
+        rather than one subject at a time. This is the part most students skip, and it
+        is the part that decides the March score.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">The 30% rule that stops the forgetting</h2>
+      <p class="text-muted">
+        From AITS-2 onwards, about 70% of the paper comes from that test's own chapters
+        and about 30% from the chapters of every paper before it. AITS-6, for example,
+        is 70% its own topics and 30% of everything from AITS-1 to AITS-5 combined.
+        A chapter you studied in July is still being examined in December, so it has to
+        stay in memory — which is the difference between reading the syllabus and
+        finishing it.
+      </p>
+
+      <div class="surface-card p-4 my-4">
+        <div class="row text-center g-3">
+          <div class="col-6 col-md-3"><div class="h4 fw-bold mb-0">14</div><div class="small text-muted">papers</div></div>
+          <div class="col-6 col-md-3"><div class="h4 fw-bold mb-0">9</div><div class="small text-muted">part tests</div></div>
+          <div class="col-6 col-md-3"><div class="h4 fw-bold mb-0">5</div><div class="small text-muted">full tests</div></div>
+          <div class="col-6 col-md-3"><div class="h4 fw-bold mb-0">30%</div><div class="small text-muted">from earlier papers</div></div>
+        </div>
+      </div>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Download the syllabus handout</h2>
+      <p class="text-muted">
+        One page per subject, with the chapter list for each of the fourteen papers. The
+        same handout sits on the series page, so you can read it before paying for
+        anything.
+      </p>
+      <a class="btn btn-outline-dark mb-4" href="{% static 'guides/parikshara-aits-neet-syllabus.pdf' %}" download>
+        Download the AITS NEET syllabus (PDF)
+      </a>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">If NTA changes the syllabus</h2>
+      <p class="text-muted">
+        The syllabus is data, not a paragraph of marketing copy. When NTA removes a
+        chapter, the papers published after that date stop asking it and the series
+        note says what changed. Students who bought an earlier pattern keep the paper
+        they bought, unchanged, in their account.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Questions students ask</h2>
+      <div class="accordion accordion-flush surface-card" id="faq">
+        {% for question, answer in faq %}
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#faq-{{ forloop.counter }}" aria-expanded="false" aria-controls="faq-{{ forloop.counter }}">
+              {{ question }}
+            </button>
+          </h3>
+          <div id="faq-{{ forloop.counter }}" class="accordion-collapse collapse" data-bs-parent="#faq">
+            <div class="accordion-body text-muted">{{ answer }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+    </div>
+
+    <aside class="col-lg-4">
+      <div class="surface-card p-4 position-sticky" style="top:90px;">
+        <p class="small text-uppercase fw-bold text-muted mb-1">Next step</p>
+        <h2 class="h5 fw-bold">Attempt the free paper</h2>
+        <p class="small text-muted">
+          Read the syllabus, then attempt the first paper of the series — free, timed,
+          with a reviewed key.
+        </p>
+        <a class="btn btn-cbt-primary w-100" href="{% url 'public_series' %}">See the NEET series</a>
+        <a class="btn btn-outline-dark w-100 mt-2" href="{% url 'core:neet_mock_test' %}">About the NEET mock test</a>
+        <hr>
+        <p class="small text-muted mb-0">
+          <a href="{% static 'guides/parikshara-aits-neet-syllabus.pdf' %}" download>Syllabus PDF</a>
+          · <a href="{% url 'core:jee_mock_test' %}">JEE Main mock test</a>
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

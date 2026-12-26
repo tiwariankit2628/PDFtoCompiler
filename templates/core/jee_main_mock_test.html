@@ -1,0 +1,134 @@
+{% extends 'base.html' %}
+{% block title %}Free JEE Main mock test — 75 questions, current NTA pattern{% endblock %}
+{% block og_title %}Free JEE Main mock test — 75 questions, current NTA pattern{% endblock %}
+{% block extra_head %}
+{% if faq_json %}<script type="application/ld+json">{{ faq_json|safe }}</script>{% endif %}
+{% if breadcrumb_json %}<script type="application/ld+json">{{ breadcrumb_json|safe }}</script>{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="container py-5">
+
+  <nav aria-label="Breadcrumb" class="small mb-3">
+    <a class="text-decoration-none fw-bold" href="{% url 'core:home' %}">Home</a>
+    <span class="text-muted mx-1">/</span>
+    <span class="text-muted">JEE Main mock test</span>
+  </nav>
+
+  <header class="mb-4">
+    <p class="small text-uppercase fw-bold text-muted mb-2">JEE Main · Paper 1</p>
+    <h1 class="display-5 fw-bold mb-3">A free JEE Main mock test on the current 75-question pattern.</h1>
+    <p class="lead text-muted mb-0">
+      25 Physics, 25 Chemistry and 25 Mathematics questions in 180 minutes, five
+      numericals per subject, +4 for a correct answer and −1 for a wrong one — the
+      paper as the latest NTA bulletin prints it, not the 90-question version from an
+      old PDF.
+    </p>
+  </header>
+
+  <div class="d-flex flex-wrap gap-2 mb-5">
+    <span class="badge text-bg-light border p-2">75 QUESTIONS</span>
+    <span class="badge text-bg-light border p-2">180 MINUTES</span>
+    <span class="badge text-bg-light border p-2">5 NUMERICALS PER SUBJECT</span>
+    <span class="badge text-bg-success p-2">FIRST TEST FREE</span>
+  </div>
+
+  <div class="row g-4">
+    <div class="col-lg-8">
+
+      <h2 class="h4 fw-bold mb-3">Why the question count matters</h2>
+      <p class="text-muted">
+        NTA dropped the optional numericals: the 2025 bulletin made five numerical
+        questions per subject compulsory and the paper 75 questions instead of 90.
+        Practising on a 90-question paper trains the wrong rhythm — the extra fifteen
+        questions change how much time each question gets, and the removal of the
+        “attempt any five” choice changes how you leave a question blank.
+      </p>
+      <p class="text-muted">
+        The pattern is stored as data here, so a future bulletin is a new row, not a
+        rewrite. The paper you open is the one published under the pattern printed on
+        its card.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Numerical answers, handled like the real thing</h2>
+      <p class="text-muted">
+        A numerical answer is a whole number. If the question asks for the nearest
+        integer, the app expects the integer — typing 2.5 is rejected instead of being
+        silently rounded to 3, because that is how the real paper behaves and how the
+        score should behave too.
+      </p>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">What you get after submitting</h2>
+      <ul class="text-muted">
+        <li>Your score with the Physics, Chemistry and Mathematics split.</li>
+        <li>Question-wise review with the reviewed key and worked solutions.</li>
+        <li>A comparison against the other candidates who attempted the same paper.</li>
+        <li>The paper stays readable — the review does not expire.</li>
+      </ul>
+
+      <h2 class="h4 fw-bold mt-5 mb-3">How to use it</h2>
+      <ol class="text-muted">
+        <li class="mb-2"><strong>Attempt it full length.</strong> Three hours, one sitting, no pause. The server keeps the clock, so a break is not a break.</li>
+        <li class="mb-2"><strong>Mark the guesses.</strong> Marked-for-review questions tell you after the paper how many marks the guesses actually cost.</li>
+        <li><strong>Fix one subject at a time.</strong> A section-wise split shows which of the three actually dragged the score down — it is rarely the one that felt worst.</li>
+      </ol>
+
+      {% if series_cards %}
+      <h2 class="h4 fw-bold mt-5 mb-3">Live JEE Main series</h2>
+      <div class="row g-3">
+        {% for card in series_cards %}
+        <div class="col-md-6">
+          <a class="surface-card p-3 d-block h-100 text-decoration-none" href="{% url 'public_series_detail' card.series.pk %}">
+            <strong class="d-block text-dark">{{ card.series.title }}</strong>
+            <span class="small text-muted">{{ card.tests }} full-length paper{{ card.tests|pluralize }} · first test free</span>
+          </a>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="surface-card p-3 mt-5">
+        <strong>The next JEE Main series is being prepared.</strong>
+        <p class="small text-muted mb-0">
+          <a href="{% url 'public_series' %}">See every live series</a> or
+          <a href="{% url 'accounts:register' %}?role=STUDENT">create a free account</a> — you will see the free paper the day it opens.
+        </p>
+      </div>
+      {% endif %}
+
+      <h2 class="h4 fw-bold mt-5 mb-3">Questions students ask</h2>
+      <div class="accordion accordion-flush surface-card" id="faq">
+        {% for question, answer in faq %}
+        <div class="accordion-item">
+          <h3 class="accordion-header">
+            <button class="accordion-button collapsed fw-bold" type="button" data-bs-toggle="collapse" data-bs-target="#faq-{{ forloop.counter }}" aria-expanded="false" aria-controls="faq-{{ forloop.counter }}">
+              {{ question }}
+            </button>
+          </h3>
+          <div id="faq-{{ forloop.counter }}" class="accordion-collapse collapse" data-bs-parent="#faq">
+            <div class="accordion-body text-muted">{{ answer }}</div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+    </div>
+
+    <aside class="col-lg-4">
+      <div class="surface-card p-4 position-sticky" style="top:90px;">
+        <p class="small text-uppercase fw-bold text-muted mb-1">Start here</p>
+        <h2 class="h5 fw-bold">Take the free paper first</h2>
+        <p class="small text-muted">
+          The first test of every series is free, with the same timer, marking and
+          review as the paid ones.
+        </p>
+        <a class="btn btn-cbt-primary w-100" href="{% url 'public_series' %}">See the JEE series</a>
+        <a class="btn btn-outline-dark w-100 mt-2" href="{% url 'accounts:register' %}?role=STUDENT">Create a free account</a>
+        <hr>
+        <p class="small text-muted mb-0">
+          Preparing for NEET instead? <a href="{% url 'core:neet_mock_test' %}">See the NEET mock test</a>.
+        </p>
+      </div>
+    </aside>
+  </div>
+</div>
+{% endblock %}

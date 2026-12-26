@@ -98,6 +98,18 @@ SEO_DESCRIPTIONS = {
         "What Parikshara stores about a student, why it is stored, how long it is "
         "kept, and how to ask for a copy or deletion."
     ),
+    "core:neet_mock_test": (
+        "Free full-length NEET mock test: 180 questions, 180 minutes, +4/−1 marking, "
+        "reviewed answer keys and a free first paper."
+    ),
+    "core:jee_mock_test": (
+        "Free JEE Main mock test on the current 75-question NTA pattern: 25 Physics, "
+        "25 Chemistry, 25 Maths in 180 minutes, with reviewed keys."
+    ),
+    "core:neet_syllabus": (
+        "How a 14-paper NEET series covers the NTA syllabus: nine part tests build it, "
+        "five full tests run it, and 30% of every paper revisits earlier chapters."
+    ),
     "core:refund_policy": (
         "When a Parikshara test-series payment can be refunded, the window, the "
         "process and the timelines."
