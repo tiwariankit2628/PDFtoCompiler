@@ -1101,6 +1101,9 @@ class TestSeries(models.Model):
     syllabus_pages = models.PositiveSmallIntegerField(default=0)
     syllabus_bytes = models.PositiveIntegerField(default=0)
     is_active = models.BooleanField(default=True)
+    # A public series page is the main SEO landing page; its sitemap entry needs
+    # a real "last changed" date, not a blank one.
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         verbose_name_plural = "Test series"

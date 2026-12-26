@@ -1,11 +1,10 @@
 {% extends 'base.html' %}
-{% block title %}NEET &amp; JEE test series{% endblock %}
+{% block title %}NEET &amp; JEE test series — free first test{% endblock %}
+{% block og_title %}NEET &amp; JEE test series — free first test{% endblock %}
+{% block meta_description %}Full-length NEET and JEE mock test series: {{ cards|length }} live. Each series opens with a free test, then one payment unlocks every test and the page-wise NCERT library.{% endblock %}
 {% block extra_head %}
-<meta name="description" content="Full-length NEET and JEE mock test series: {{ cards|length }} series live. Each series opens with a free test, then one payment unlocks every test and the page-wise NCERT library.">
-<link rel="canonical" href="{{ request.scheme }}://{{ request.get_host }}{% url 'public_series' %}">
-<meta property="og:type" content="website">
-<meta property="og:title" content="{{ PLATFORM_NAME }} test series">
-<meta property="og:description" content="Full-length mock tests with reviewed answer keys. First test of every series is free.">
+{% if item_list_json %}<script type="application/ld+json">{{ item_list_json|safe }}</script>{% endif %}
+{% if breadcrumb_json %}<script type="application/ld+json">{{ breadcrumb_json|safe }}</script>{% endif %}
 {% endblock %}
 {% block content %}
 <div class="container py-5">

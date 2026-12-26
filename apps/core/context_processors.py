@@ -65,3 +65,73 @@ def platform_context(request):
         ),
     }
 
+
+
+# ---------------------------------------------------------------------------
+# Search engine metadata
+# ---------------------------------------------------------------------------
+# One phrase per public page, used for <meta name="description"> and for the
+# social preview. Titles stay in the templates (the page owns its headline);
+# these descriptions live here so a missing block never ships an empty tag.
+SEO_DESCRIPTIONS = {
+    "core:home": (
+        "Full-length NEET (UG) and JEE Main mock tests with reviewed answer keys, "
+        "a real timer and negative marking. The first test of every series is free."
+    ),
+    "public_series": (
+        "Every Parikshara test series: how many full-length papers, which subjects "
+        "each one covers, the price, and the free first test."
+    ),
+    "core:about": (
+        "Who builds the Parikshara papers, how every question is reviewed by hand, "
+        "and why a wrong question is corrected instead of hidden."
+    ),
+    "core:contact": (
+        "Questions about a test series, a payment or a result? Write to "
+        "pariksharasupport@gmail.com and we reply within a working day."
+    ),
+    "core:terms": (
+        "The terms you accept when you create a Parikshara account or buy a test "
+        "series: access, attempts, conduct and what is not allowed."
+    ),
+    "core:privacy": (
+        "What Parikshara stores about a student, why it is stored, how long it is "
+        "kept, and how to ask for a copy or deletion."
+    ),
+    "core:refund_policy": (
+        "When a Parikshara test-series payment can be refunded, the window, the "
+        "process and the timelines."
+    ),
+}
+
+# Anything behind a login is kept out of the index even when a crawler ignores
+# robots.txt; the header is the second lock, not the only one.
+NOINDEX_PREFIXES = ("/founder/", "/auth/", "/payments/", "/exams/", "/questions/",
+                    "/library/", "/accounts/", "/healthz/", "/media/", "/private/",
+                    "/dashboard/", "/admin/")
+
+
+def seo_context(request):
+    from apps.core import seo as seo_module
+
+    view_name = getattr(getattr(request, "resolver_match", None), "view_name", "") or ""
+    path = request.path or "/"
+    canonical = seo_module.absolute(path)
+    description = SEO_DESCRIPTIONS.get(view_name, seo_module.DEFAULT_DESCRIPTION)
+    noindex = any(path.startswith(prefix) for prefix in NOINDEX_PREFIXES)
+    return {
+        "SITE_ORIGIN": seo_module.canonical_origin(),
+        "SEO_CANONICAL": canonical,
+        "SEO_DESCRIPTION": description,
+        "SEO_IMAGE": seo_module.default_og_image(),
+        "SEO_IMAGE_WIDTH": 1200,
+        "SEO_IMAGE_HEIGHT": 630,
+        "SEO_ROBOTS": "noindex, nofollow" if noindex else "index, follow, max-image-preview:large",
+        "SEO_INDEXABLE": not noindex,
+        # Site identity on every public page; skipped behind a login where it
+        # would only add bytes to a page nobody should index.
+        "SEO_SITE_SCHEMA": "" if noindex else seo_module.site_schema(),
+        "GOOGLE_SITE_VERIFICATION": getattr(settings, "GOOGLE_SITE_VERIFICATION", ""),
+        "BING_SITE_VERIFICATION": getattr(settings, "BING_SITE_VERIFICATION", ""),
+        "GA4_MEASUREMENT_ID": getattr(settings, "GA4_MEASUREMENT_ID", ""),
+    }

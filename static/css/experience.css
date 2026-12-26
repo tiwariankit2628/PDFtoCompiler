@@ -1,6 +1,6 @@
 /* TestForge: a shared, local-first visual language for public and workspace UI. */
-@font-face{font-family:Manrope;src:url('../fonts/Manrope-Variable.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap}
-@font-face{font-family:Space Grotesk;src:url('../fonts/SpaceGrotesk-Variable.ttf') format('truetype');font-style:normal;font-weight:300 700;font-display:swap}
+@font-face{font-family:Manrope;src:url('../fonts/Manrope-Variable.woff2') format('woff2'),url('../fonts/Manrope-Variable.ttf') format('truetype');font-style:normal;font-weight:200 800;font-display:swap}
+@font-face{font-family:Space Grotesk;src:url('../fonts/SpaceGrotesk-Variable.woff2') format('woff2'),url('../fonts/SpaceGrotesk-Variable.ttf') format('truetype');font-style:normal;font-weight:300 700;font-display:swap}
 :root{--ink:#1c211e;--ink-soft:#68706a;--ivory:#f5f5ef;--ivory-2:#ebece4;--surface:#fffefa;--line:#e0e3da;--coral:#e44f32;--coral-strong:#bd391f;--coral-soft:#fce9e2;--amber:#d58a31;--teal:#2c7568;--plum:#785374;--bs-primary:#e44f32;--bs-primary-rgb:228,79,50;--bs-body-color:#1c211e;--bs-body-bg:#f5f5ef;--bs-border-color:#e0e3da;--bs-link-color:#b83d27;--bs-link-hover-color:#8e291a;--cbt-radius:18px;--cbt-shadow-sm:0 2px 5px rgba(30,38,31,.04);--cbt-shadow-md:0 12px 35px -22px rgba(30,38,31,.24);--cbt-shadow-lg:0 24px 55px -26px rgba(30,38,31,.3)}
 [hidden]{display:none!important}
 html{scroll-behavior:smooth;scroll-padding-top:100px}

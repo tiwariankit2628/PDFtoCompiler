@@ -8,7 +8,10 @@ titles of already-published tests, the price and the free-test promise.
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.views.generic import TemplateView
+
+from apps.core.seo import breadcrumb_schema, item_list_schema
 
 from apps.library.models import LibraryChapter
 from apps.payments.packs import has_complimentary_access, has_series_access
@@ -62,6 +65,10 @@ class PublicSeriesCatalogView(TemplateView):
                 "library": _library_stats(series.track),
             })
         context["cards"] = cards
+        # Structured data for the catalogue and the trail back home.
+        context["item_list_json"] = item_list_schema(cards) if cards else ""
+        context["breadcrumb_json"] = breadcrumb_schema(
+            [("Home", "/"), ("Test series", reverse("public_series"))])
         return context
 
 
@@ -96,6 +103,11 @@ class PublicSeriesDetailView(TemplateView):
             self.request, series,
             tests=len(rows), questions=context["questions"],
             free_tests=context["free_tests"])
+        context["breadcrumb_json"] = breadcrumb_schema([
+            ("Home", "/"),
+            ("Test series", reverse("public_series")),
+            (series.title, reverse("public_series_detail", args=[series.pk])),
+        ])
         if self.request.user.is_authenticated and getattr(self.request.user, "is_student", False):
             context["owned"] = (has_series_access(self.request.user, series)
                                 or has_complimentary_access(self.request.user, series))

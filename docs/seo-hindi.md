@@ -122,3 +122,39 @@ Sitemap darwaze kholta hai, **content** logon ko andar laata hai. Har page ek as
 | Mahina 6+ | Content badhane par compound hoga |
 
 **Yani:** SEO aaj traffic nahi dega. Instagram aaj dega. Dono chalao — SEO ko 6 mahine ka khel samjho, mahine me 2 page likho aur bas.
+
+
+---
+
+## 3. Doosra pass — jo add hua (2026-11)
+
+| Cheez | Kahan | Kya karta hai |
+|---|---|---|
+| Description + canonical + OG (image, width/height, locale) | har public page (`templates/base.html`) | Google ko saaf summary, ek hi address, aur Telegram/WhatsApp pe **thumbnail wala preview** |
+| `og-default.png` | `static/brand/og-default.png` (1200×630) | Link share karne pe dikhne wali card. `python tools/build_og_image.py` se dobara ban sakti hai |
+| Organization + WebSite JSON-LD | har public page | Google ko brand + search box ka pata chalta hai (sitelinks ka base) |
+| BreadcrumbList / ItemList | series page / catalogue | Search result me trail aur list rich result |
+| `updated_at` on TestSeries | migration `0023` | sitemap me asli `lastmod` — freshness signal |
+| Canonical host 301 | `apps/core/seo.py: CanonicalHostMiddleware` | `www.parikshara.in` → `parikshara.in`, ek hi version index hota hai. `/healthz/` aur IP se aane wali probe ko chhodta hai |
+| noindex | dashboard, founder, payments, auth, exams | Private pages galti se index na hon |
+| Search Console + Bing verification | `.env`: `GOOGLE_SITE_VERIFICATION`, `BING_SITE_VERIFICATION` | Tag sirf tab render hota hai jab value set ho |
+| GA4 | `.env`: `GA4_MEASUREMENT_ID` | Sirf indexable public pages pe load hota hai, IP anonymised |
+| WOFF2 fonts | `static/fonts/*.woff2` + preload | Manrope 160→52 KB, Grotesk 133→48 KB, Devanagari 626→257 KB |
+
+### Naye env variables (production `.env`)
+
+```text
+PUBLIC_BASE_URL=https://parikshara.in
+CANONICAL_HOST=parikshara.in
+GOOGLE_SITE_VERIFICATION=...   # Search Console → HTML tag ki value
+BING_SITE_VERIFICATION=...     # Bing Webmaster Tools
+GA4_MEASUREMENT_ID=G-XXXXXXXXXX
+```
+
+### Deploy ke baad ek baar
+
+1. `curl -s https://parikshara.in/robots.txt` — Sitemap line `https://parikshara.in/...` honi chahiye.
+2. Search Console → **Sitemaps** → `https://parikshara.in/sitemap.xml` submit.
+3. Search Console → **URL Inspection** → home page → *Request indexing*.
+4. Telegram pe link paste karke dekho — thumbnail aana chahiye (cache 1-2 min).
+5. Rich Results Test: `https://search.google.com/test/rich-results?url=https://parikshara.in/test-series/`

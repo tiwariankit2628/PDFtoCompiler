@@ -5,7 +5,29 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#171a19">
+    {# The two working fonts are the first paint; ask for them immediately. #}
+    <link rel="preload" href="{% static 'fonts/SpaceGrotesk-Variable.woff2' %}" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="{% static 'fonts/Manrope-Variable.woff2' %}" as="font" type="font/woff2" crossorigin>
     <title>{% block title %}{{ PLATFORM_NAME }}{% endblock %} | {{ PLATFORM_NAME }}</title>
+    {# Search and social metadata. Every public page gets a description, one
+       canonical address and a preview card, so a shared link is never blank. #}
+    <meta name="description" content="{% block meta_description %}{{ SEO_DESCRIPTION }}{% endblock %}">
+    <meta name="robots" content="{% block meta_robots %}{{ SEO_ROBOTS }}{% endblock %}">
+    <link rel="canonical" href="{% block canonical %}{{ SEO_CANONICAL }}{% endblock %}">
+    <meta property="og:site_name" content="{{ PLATFORM_NAME }}">
+    <meta property="og:type" content="{% block og_type %}website{% endblock %}">
+    <meta property="og:title" content="{% block og_title %}{{ PLATFORM_NAME }}{% endblock %}">
+    <meta property="og:description" content="{% block og_description %}{{ SEO_DESCRIPTION }}{% endblock %}">
+    <meta property="og:url" content="{% block og_url %}{{ SEO_CANONICAL }}{% endblock %}">
+    <meta property="og:image" content="{% block og_image %}{{ SEO_IMAGE }}{% endblock %}">
+    <meta property="og:image:width" content="{{ SEO_IMAGE_WIDTH }}">
+    <meta property="og:image:height" content="{{ SEO_IMAGE_HEIGHT }}">
+    <meta property="og:image:alt" content="{{ PLATFORM_NAME }} — NEET and JEE practice tests">
+    <meta property="og:locale" content="en_IN">
+    {# Twitter/X falls back to the og: tags above; only the card type is ours. #}
+    <meta name="twitter:card" content="summary_large_image">
+    {% if GOOGLE_SITE_VERIFICATION %}<meta name="google-site-verification" content="{{ GOOGLE_SITE_VERIFICATION }}">{% endif %}
+    {% if BING_SITE_VERIFICATION %}<meta name="msvalidate.01" content="{{ BING_SITE_VERIFICATION }}">{% endif %}
     {# Local assets are rewritten by the production static manifest. #}
     <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
     <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
@@ -17,6 +39,7 @@
     <link href="{% static 'css/brand.css' %}?v=20261102b" rel="stylesheet">
     <script defer src="{% static 'js/table-editor.js' %}"></script>
     {% block extra_head %}{% endblock %}
+    {% if SEO_SITE_SCHEMA %}<script type="application/ld+json">{{ SEO_SITE_SCHEMA|safe }}</script>{% endif %}
 </head>
 <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
@@ -145,5 +168,14 @@
     <script defer src="{% static 'js/brand-motion.js' %}?v=20261102b"></script>
     <script defer src="{% static 'js/upload-progress.js' %}"></script>
     {% block extra_js %}{% endblock %}
+    {% if GA4_MEASUREMENT_ID and SEO_INDEXABLE %}
+    <script async src="https://www.googletagmanager.com/gtag/js?id={{ GA4_MEASUREMENT_ID }}"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag() { dataLayer.push(arguments); }
+        gtag('js', new Date());
+        gtag('config', '{{ GA4_MEASUREMENT_ID }}', { anonymize_ip: true });
+    </script>
+    {% endif %}
 </body>
 </html>

@@ -9,9 +9,10 @@ Google to trust the site less.
 import json
 
 from django.conf import settings
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponsePermanentRedirect
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.deprecation import MiddlewareMixin
 from django.views.decorators.http import require_GET
 
 from apps.exams.models import TestSeries
@@ -32,12 +33,78 @@ PUBLIC_PAGES = (
 PUBLIC_PAGE_NAMES = tuple(name for name, _freq, _priority in PUBLIC_PAGES)
 
 
-def origin(request):
-    """Absolute origin for links inside robots.txt and JSON-LD."""
+DEFAULT_DESCRIPTION = (
+    "Full-length NEET (UG) and JEE Main mock tests with reviewed answer keys, "
+    "real timers and negative marking. The first test of every series is free."
+)
+DEFAULT_IMAGE_PATH = "brand/og-default.png"
+
+
+def canonical_origin():
+    """The one origin this site is indexed under.
+
+    `PUBLIC_BASE_URL` wins when an installation states its own (the same value
+    the verification e-mails are built from), otherwise the canonical host from
+    the environment is used. It never comes from the request Host header, so a
+    spoofed Host cannot inject itself into a canonical link.
+    """
     base = (getattr(settings, "PUBLIC_BASE_URL", "") or "").strip().rstrip("/")
     if base.startswith(("http://", "https://")):
         return base
-    return f"{request.scheme}://{request.get_host()}"
+    host = (getattr(settings, "CANONICAL_HOST", "") or "parikshara.in").strip().lower()
+    return f"https://{host}"
+
+
+def origin(request):
+    """Absolute origin for links inside robots.txt and JSON-LD."""
+    return canonical_origin()
+
+
+def absolute(path):
+    if not path.startswith("/"):
+        path = "/" + path
+    return f"{canonical_origin()}{path}"
+
+
+def default_og_image():
+    from django.templatetags.static import static
+    return absolute(static(DEFAULT_IMAGE_PATH))
+
+
+def _is_ip_address(host):
+    parts = host.split(".")
+    if len(parts) != 4:
+        return ":" in host  # bare IPv6
+    return all(part.isdigit() and 0 <= int(part) <= 255 for part in parts)
+
+
+class CanonicalHostMiddleware(MiddlewareMixin):
+    """301 every other hostname to the canonical one.
+
+    Without this, `www.parikshara.in`, the bare IP and the raw hostname are all
+    the "same" page to a crawler and split whatever authority the site earns.
+    Development hosts, the test client and health checks are left alone.
+    """
+
+    def process_request(self, request):
+        host = (request.get_host() or "").split(":")[0].lower()
+        canonical = (getattr(settings, "CANONICAL_HOST", "") or "").lower()
+        if not canonical or not host or host == canonical:
+            return None
+        # Health checks and uptime monitors call the machine by address; moving
+        # them to the public domain would turn a working probe into a redirect.
+        if request.path.startswith("/healthz/"):
+            return None
+        if host in {"localhost", "127.0.0.1", "0.0.0.0", "testserver", "[::1]"}:
+            return None
+        if getattr(settings, "DEBUG", False):
+            return None
+        if _is_ip_address(host):
+            return None
+        if host.endswith(".local"):
+            return None
+        path = request.get_full_path()
+        return HttpResponsePermanentRedirect(f"https://{canonical}{path}")
 
 
 def indexable_series():
@@ -136,3 +203,73 @@ def series_schema(request, series, *, tests, questions, free_tests):
 def sitemap_xml(request):
     return render(request, "sitemap.xml", {"urlset": sitemap_urls(request)},
                   content_type="application/xml")
+
+
+def site_schema():
+    """Organization + WebSite, once per page: who this is and its search box.
+
+    Kept apart from the page schema so a search engine can attach the site
+    identity to every page without guessing from the layout.
+    """
+    base = canonical_origin()
+    graph = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": f"{base}/#organization",
+                "name": settings.PLATFORM_NAME,
+                "url": base,
+                "logo": absolute("/static/brand/parikshara-logo.png"),
+                "email": getattr(settings, "PLATFORM_SUPPORT_EMAIL", ""),
+                "sameAs": [url for url in
+                           (getattr(settings, "SOCIAL_TELEGRAM_URL", "https://t.me/parikshara"),
+                            getattr(settings, "SOCIAL_INSTAGRAM_URL", ""),
+                            getattr(settings, "SOCIAL_YOUTUBE_URL", "")) if url],
+            },
+            {
+                "@type": "WebSite",
+                "@id": f"{base}/#website",
+                "url": base,
+                "name": settings.PLATFORM_NAME,
+                "inLanguage": "en-IN",
+                "publisher": {"@id": f"{base}/#organization"},
+                "potentialAction": {
+                    "@type": "SearchAction",
+                    "target": {"@type": "EntryPoint",
+                               "urlTemplate": f"{base}/test-series/?q={{search_term_string}}"},
+                    "query-input": "required name=search_term_string",
+                },
+            },
+        ],
+    }
+    return json.dumps(graph, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def breadcrumb_schema(trail):
+    """`trail` is [(name, path)] from the home page down to this page."""
+    base = canonical_origin()
+    return json.dumps({
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": index, "name": name,
+             "item": f"{base}{path}" if path else base}
+            for index, (name, path) in enumerate(trail, start=1)
+        ],
+    }, ensure_ascii=False).replace("<", "\\u003c")
+
+
+def item_list_schema(series_rows):
+    """The catalogue as a list of courses, so the page can win a rich result."""
+    base = canonical_origin()
+    return json.dumps({
+        "@context": "https://schema.org",
+        "@type": "ItemList",
+        "itemListElement": [
+            {"@type": "ListItem", "position": index,
+             "url": f"{base}{reverse('public_series_detail', args=[row['series'].pk])}",
+             "name": row["series"].title}
+            for index, row in enumerate(series_rows, start=1)
+        ],
+    }, ensure_ascii=False).replace("<", "\\u003c")

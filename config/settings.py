@@ -51,6 +51,22 @@ if TRUST_PROXY_HTTPS:
 # PLATFORM BRANDING & CONFIGURATION
 # ------------------------------------------------------------------------------
 PLATFORM_NAME = os.environ.get("PLATFORM_NAME", "PARIKSHARA")
+
+# ------------------------------------------------------------------------------
+# PUBLIC IDENTITY / SEO
+# ------------------------------------------------------------------------------
+# The public origin for canonical links, the sitemap and structured data is
+# PUBLIC_BASE_URL when it is set (see the email section below); otherwise it is
+# this host, so www and non-www never compete as two copies of the same site.
+# Requests arriving on another host (www.parikshara.in, an old IP, the raw
+# hostname) get a 301 to this host instead of being indexed twice.
+CANONICAL_HOST = os.environ.get("CANONICAL_HOST", "parikshara.in").strip().lower()
+
+# Search-engine and analytics identifiers. Empty means "emit nothing", so a
+# development copy never reports into the live property.
+GOOGLE_SITE_VERIFICATION = os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip()
+BING_SITE_VERIFICATION = os.environ.get("BING_SITE_VERIFICATION", "").strip()
+GA4_MEASUREMENT_ID = os.environ.get("GA4_MEASUREMENT_ID", "").strip()
 if "testforge" in PLATFORM_NAME.lower():
     # The pre-rebrand value can survive in a local .env copy. The product is
     # PARIKSHARA now, so the old label is ignored instead of shipping again.
@@ -111,6 +127,9 @@ INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Before anything else: move www/old hosts to the canonical origin so a
+    # crawler never sees the same page twice.
+    "apps.core.seo.CanonicalHostMiddleware",
     "apps.core.security_headers.SecurityHeadersMiddleware",
     "apps.core.founder_security.FounderHeadersMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
@@ -137,6 +156,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "apps.core.context_processors.platform_context",
+                "apps.core.context_processors.seo_context",
                 "apps.accounts.context_processors.google_sign_in_context",
             ],
         },
