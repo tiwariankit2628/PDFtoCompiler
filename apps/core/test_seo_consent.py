@@ -40,7 +40,9 @@ class ConsentTests(TestCase):
         self.assertNotIn('id="analytics-consent"', html)
 
     def test_a_page_behind_a_login_is_never_measured(self):
-        html = self.client.get("/accounts/login/").content.decode()
+        response = self.client.get("/auth/login/")
+        self.assertEqual(response.status_code, 200, "the login page must exist for this test to mean anything")
+        html = response.content.decode()
         self.assertNotIn("googletagmanager.com/gtag/js", html)
         self.assertNotIn('id="analytics-consent"', html)
 
